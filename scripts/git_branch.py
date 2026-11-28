@@ -140,24 +140,14 @@ def get_production_version(project_dir):
     return get_crossink_version(project_dir)
 
 
-def get_hardware_version(project_dir, pioenv):
+def get_hardware_version(project_dir):
     if os.environ.get('CROSSINK_RC_HASH'):
         return get_release_candidate_version(project_dir)
-
-    if pioenv == 'default':
-        if os.environ.get('CROSSINK_RELEASE_VERSION'):
-            return get_production_version(project_dir)
-        base_version = get_crossink_version(project_dir)
-        branch = get_git_branch(project_dir)
-        return f'{base_version}-dev+{branch}'
-
-    base_version = (
-        get_production_version(project_dir)
-        if os.environ.get('CROSSINK_RELEASE_VERSION')
-        else get_crossink_version(project_dir)
-    )
-    device_suffix = {'sticky': '-sticky', 'x4-pro': '-x4-pro', 'x4-classic': '-x4-classic', 'picco': '-picco', 'eego_a4': '-eego_a4'}[pioenv]
-    return f'{base_version}{device_suffix}'
+    if os.environ.get('CROSSINK_RELEASE_VERSION'):
+        return get_production_version(project_dir)
+    base_version = get_crossink_version(project_dir)
+    branch = get_git_branch(project_dir)
+    return f'{base_version}-dev+{branch}'
 
 
 def inject_download_endpoints(env):
@@ -200,8 +190,8 @@ def inject_version(env):
         ('CROSSINK_GIT_DIRTY', f'\\"{get_git_dirty(project_dir)}\\"'),
     ]
 
-    if pioenv in {'default', 'sticky', 'x4-pro', 'x4-classic', 'picco', 'eego_a4'}:
-        version_string = get_hardware_version(project_dir, pioenv)
+    if pioenv == 'default':
+        version_string = get_hardware_version(project_dir)
         if os.environ.get('CROSSINK_RC_HASH'):
             print(f'CrossInk RC build version: {version_string}')
         elif os.environ.get('CROSSINK_RELEASE_VERSION'):
@@ -211,30 +201,6 @@ def inject_version(env):
         scoped.append(('CROSSINK_VERSION', f'\\"{version_string}\\"'))
 
     elif pioenv == 'debug':
-        branch = get_git_branch(project_dir)
-        short_hash = get_git_short_hash(project_dir)
-        ci_version = get_crossink_version(project_dir)
-        suffix = f'-{branch}+{short_hash}'
-        scoped.append(('CROSSINK_VERSION', f'\\"{ci_version}{suffix}\\"'))
-        env.Append(CPPDEFINES=[
-            ('CROSSINK_BUILD_ENV', '\\"debug\\"'),
-            'CROSSINK_SHOW_SLEEP_BUILD_INFO',
-        ])
-        print(f'CrossInk test build version: {ci_version}{suffix}')
-
-    elif pioenv == 'sticky-debug':
-        branch = get_git_branch(project_dir)
-        short_hash = get_git_short_hash(project_dir)
-        ci_version = get_crossink_version(project_dir)
-        suffix = f'-{branch}+{short_hash}'
-        scoped.append(('CROSSINK_VERSION', f'\\"{ci_version}{suffix}\\"'))
-        env.Append(CPPDEFINES=[
-            ('CROSSINK_BUILD_ENV', '\\"debug\\"'),
-            'CROSSINK_SHOW_SLEEP_BUILD_INFO',
-        ])
-        print(f'CrossInk test build version: {ci_version}{suffix}')
-
-    elif pioenv in {'x4-pro-debug', 'x4-classic-debug', 'picco-debug', 'eego_a4-debug'}:
         branch = get_git_branch(project_dir)
         short_hash = get_git_short_hash(project_dir)
         ci_version = get_crossink_version(project_dir)

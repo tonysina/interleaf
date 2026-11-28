@@ -15,13 +15,7 @@ body:
       description: Which device is this affecting?
       options:
         - "--- Select ---"
-        - X4
         - X3
-        - X4 Pro
-        - X4 Classic
-        - Seeed Sticky
-        - Eego A4/A4 Lite
-        - BOOX Picco
     validations:
       required: true
 

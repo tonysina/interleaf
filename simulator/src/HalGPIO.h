@@ -65,22 +65,7 @@ public:
     unsigned long durationMs = 0;
   };
 
-  enum class DeviceType : uint8_t { X4, X3 };
-
-private:
-  DeviceType _deviceType = DeviceType::X4;
-
-public:
   HalGPIO() = default;
-
-  // Inline device type helpers for cleaner downstream checks
-  inline bool deviceIsX3() const { return _deviceType == DeviceType::X3; }
-  inline bool deviceIsX4() const { return _deviceType == DeviceType::X4; }
-  bool isXteinkDevice() const;
-  bool hasEdgeSideButtons() const;
-
-  // Start button GPIO and setup SPI for screen and SD card
-  void begin();
 
   // Clears the per-frame press/release edge latches. Must be called exactly
   // once per frame (before the firmware's loop()), NOT on every update().

@@ -27,13 +27,12 @@
 // not expose the RTC's seconds - so use uptime_ms to order rows within one
 // wake. Older logs are preserved as /battery_log_v1.csv or /battery_log_v2.csv
 // (numbered suffixes on collision). Unknown headers are never overwritten.
-// Picco mv is the median of three immediate ADC conversions; soc is the fresh
 // voltage-curve estimate. display_soc is the last UI estimate, not forced fresh
 // by logging. It can be empty before the first UI sample. estimate_state is
 // 0 unknown, 1 battery, 2 charging, 3 external idle, 4 confirmed full.
 // A displayed 100% is a voltage estimate; charge_done/state 4 separately records
 // the charger's actual completion signal, which can arrive later while topping off.
-// sample_age_ms is the age of that UI sample, including sleep on Picco; resumed marks successful
+// sample_age_ms is the age of the UI sample.
 // RTC restoration. Picco logs charge_complete on the first observed charger completion
 // per charging cycle within a boot. On the USB sleep screen display_soc is the
 // last percentage painted by its overlay, or empty when it has not painted one.
@@ -61,17 +60,6 @@ enum class Event : uint8_t {
 // deviceName is the runtime board profile name. wakeRoute applies only to a
 // Wake event; pass nullptr for Sleep.
 void record(Event event, const char* deviceName, const char* wakeRoute = nullptr);
-#if FREEINK_DEVICE_PICCO
-void noteUsbDisconnected();
-// Capture the foreground status bar during rendering and publish its value once the paint returns.
-void beginDisplayFrame();
-void noteDisplayPercent(uint16_t percent, int labelBottom);
-void retainDisplayAbove(int popupTop);
-void finishDisplayFrame();
-// Main-loop only. Omit sleepDisplayPercent while awake to use the last completed foreground render.
-void pollChargeComplete(const char* deviceName, const int* sleepDisplayPercent = nullptr,
-                        const HalPowerManager::ChargerStatus* observed = nullptr);
-#endif
 #else
 inline void record(Event, const char* = nullptr, const char* = nullptr) {}
 #endif

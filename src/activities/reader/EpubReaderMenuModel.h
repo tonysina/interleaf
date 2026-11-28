@@ -190,9 +190,6 @@ constexpr ReaderDrawerCatalog makeReaderDrawerCatalog(const ReaderDrawerAvailabi
   font.add(ReaderDrawerCatalogItem::DictionaryFont);
   font.add(ReaderDrawerCatalogItem::Spacing);
   font.add(ReaderDrawerCatalogItem::TextAa);
-#if FREEINK_DEVICE_EEGO_A4
-  font.add(ReaderDrawerCatalogItem::TwoToneTextAa);
-#endif
   font.add(ReaderDrawerCatalogItem::TextDarkness);
   font.add(ReaderDrawerCatalogItem::Focus);
   font.add(ReaderDrawerCatalogItem::GuideDots);

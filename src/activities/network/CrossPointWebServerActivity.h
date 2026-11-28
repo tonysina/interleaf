@@ -7,7 +7,6 @@
 
 #include "NetworkModeSelectionActivity.h"
 #include "activities/Activity.h"
-#include "activities/ScreenTransitionRefresh.h"
 #include "network/CrossPointWebServer.h"
 
 // Web server activity states
@@ -58,7 +57,6 @@ class CrossPointWebServerActivity final : public Activity {
 
   // Cached signal-strength bracket (0..4) for the WiFi indicator.
   int lastWifiBars = 0;
-  ScreenTransitionRefresh screenTransitionRefresh;
 
   void renderServerRunning() const;
   void renderHeader() const;

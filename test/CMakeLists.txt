@@ -161,8 +161,6 @@ add_test(NAME EpubBookMetadataBounds
 add_test(NAME EpubMetadataBuildIo
   COMMAND ${Python3_EXECUTABLE} ${REPO_ROOT}/test/scripts/test_epub_metadata_build_io.py)
 add_subdirectory(frontlight_settings_boot)
-add_subdirectory(eego_frontlight)
-add_subdirectory(eego_uid)
 add_test(NAME TransferReliabilityRegression
   COMMAND ${Python3_EXECUTABLE} ${REPO_ROOT}/test/scripts/test_transfer_reliability.py)
 add_test(NAME UsbDriveStorageRegression
@@ -180,8 +178,6 @@ add_test(NAME UploadFailureRegression
   COMMAND ${Python3_EXECUTABLE} ${REPO_ROOT}/test/scripts/test_upload_cancellation.py)
 add_test(NAME StorageAndBrowsingRegression
   COMMAND ${Python3_EXECUTABLE} ${REPO_ROOT}/test/scripts/test_storage_and_browsing_ports.py)
-add_test(NAME PiccoSleepRenderLockRegression
-  COMMAND ${Python3_EXECUTABLE} ${REPO_ROOT}/scripts/test_picco_sleep_render_lock.py)
 add_test(NAME RecentTxtProgressRegression
   COMMAND ${Python3_EXECUTABLE} ${REPO_ROOT}/test/scripts/test_recent_txt_progress.py)
 add_test(NAME DecodedImageRevisionRegression
@@ -203,8 +199,6 @@ add_test(NAME LanguageAssetPublicationRegression
   COMMAND ${Python3_EXECUTABLE} ${REPO_ROOT}/test/scripts/test_language_asset_publication.py)
 add_test(NAME ReleaseDownloadPreparationRegression
   COMMAND ${Python3_EXECUTABLE} ${REPO_ROOT}/test/scripts/test_release_download_preparation.py)
-add_test(NAME SleepChargeOverlayRegression
-  COMMAND ${Python3_EXECUTABLE} ${REPO_ROOT}/test/scripts/test_sleep_charge_overlay.py)
 add_test(NAME DisplaySdkCompatibilityRegression
   COMMAND ${Python3_EXECUTABLE} ${REPO_ROOT}/test/scripts/test_display_sdk_compatibility.py)
 
@@ -212,10 +206,8 @@ add_subdirectory(reading_session_journal)
 add_subdirectory(reading_session_checkpoint)
 add_subdirectory(protected_paths)
 add_subdirectory(reader_session)
-add_subdirectory(ipc_task_stack)
 add_subdirectory(hal_power_manager)
 add_subdirectory(hal_frontlight)
-add_subdirectory(picco_slide_switch)
 add_subdirectory(input_wake)
 add_subdirectory(button_navigation)
 add_subdirectory(button_capture)
@@ -233,8 +225,6 @@ add_test(NAME SharedBuiltinFontTables
 add_subdirectory(gif_support)
 add_subdirectory(clipping_sync)
 add_subdirectory(progress_slots)
-add_test(NAME PiccoDisplayIdleRegression
-  COMMAND ${Python3_EXECUTABLE} ${REPO_ROOT}/test/scripts/test_picco_display_idle.py)
 find_program(NODE_EXECUTABLE node)
 if(NODE_EXECUTABLE)
   add_test(NAME TransferWebSocketRegression
@@ -249,6 +239,3 @@ add_test(NAME TlsFragmentConfigRegression
 add_test(NAME IdleTtfLookaheadGuardsTest
   COMMAND ${Python3_EXECUTABLE} ${REPO_ROOT}/test/scripts/test_idle_ttf_lookahead.py)
 add_subdirectory(xtc_parser)
-
-add_test(NAME EegoPanelIdleRegression
-  COMMAND ${Python3_EXECUTABLE} ${REPO_ROOT}/test/scripts/test_eego_panel_idle.py)

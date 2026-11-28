@@ -200,8 +200,7 @@ void FrontlightPanelActivity::toggleLight() {
 
 void FrontlightPanelActivity::toggleReaderTouchscreen() {
   SETTINGS.disableReaderTouchscreen = SETTINGS.disableReaderTouchscreen ? 0 : 1;
-  BookActions::showTouchscreenToast(renderer, activityManager.isReaderActivity(),
-                                    BookActions::TouchscreenToggleSource::FrontlightDrawer);
+  BookActions::showTouchscreenToast(renderer);
   requestUpdate();
 }
 

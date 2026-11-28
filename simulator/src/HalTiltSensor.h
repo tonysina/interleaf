@@ -27,11 +27,7 @@ private:
 
 public:
   void begin() {
-#if defined(SIMULATOR_DEVICE_X3)
     _available = true;
-#else
-    _available = false;
-#endif
     _isAwake = false;
   }
 

@@ -9,13 +9,7 @@ CrossInk can run in the [CrossPoint simulator](https://github.com/uxjulia/crossp
 
 ## Platform Support
 
-The simulator is currently configured for macOS on Apple Silicon.
-
-The `platformio.ini` `[env:simulator]` section contains hardcoded `-arch arm64` and Homebrew paths under `/opt/homebrew`.
-
-- Intel Mac users need to remove `-arch arm64` and change Homebrew paths to `/usr/local`.
-- Linux requires similar path changes plus a replacement for `lib/simulator_mock/src/MD5Builder.h`, which uses the macOS-only `CommonCrypto` API.
-- Native Windows is not supported. Use WSL and follow the Linux adjustments.
+The X3 simulator uses SDL2 and PlatformIO’s native platform.
 
 ## Prerequisites
 
@@ -34,14 +28,8 @@ Place EPUB books in `./fs_/books/` relative to the project root. That maps to th
 ## Build And Run
 
 ```sh
-pio run -e simulator
-.pio/build/simulator/program
-```
-
-Use the X4 Pro environment to enable its touch, frontlight, and Home-key behavior:
-
-```sh
-pio run -e x4-pro-simulator -t run_simulator
+PLATFORMIO_BUILD_DIR=.pio/build-sim pio run -e simulator-X3
+.pio/build-sim/simulator-X3/program
 ```
 
 ## Keyboard Controls
@@ -53,9 +41,6 @@ pio run -e x4-pro-simulator -t run_simulator
 | Return | Confirm / Select |
 | Escape | Back |
 | P | Power |
-| H | X4 Pro Home key (tap to go Home; hold for 700 ms to toggle the reader menu) |
-
-The `H` mapping is active only in `x4-pro-simulator`.
 
 ## Cache Note
 

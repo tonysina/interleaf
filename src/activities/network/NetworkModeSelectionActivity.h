@@ -3,7 +3,6 @@
 #include <functional>
 
 #include "activities/Activity.h"
-#include "activities/ScreenTransitionRefresh.h"
 #include "components/UiAppHost.h"
 #include "util/ButtonNavigator.h"
 
@@ -59,7 +58,6 @@ class NetworkModeSelectionActivity final : public Activity {
   int visibleRows = 1;  // rows per page at the current scale; set by the screen builder
   int topIndex = 0;     // viewport scroll position, decoupled from the selection
   freeink::ui::ListNav listNav;
-  ScreenTransitionRefresh screenTransitionRefresh;
 
   static void listScreen(UiApp::ScreenType& screen, void* user);
   static void onRowEvent(const freeink::ui::ActionEvent& event, void* user);

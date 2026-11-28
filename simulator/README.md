@@ -30,7 +30,7 @@ sudo pacman -S sdl2 openssl
 
 ## Integration
 
-Add the simulator to your firmware's platformio.ini as a `lib_dep` and configure the `[env:simulator]` environment. Use the sample file for your host OS:
+Add the simulator to your firmware's platformio.ini as a `lib_dep` and configure the `[env:simulator-X3]` environment. Use the sample file for your host OS:
 
 - `sample-platformio-macos.ini`
 - `sample-platformio-linux-wsl.ini`
@@ -44,24 +44,7 @@ the simulator's lower-level `WebServer`, `WebSocketsServer`, and
 `NetworkClient` shims. This exercises the real settings, files, status, and
 WebDAV routes instead of a reduced simulator-only substitute.
 
-The simulator defaults to the X4 panel shape. Device-specific environments can
-extend the base simulator environment with one of these flags:
-
-- `-DSIMULATOR_DEVICE_X3` switches the framebuffer to 792x528 landscape,
-  selects the X3 board profile, and exposes the simulator tilt sensor.
-- `-DSIMULATOR_DEVICE_X4_PRO` keeps the X4 family's 800x480 framebuffer and
-  selects the X4 Pro board profile. It exposes touch and swipe input, the
-  capacitive Home key, the RTC, display inversion, and frontlight state.
-- `-DSIMULATOR_DEVICE_X4_CLASSIC` keeps the 800x480 framebuffer while selecting
-  the buttons-only X4 Classic profile. It has no touch or frontlight, but keeps
-  the Classic's RTC and USB Drive capabilities.
-
-The sample PlatformIO files include ready-to-use `simulator_x3` and
-`simulator_x4_pro` and `simulator_x4_classic` environments.
-
-Device-specific simulator implementations belong in this repository. For example, a consuming firmware environment may select Sticky with `-DSIMULATOR_DEVICE_STICKY`, but Sticky mouse-to-touch handling, `BoardConfig` compatibility, and any required HAL or ESP-IDF shims must be implemented and published from `crossink-simulator`. Do not copy those shims into the firmware repository.
-
-When developing both repositories side by side, a symlink dependency is useful for testing unpublished simulator changes. That local build is not sufficient release validation: publish the simulator revision, point or pin the firmware dependency to it, and rebuild through the Git dependency before considering the firmware environment usable from a fresh checkout.
+The simulator uses the X3’s 792×528 landscape framebuffer and simulates its tilt sensor.
 
 If a fork has a custom renderer and the auto-patch cannot recognize it, its simulator build should notify the display when orientation changes:
 
@@ -76,7 +59,7 @@ By default, the simulator keeps its own `JPEGDEC`, `PNGdec`, and QRCode compatib
 
 If you only want a self-contained simulator dependency, stop there.
 
-If you also want the `Run Simulator` task to appear in the consuming repo's PlatformIO IDE task list (under the "Custom" folder), let the consuming project own the IDE task registration. Add `custom_run_simulator_target_owner = project` to `[env:simulator]`, then add one project-level hook:
+If you also want the `Run Simulator` task to appear in the consuming repo's PlatformIO IDE task list (under the "Custom" folder), let the consuming project own the IDE task registration. Add `custom_run_simulator_target_owner = project` to `[env:simulator-X3]`, then add one project-level hook:
 
 For a normal fetched dependency:
 
@@ -120,7 +103,7 @@ Place EPUB books at `./fs_/books/` in the repo's root. This maps to the `/books/
 
 ## Build and run
 
-Run this command from the project after you have added the `[env:simulator]` config to `platformio.ini`. Alternatively, if you added the project hook above, you can click "Build" from PlatformIO's IDE task list and then "Run Simulator" (nested under the "Custom" folder).
+Run this command from the project after you have added the `[env:simulator-X3]` config to `platformio.ini`. Alternatively, if you added the project hook above, you can click "Build" from PlatformIO's IDE task list and then "Run Simulator" (nested under the "Custom" folder).
 
 ```bash
 pio run -e simulator -t run_simulator
@@ -299,7 +282,7 @@ The `run_simulator` target also accepts the port through PlatformIO, which is
 convenient when the conflict is permanent on a development machine:
 
 ```ini
-[env:simulator]
+[env:simulator-X3]
 custom_simulator_http_port = 18080
 ```
 

@@ -1265,7 +1265,7 @@ void WifiSelectionActivity::render(RenderLock&&) {
   }
 
   // Entry gets one clean refresh; scan/list/connect changes use differential refresh.
-  renderer.displayBuffer(screenTransitionRefresh.modeFor(0));
+  renderer.displayBuffer(HalDisplay::FAST_REFRESH);
 }
 
 void WifiSelectionActivity::listScreen(UiApp::ScreenType& screen, void* user) {

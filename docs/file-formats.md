@@ -2035,8 +2035,7 @@ previously cached zero rules can restore hidden content and layout rules.
 
 Static TTF support uses font-content and backend identities to invalidate
 affected EPUB layouts. Section-cache serialization is unchanged. Existing
-`.cpfont` files remain supported; see [scalable fonts](scalable-fonts.md) for
-limits and lifecycle.
+`.cpfont` files remain supported.
 
 ## `/.crosspoint/font-catalog.bin`
 

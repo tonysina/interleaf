@@ -138,7 +138,7 @@ class GfxRenderer {
   // operate on a caller-owned scratch holding one horizontal band of physical
   // rows [_stripY0, _stripY0 + _stripRows) instead of the shared framebuffer.
   mutable uint8_t* _stripBuf = nullptr;
-#if defined(BOARD_HAS_PSRAM) || (defined(FREEINK_FB_PSRAM) && FREEINK_FB_PSRAM) || defined(CROSSINK_MEMORY_TEST)
+#if defined(CROSSINK_MEMORY_TEST)
   mutable uint8_t* grayPairMsb_ = nullptr;
 #endif
   mutable int _stripY0 = 0;
@@ -321,7 +321,7 @@ class GfxRenderer {
   }
 
   void beginStripTarget(uint8_t* scratch, int stripY0, int stripRows) const;
-#if defined(BOARD_HAS_PSRAM) || (defined(FREEINK_FB_PSRAM) && FREEINK_FB_PSRAM) || defined(CROSSINK_MEMORY_TEST)
+#if defined(CROSSINK_MEMORY_TEST)
   // Overlay masks only. Images and absolute gray use ordinary strip targets.
   void beginGrayPairTarget(uint8_t* lsb, uint8_t* msb) const;
   bool isGrayPairTargetActive() const { return grayPairMsb_ != nullptr; }

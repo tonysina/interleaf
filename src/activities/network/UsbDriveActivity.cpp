@@ -165,7 +165,7 @@ void UsbDriveActivity::render(RenderLock&&) {
     const auto labels = mappedInput.mapLabels(mappedInput.withBackArrow(tr(STR_BACK)), "", "", "");
     GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
   }
-  renderer.displayBuffer(screenTransitionRefresh.modeFor(0));
+  renderer.displayBuffer(HalDisplay::FAST_REFRESH);
 }
 
 void UsbDriveActivity::renderMessage(const char* message, const char* detail) const {

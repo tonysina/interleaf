@@ -9,7 +9,6 @@
 #include "KOReaderSyncClient.h"
 #include "ProgressMapper.h"
 #include "activities/Activity.h"
-#include "activities/ScreenTransitionRefresh.h"
 #include "network/ReadingSyncUpload.h"
 
 struct Rect;
@@ -112,7 +111,6 @@ class KOReaderSyncActivity final : public Activity {
   DocumentMatchMethod primaryMatchMethod;
 
   State state = WIFI_SELECTION;
-  ScreenTransitionRefresh screenTransitionRefresh;
   std::string statusMessage;
   std::string documentHash;
 

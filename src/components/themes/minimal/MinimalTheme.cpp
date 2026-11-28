@@ -194,10 +194,6 @@ int progressBlockHeight(const GfxRenderer& renderer) {
 
 void drawStatsOverlay(const GfxRenderer& renderer, const GlobalReadingStats& globalStats, const Rect& coverRect,
                       const bool inverted) {
-  if (!gpio.deviceIsX3()) {
-    return;
-  }
-
   char streakBuf[48];
   formatStreakStat(globalStats, streakBuf, sizeof(streakBuf));
   const char* readerLabel = readerTypeLabel(globalStats);
@@ -704,7 +700,7 @@ Rect MinimalTheme::getHomeCoverRect(const GfxRenderer& renderer) {
 
 Rect MinimalTheme::getSleepCoverRect(const GfxRenderer& renderer, const bool statsSleep) {
   const auto content = CalibratedThemeLayout::sleep(renderer, MinimalMetrics::values.homeTopPadding);
-  return coverImageRectForFrame(coverRectForScreen(renderer, content, statsSleep && gpio.deviceIsX3()));
+  return coverImageRectForFrame(coverRectForScreen(renderer, content, statsSleep));
 }
 
 void MinimalTheme::drawRecentBookCover(GfxRenderer& renderer, Rect rect, const std::vector<RecentBook>& recentBooks,
@@ -772,7 +768,7 @@ void MinimalTheme::drawStatsSleepScreen(const GfxRenderer& renderer, const Recen
                                         const float progressPercent, const bool inverted) const {
   renderer.clearScreen(inverted ? 0xFF : 0x00);
   const Rect content = CalibratedThemeLayout::sleep(renderer, MinimalMetrics::values.homeTopPadding);
-  const bool showStats = globalStats != nullptr && gpio.deviceIsX3();
+  const bool showStats = globalStats != nullptr;
   const Rect coverRect = coverRectForScreen(renderer, content, showStats);
   if (coverRect.width <= 0 || coverRect.height <= 0) return;
   drawBookCover(renderer, coverRect, book, inverted ? Color::White : Color::Black);

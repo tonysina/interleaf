@@ -70,33 +70,12 @@ int main() {
   }
 
   const ScreenInsets defaults = HalScreenCalibration::defaults();
-#if FREEINK_DEVICE_EEGO_A4
-  assert((defaults.edges == std::array<uint8_t, 4>{{10, 10, 10, 10}}));
-  const auto panel = HalScreenCalibration::panelLayout();
-  assert(panel.headerOffsetY == 6 && panel.statusBarOffsetY == 6 && panel.tabBarOffsetY == 18);
-  assert(panel.statusBarAtCalibratedEdge);
-  assert(panel.tabBarWidthPct == 80 && panel.tabBarHeightPct == 80);
-  assert((defaults.corners(0) == std::array<int, 4>{{35, 35, 35, 35}}));
-  assert((defaults.corners(1) == std::array<int, 4>{{35, 35, 35, 35}}));
-  assert((defaults.corners(2) == std::array<int, 4>{{35, 35, 35, 35}}));
-  assert((defaults.corners(3) == std::array<int, 4>{{35, 35, 35, 35}}));
-  const auto tabs = panel.tabs(24, 672, 504, 72, 752);
-  assert(tabs[0] >= 24 && tabs[0] + tabs[2] <= 528);
-  assert(tabs[1] + tabs[3] <= 752 && tabs[3] == 57);
-#else
-#if FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_X4CLASSIC
-  assert((defaults.edges == std::array<uint8_t, 4>{{9, 7, 3, 7}}));
-#elif defined(FREEINK_DEVICE_STICKY) && FREEINK_DEVICE_STICKY
-  assert((defaults.edges == std::array<uint8_t, 4>{{0, 0, 0, 0}}));
-#else
   assert((defaults.edges == std::array<uint8_t, 4>{{9, 3, 3, 3}}));
-#endif
   const auto panel = HalScreenCalibration::panelLayout();
   assert((defaults.corners(0) == std::array<int, 4>{{0, 0, 0, 0}}));
   assert(panel.headerOffsetY == 0 && panel.statusBarOffsetY == 0 && panel.tabBarOffsetY == 0);
   assert(!panel.statusBarAtCalibratedEdge);
   assert(panel.tabBarWidthPct == 100 && panel.tabBarHeightPct == 100);
-#endif
   ScreenInsets calibrated{{{4, 12, 20, 32}}};
   calibrated.cornerInsets = {{60, 10}};
   assert((calibrated.corners(0) == std::array<int, 4>{{60, 60, 10, 10}}));
@@ -124,12 +103,7 @@ int main() {
   for (unsigned rotation = 0; rotation < 4; ++rotation) {
     for (const auto& insets : {defaults, calibrated, maximum, ScreenInsets{{{0, 0, 0, 0}}}}) {
       for (const int legacy : {0, 5, 11, 20}) {
-#if FREEINK_DEVICE_EEGO_A4
-        // Calibration is the whole edge allowance, without theme/board padding.
-        assert(panel.topStatusBarY(insets, rotation, legacy) == insets.rotated(rotation).edges[0]);
-#else
         assert(panel.topStatusBarY(insets, rotation, legacy) == insets.topOrigin(rotation, legacy));
-#endif
       }
     }
     for (const int legacy : {-5, 0, 5, 10}) {

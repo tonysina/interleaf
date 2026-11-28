@@ -85,7 +85,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        environment: [default, x4-pro, eego_a4, eego_a4-debug]
+        environment: [default, debug]
     steps:
       - uses: actions/checkout@v6
         with:
@@ -95,11 +95,9 @@ jobs:
         with:
           cache-scope: ${{ matrix.environment }}
 
-      - name: Verify EEGO A4 build and release contracts
-        if: matrix.environment == 'eego_a4'
-        run: |
-          python3 scripts/test_eego_a4_release.py
-          python3 scripts/test_build_identity.py
+      - name: Verify build identity
+        if: matrix.environment == 'default'
+        run: python3 scripts/test_build_identity.py
 
       - name: Build ${{ matrix.environment }} firmware
         run: |

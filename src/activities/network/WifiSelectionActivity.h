@@ -11,7 +11,6 @@
 #include <vector>
 
 #include "activities/Activity.h"
-#include "activities/ScreenTransitionRefresh.h"
 #include "util/ButtonNavigator.h"
 
 struct Rect;
@@ -124,7 +123,6 @@ class WifiSelectionActivity final : public Activity {
   std::atomic<bool> uiReady{false};
   int visibleRows = 1;  // rows per page at the current scale; set by the screen builder
   int topIndex = 0;     // viewport scroll position, decoupled from the selection
-  ScreenTransitionRefresh screenTransitionRefresh;
 
   static void listScreen(UiApp::ScreenType& screen, void* user);
   static void onRowEvent(const freeink::ui::ActionEvent& event, void* user);

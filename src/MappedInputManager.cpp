@@ -17,9 +17,6 @@
 #include "components/TouchRegistry.h"
 #endif
 #include "components/UITheme.h"
-#ifdef SIMULATOR
-#include "simulator/SimulatorHomeKeyInput.h"
-#endif
 
 namespace {
 using ButtonIndex = uint8_t;
@@ -316,11 +313,6 @@ bool MappedInputManager::shouldMirrorPowerAsConfirmHold() const {
 
 #if CROSSINK_APP_CAP_TOUCH
 bool MappedInputManager::touchInputEnabled() const {
-  // Picco locks touch across the app, but explicitly opened reader controls
-  // must remain usable so the Up + Down recovery menu can re-enable touch.
-  if (deviceUsesGlobalTouchscreenLock())
-    return gpio.hasTouch() && (!SETTINGS.disableReaderTouchscreen || (readerMode && readerTouchscreenOverride) ||
-                               touchscreenRecoveryOverride);
   return gpio.hasTouch() && (!readerMode || !SETTINGS.disableReaderTouchscreen || readerTouchscreenOverride);
 }
 
@@ -860,22 +852,14 @@ bool MappedInputManager::wasHomeGesture() const {
     deferredHomeGesture = false;
     return true;
   }
-#ifdef SIMULATOR
-  return simulatorHomeKeyInput.wasTapped();
-#else
   return gpio.wasHomeKeyTapped();
-#endif
 }
 
 bool MappedInputManager::wasReaderMenuHold() const {
   if (!hasHomeKeyHardware()) return false;
   if (isHomeButtonLockedInReader()) return false;
   if (SETTINGS.homeButtonLongPressAction != CrossPointSettings::HOME_BUTTON_READER_MENU) return false;
-#ifdef SIMULATOR
-  return simulatorHomeKeyInput.wasLongPressed();
-#else
   return gpio.wasHomeKeyLongPressed();
-#endif
 }
 
 bool MappedInputManager::wasLightPanelGesture() const { return usesFrontlightSwipeLayout() && wasTopEdgeDownSwipe(); }

@@ -30,7 +30,7 @@
 
 bool CrossPointSettings::fadingFixSupported() {
   const auto board = BoardConfig::ACTIVE.board;
-  if (board == BoardConfig::Board::XteinkX4 || board == BoardConfig::Board::XteinkX3) return true;
+  if (board == BoardConfig::Board::XteinkX3) return true;
 #ifndef SIMULATOR
   return board == BoardConfig::Board::XteinkX3Uc8279;
 #else
@@ -267,18 +267,7 @@ uint8_t migrateTiltDirectionValue(const uint8_t direction) {
 
 }  // namespace
 
-const char* CrossPointSettings::getDefaultDeviceName() {
-#if (defined(FREEINK_DEVICE_X4CLASSIC) && FREEINK_DEVICE_X4CLASSIC) || defined(SIMULATOR_DEVICE_X4_CLASSIC)
-  return "X4 Classic";
-#elif defined(FREEINK_DEVICE_EEGO_A4) && FREEINK_DEVICE_EEGO_A4
-  return "Crossink EEGO A4";
-#endif
-  if (BoardConfig::isSticky()) return "Sticky";
-  if (BoardConfig::isX4Pro()) return "CrossInk X4 Pro";
-  if (gpio.deviceIsX3()) return "CrossInk X3";
-  if (gpio.deviceIsX4()) return "CrossInk X4";
-  return "CrossInk";
-}
+const char* CrossPointSettings::getDefaultDeviceName() { return "CrossInk X3"; }
 
 const char* CrossPointSettings::getEffectiveDeviceName() const {
   return isValidDeviceName(deviceName) ? deviceName : getDefaultDeviceName();
@@ -375,11 +364,7 @@ void CrossPointSettings::validateReaderFrontButtonMapping(CrossPointSettings& se
 uint8_t CrossPointSettings::defaultUiScale() { return UI_SCALE_SMALL; }
 
 uint8_t CrossPointSettings::defaultIndexingMethod() {
-#if FREEINK_MCU_S3
-  return INDEXING_INCREMENTAL;
-#else
   return INDEXING_FULL_SECTION;
-#endif
 }
 
 uint8_t CrossPointSettings::sleepTimeoutEnumToMinutes(const uint8_t legacyValue) {
@@ -800,7 +785,7 @@ bool CrossPointSettings::fromJson(JsonVariantConst doc, bool importingCrossPoint
     screenInverted = clamp(doc["readerDarkMode"] | static_cast<uint8_t>(0), 2, 0);
     needsResave = true;
   }
-  if (refreshFrequency == REFRESH_NEVER && !isRefreshNeverAvailable()) {
+  if (refreshFrequency == REFRESH_NEVER) {
     refreshFrequency = REFRESH_15;
     needsResave = true;
   }
@@ -1412,17 +1397,6 @@ bool CrossPointSettings::verifySleepScreenMigrationContract() {
 }
 #endif
 
-bool CrossPointSettings::isRefreshNeverAvailable() {
-  // Never is opt-in per device. A frontlight does not establish that a panel
-  // can run without periodic cleanup; validate new devices before adding them.
-  switch (BoardConfig::ACTIVE.board) {
-    case BoardConfig::Board::XteinkX4Pro:
-      return Frontlight.present();
-    default:
-      return false;
-  }
-}
-
 int CrossPointSettings::getRefreshFrequency() const {
   switch (refreshFrequency) {
     case REFRESH_1:
@@ -1437,9 +1411,8 @@ int CrossPointSettings::getRefreshFrequency() const {
     case REFRESH_30:
       return 30;
     case REFRESH_NEVER:
-      // Persisted settings can be shared between devices. Keep a safe cadence
-      // on boards where Never is unavailable, including Picco.
-      return isRefreshNeverAvailable() ? std::numeric_limits<int>::max() : 15;
+      // Older cards can still contain the Never setting. Use the default cadence.
+      return 15;
   }
 }
 

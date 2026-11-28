@@ -81,11 +81,7 @@ Snapshot capture() {
   info.internalMinimum = heap_caps_get_minimum_free_size(internalCaps);
   info.internalLargest = heap_caps_get_largest_free_block(internalCaps);
   info.psramTotal = ESP.getPsramSize();
-#ifdef BOARD_HAS_PSRAM
-  info.psram = presence(true, info.psramTotal != 0);
-#else
   info.psram = presence(false, false);
-#endif
   if (info.psramTotal) {
     info.psramFree = heap_caps_get_free_size(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     info.psramLargest = heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);

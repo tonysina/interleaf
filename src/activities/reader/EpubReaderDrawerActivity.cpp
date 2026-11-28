@@ -2841,10 +2841,6 @@ void EpubReaderDrawerActivity::renderPreviewWithAntiAliasing(const int previewFo
   if (!previewModel || !previewModel->valid()) return;
 
   const ReaderSettingsDraft previewSettings = draft;
-#if FREEINK_DEVICE_EEGO_A4
-  const ReaderUtils::ReaderRefreshScope refresh(renderer,
-                                                ReaderUtils::ReaderRefreshScope::text(previewSettings.twoToneTextAA));
-#endif
   // The BW refresh has already drawn the reader preview and drawer. Re-render
   // only preview text into the grayscale planes so the drawer stays crisp.
   ReaderUtils::renderAntiAliased(

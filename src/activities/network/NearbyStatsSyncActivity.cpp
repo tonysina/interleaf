@@ -47,7 +47,7 @@ void NearbyStatsSyncActivity::render(RenderLock&&) {
                             EpdFontFamily::BOLD);
   const auto labels = mappedInput.mapLabels(mappedInput.withBackArrow(tr(STR_BACK)), "", "", "");
   GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
-  renderer.displayBuffer(screenTransitionRefresh_.modeFor(static_cast<uint8_t>(state_)));
+  renderer.displayBuffer(HalDisplay::FAST_REFRESH);
 }
 
 void NearbyStatsSyncActivity::enqueueEspNowPacket(const uint8_t*, const uint8_t*, int) {}
@@ -666,7 +666,7 @@ void NearbyStatsSyncActivity::render(RenderLock&&) {
       const auto labels = mappedInput.mapLabels(mappedInput.withBackArrow(tr(STR_BACK)), tr(STR_SYNC), "", "");
       GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
     }
-    renderer.displayBuffer(screenTransitionRefresh_.modeFor(static_cast<uint8_t>(state_)));
+    renderer.displayBuffer(HalDisplay::FAST_REFRESH);
     return;
   }
 
@@ -682,7 +682,7 @@ void NearbyStatsSyncActivity::render(RenderLock&&) {
   }
   const auto labels = mappedInput.mapLabels(mappedInput.withBackArrow(tr(STR_BACK)), "", "", "");
   GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
-  renderer.displayBuffer(screenTransitionRefresh_.modeFor(static_cast<uint8_t>(state_)));
+  renderer.displayBuffer(HalDisplay::FAST_REFRESH);
 }
 
 void NearbyStatsSyncActivity::renderReady(const std::string& primary, const std::string& detailPrimary,

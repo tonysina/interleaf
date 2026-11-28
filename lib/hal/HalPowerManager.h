@@ -11,9 +11,6 @@
 
 #include "HalGPIO.h"
 
-#if FREEINK_DEVICE_PICCO
-#include <BatteryEstimate.h>
-#endif
 
 // Opt-in battery telemetry for diagnosing a miscalibrated fuel gauge. Off in
 // every shipping environment; the `debug` PlatformIO env sets it to 1. Defined
@@ -35,22 +32,12 @@ class HalPowerManager {
   mutable unsigned long _batteryLastPollMs = 0;  // Timestamp of last battery read in milliseconds
   mutable bool _batteryPollStarted = false;      // Zero percent and millis() == 0 are valid samples.
 
-#if FREEINK_DEVICE_PICCO
-  mutable BatteryEstimate _batteryEstimate;
-  mutable uint64_t _batterySampleRtcMs = 0;
-  bool _batteryResumed = false;
-  uint16_t getPiccoBatteryPercentage() const;
-#endif
 
   uint32_t lockCount = 0;                 // Overlapping jobs keep full speed until the last lock ends.
   SemaphoreHandle_t modeMutex = nullptr;  // Protect access to lockCount and CPU mode
 
  public:
-#if defined(BOARD_HAS_PSRAM)
-  static constexpr int LOW_POWER_FREQ = 80;  // MHz
-#else
   static constexpr int LOW_POWER_FREQ = 10;  // MHz
-#endif
   static constexpr unsigned long IDLE_POWER_SAVING_MS = 1000;  // ms
   static constexpr unsigned long BATTERY_POLL_MS = 30000;      // ms
 
@@ -67,14 +54,6 @@ class HalPowerManager {
   // Should be called inside main loop() to handle the lockCount
   void startDeepSleep(HalGPIO& gpio) const;
   using ChargerStatus = BatteryMonitor::Status;
-#if FREEINK_DEVICE_PICCO
-  // Called once at startup. USB light-sleep wakes use an intentional restart.
-  void restoreBatteryAfterSleep(bool usbSleepWake);
-  // Remain in light sleep on USB power; true means Power requested wake.
-  // afterPoll observes the same charger read after any overlay repaint.
-  bool holdWhileUsbPowered(HalGPIO& gpio, void (*onStatus)(void*, bool charging, uint16_t percent) = nullptr,
-                           void* context = nullptr, void (*afterPoll)(void*, const ChargerStatus&) = nullptr) const;
-#endif
 
   // Get battery percentage (range 0-100)
   uint16_t getBatteryPercentage() const;

@@ -77,7 +77,6 @@ class Bitmap {
   // Downsample high-color images before error diffusion. This is intentionally
   // limited to smaller output dimensions; the renderer still handles upscale.
   bool setDitheredOutputSize(int targetWidth, int targetHeight);
-  ImageToneProfile getToneProfile() const { return toneProfile; }
   int getWidth() const { return outputWidth; }
   int getHeight() const { return outputHeight; }
   bool isTopDown() const { return topDown; }

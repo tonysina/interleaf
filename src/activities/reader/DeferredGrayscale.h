@@ -61,7 +61,7 @@ bool displayDeferredGrayscale(GfxRenderer& renderer, int& pagesUntilFullRefresh,
   }
   pagesUntilFullRefresh--;
   bool ok = true;
-#if defined(BOARD_HAS_PSRAM) || (defined(FREEINK_FB_PSRAM) && FREEINK_FB_PSRAM) || defined(CROSSINK_MEMORY_TEST)
+#if defined(CROSSINK_MEMORY_TEST)
   if (pairTextPlanes && !renderer.grayPlanesAreAbsolute()) {
     renderer.setRenderMode(GfxRenderer::GRAYSCALE_LSB);
     renderer.beginGrayPairTarget(lsb.get(), msb.get());

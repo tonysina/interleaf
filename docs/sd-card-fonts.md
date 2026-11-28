@@ -8,17 +8,13 @@ nav_order: 4
 CrossInk can load extra fonts from the SD card, including fonts that cover other
 writing systems (Chinese/Japanese/Korean, Cyrillic, Greek, and more).
 
-- **Every reader** can use `.cpfont` font packs. These are fonts converted for
-  CrossInk, with one file per size.
-- **X4 Classic, X4 Pro, and Sticky** can also use ordinary static TrueType
-  (`.ttf`) and OpenType (`.otf`) font files and the first face of static TrueType collections (`.ttc`) directly, in any size. The original
-  X3 and X4 need `.cpfont` files.
+Use `.cpfont` font packs with one file per size.
 
 ## Available Pre-Built Fonts
 
 You can view pre-built fonts available for download at [Inky](https://inky.crossink.dev/#downloads).
 
-On X3 and X4, EPUB drop caps can use a higher-resolution 2-bit glyph from the closest larger ordinary
+EPUB drop caps can use a higher-resolution 2-bit glyph from the closest larger ordinary
 `.cpfont` in the active SD-card font's folder (up to 44 pt). The reader loads only that glyph, not
 another font; body text and pagination are unchanged. If the larger size or the glyph is unavailable,
 the reader scales the current font as usual. No extra font format or companion file is needed.
@@ -26,8 +22,7 @@ the reader scales the current font as usual. No extra font format or companion f
 ## Converting Custom Fonts with CrossPoint's Font Builder
 
 To make `.cpfont` packs from your own TrueType/OpenType fonts, use CrossPoint's
-[Font Builder](https://crosspointreader.com/fonts). On X4 Classic, X4 Pro, and
-Sticky, static `.ttf` and `.otf` files do not need conversion.
+[Font Builder](https://crosspointreader.com/fonts).
 
 The local `fontconvert_sdcard.py --intervals latin-ext` preset includes combining
 accent marks (U+0300–U+036F). Regenerate older latin-ext packs from their original
@@ -41,7 +36,7 @@ also already request these marks.
 
 Select a font for the script used in your book. The local SD font builder has Noto Sans and Noto Serif presets for Devanagari, Bengali/Assamese, Gurmukhi, Gujarati, Odia, Tamil, Telugu, Kannada, Malayalam and Sinhala. For example, use `--intervals devanagari,latin-ext,punctuation` with `fontconvert_sdcard.py` to embed Devanagari shaping data. Use `--no-shaping` to omit it. Older packs can be regenerated from the original fonts.
 
-With shaping data, conjuncts and vowel signs follow the font's OpenType rules. On scalable-font readers a supported static font can provide those tables directly. Without the tables, CrossInk reorders supported vowel signs. EPUB selection and clippings retain the original text.
+With shaping data, conjuncts and vowel signs follow the font's OpenType rules. Without the tables, CrossInk reorders supported vowel signs. EPUB selection and clippings retain the original text.
 
 ## Installing Fonts
 
@@ -49,8 +44,7 @@ There are three ways to install fonts:
 
 ### Option 1: Manual SD card copy (Fastest)
 
-1.  Download pre-built `.cpfont` files from [Inky](https://inky.crossink.dev/#downloads),
-    or use your own static `.ttf` or `.otf` files on an X4 Classic, X4 Pro, or Sticky.
+1.  Download pre-built `.cpfont` files from [Inky](https://inky.crossink.dev/#downloads).
     - If you downloaded a `.zip`, extract it first.
 2.  Copy font family folders to one of two locations on your SD card:
     - `/.fonts/` - hidden folder (preferred; keeps the SD card tidy when
@@ -62,8 +56,7 @@ There are three ways to install fonts:
     combined: a family installed in `/fonts/` shows up even when `/.fonts/` also
     exists, and the other way round. If the same family name appears in both,
     the copy in `/.fonts/` wins and the duplicate in `/fonts/` is ignored. Put
-    each font family in its own folder, including `.ttf` and `.otf` families.
-    Do not mix `.cpfont` with `.ttf` or `.otf` files in one family folder.
+    each font family in its own folder.
 
         SD Card Root/
         ├── .fonts/                     <- Hidden folder (preferred)
@@ -76,10 +69,6 @@ There are three ways to install fonts:
             └── Merriweather/
                 ├── Merriweather_12.cpfont
                 └── ...
-
-    On an X4 Classic, X4 Pro, or Sticky, a `.ttf` or `.otf` family can look like
-    `/fonts/MyFont/MyFont-Regular.ttf` alongside its bold, italic, and bold
-    italic files.
 
 3.  Insert the SD card and power on your CrossInk device. If it was already on,
     restart it so the new fonts are found.
@@ -102,14 +91,7 @@ This option downloads pre-built `.cpfont` packs straight to the reader.
 1. Start **File Transfer** and connect through **Join a Network** or **Create Hotspot**
 2. Open the web address shown on the reader (see the [Web Server Guide](./webserver.md))
 3. Open the **Fonts** tab
-4. Select a folder containing one font family, then upload its `.cpfont` files
-   or, on an X4 Classic, X4 Pro, or Sticky, its static `.ttf` or `.otf` files. The
-   page only offers `.ttf` and `.otf` uploads on readers that support them.
-
-For the full range of text styles with a `.ttf` or `.otf` family, include regular,
-bold, italic, and bold italic files. Variable fonts are not supported. Each file
-must be 2 MiB or smaller, and the family must total 6 MiB or less. See
-[Scalable Fonts](./scalable-fonts.md) for more about using them.
+4. Select a folder containing one font family, then upload its `.cpfont` files.
 
 ## Dictionary Fonts
 

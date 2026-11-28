@@ -5,7 +5,7 @@ nav_order: 1.5
 
 # CrossInk User Guide
 
-This guide covers day-to-day device use. Your books, settings, and reading progress are stored on the SD card, the small memory card inside the device. For focused reference material, see [Reader Features](./reader-features.md), [Controls](./controls.md), [SD Card Fonts](./sd-card-fonts.md), [File Transfer](./webserver.md), and [Troubleshooting](./troubleshooting.md). For Dashboard and Minimal Home-screen gestures, see [Touch Navigation](./touch-navigation.md).
+This guide covers day-to-day device use. Your books, settings, and reading progress are stored on the SD card, the small memory card inside the device. For focused reference material, see [Reader Features](./reader-features.md), [Controls](./controls.md), [SD Card Fonts](./sd-card-fonts.md), [File Transfer](./webserver.md), and [Troubleshooting](./troubleshooting.md).
 
 - [CrossInk User Guide](#crossink-user-guide)
   - [1. Hardware Overview](#1-hardware-overview)
@@ -41,8 +41,7 @@ This guide covers day-to-day device use. Your books, settings, and reading progr
     - [Page Turning](#page-turning)
     - [Chapter Navigation](#chapter-navigation)
     - [Auto Page Turn](#auto-page-turn)
-    - [Tilt Page Turn (X3 and Sticky)](#tilt-page-turn-x3-and-sticky)
-    - [Touch Reader Controls](#touch-reader-controls)
+    - [Tilt Page Turn](#tilt-page-turn)
     - [Slider Controls](#slider-controls)
     - [Footnote Navigation](#footnote-navigation)
     - [System Navigation](#system-navigation)
@@ -58,7 +57,7 @@ This guide covers day-to-day device use. Your books, settings, and reading progr
 
 ### Button Layout
 
-CrossInk supports many devices with various button layouts. For the X3/X4 devices with front buttons, by default they will use the following layout from left to right, and this guide will refer to them by those names.
+The X3 front buttons use the following default layout, from left to right.
 
 <table>
   <thead>
@@ -187,11 +186,6 @@ book or image directly from another nearby CrossInk reader without joining a
 Wi-Fi network. See [Nearby File Transfer](./nearby-file-transfer.md) for the
 complete sender and receiver workflow.
 
-On X4 Pro, the screen also includes **USB Drive**. This exposes the reader's SD
-card to a computer over USB for direct file management. See the
-[USB Drive instructions](./installation.md#usb-drive) for the safe-eject and
-disconnect behavior.
-
 ### 3.5.1 Calibre Wireless Transfers
 
 CrossInk supports sending books from Calibre using the CrossPoint Reader device plugin.
@@ -235,7 +229,6 @@ device model and build.
   - "Lyra Extended" - Lyra, but displays 3 books instead of 1 on the **[Home Screen](#31-home-screen)**
   - "Lyra Carousel" - A carousel-based Lyra home layout
   - "RoundedRaff" - A rounded theme with additional visual styling (button devices only)
-  - "Cover Grid" (supported devices, such as Sticky and X4 Pro) - Shows the current book and up to six additional book covers; tap a cover to open that book
 
   Themes that show reading stats hide those stats while **Track Reading Stats** is off.
 
@@ -243,7 +236,7 @@ device model and build.
 
 - **UI Scale**: **Small** or **Large** menus and text.
 
-- **Sunlight Fading Fix** (button devices): A software fix for white X4 models that may fade in direct sunlight. "OFF" (default) or "ON".
+- **Sunlight Fading Fix** reduces panel fading in direct sunlight. "OFF" (default) or "ON".
 
 Library display and filtering options are in **Library > Settings**; see [Library Screen](#34-library-screen).
 
@@ -273,7 +266,7 @@ individual global changes. **Delete Book Cache** does not reset these choices.
 
 - **Font Options**: Opens a submenu with the font and text spacing choices:
   - **Font Family**: The font used for reading. "Lexend Deca" (default) and "Bitter" are built in; fonts you add to the SD card appear here too (see [Custom Fonts](#39-custom-fonts-sd-card)).
-  - **Font Size**: The sizes depend on your device and font. X3/X4 devices offer 10, 12, 14, and 16 pt. X4 Classic, X4 Pro, and Sticky use scalable fonts with every whole point size from **8-22 pt**; see [Scalable Fonts](./scalable-fonts.md). The default is 14 pt.
+  - **Font Size**: Built-in sizes are 10, 12, 14, 16, 18, and 20 pt. The default is 14 pt.
   - **TTF Rendering** (scalable-font devices): Fine-tune how TrueType fonts are drawn.
   - **Dictionary Font** and **Dictionary Font Size** (when a dictionary is installed): The font used in word lookups. The default is to use the reader font.
   - **Line Spacing**: The gap between lines, as a percentage from 70% to 200% (default 100%).
@@ -294,7 +287,6 @@ individual global changes. **Delete Book Cache** does not reset these choices.
 
 - **Embedded Style**, **Images** (including **Display (B&W)**), **Focus Reading**, **Guide Dots**, **Dictionary**, and **Indexing Method** are also in the Reader settings. See [Reader Features](./reader-features.md) for what they do, including the [Focus Reading](./reader-features.md#focus-reading) guide.
 
-- **Disable Touchscreen** (touch devices): Block screen-touch input while a book is open, while leaving touch available in reader menus so you can turn it back on. On EEGO, restarting the device also re-enables the touchscreen automatically. To disable only touch page turns, use **Next Page** and **Previous Page** in **Settings > Controls > Taps & Gestures**.
 
 - **Status Bars**: Set up the bars shown while reading. Open **Settings > Reader > Status Bars**, or the Reader Menu's **Settings** tab > **Status Bars**. A preview shows the result at its reading position.
   - **Top Status Bar** and **Bottom Status Bar** (EPUB and TXT): Each has three left slots, one center slot, and three right slots. Fill a slot with any of: Clock and Date (devices with a clock), Battery, Time Left (book or chapter), Chapter Page Count (for example 5/25; it changes with font size and margins), Stable Page Numbers (needs page reference information in the EPUB; see [Stable Page Numbers](./reader-features.md#stable-page-numbers)), Book Progress Percentage, Title (book or chapter), or Empty.
@@ -315,7 +307,7 @@ which status-bar items are shown.
 
 #### 3.6.3 Controls
 
-Which entries you see depends on your device. Button devices show **Front Buttons** and **Menu navigation**; touch devices show **Taps & Gestures**; X4 Pro also has **Home Button**; devices with a motion sensor show **Tilt Page Turn** and **Tilt Direction**. For the full reference, see [Controls](./controls.md).
+The X3 has settings for the front, side, and power buttons, menu navigation, and tilt page turns. See [Controls](./controls.md).
 
 - **Power Button**: Set what a short press and a long press (about 0.4 seconds) of the Power button do. On supported devices you can also set the **Power + Up Combo** shortcut. Available actions include:
   - "Ignore" (default short-press action) - Do nothing for this press length
@@ -536,7 +528,6 @@ In **Page Overlay** mode, white BMP pixels and transparent PNG pixels let the cu
 > For best results:
 >
 > - Use uncompressed BMP files, preferably with 4-bit or 8-bit indexed BMP.
-> - X4: Use a resolution of 480x800 pixels to match the device's screen resolution.
 > - X3: Use a resolution of 528x792 pixels to match the device's screen resolution.
 
 > [!TIP]
@@ -576,7 +567,7 @@ If new images are not being picked, upload them through **File Transfer** or
 **Nearby File Transfer** so the reader notices the change.
 
 > [!TIP]
-> Use an uncompressed BMP at your device's screen resolution for the best result: 480x800 pixels on X4 or 528x792 pixels on X3. Images with other dimensions are centered and scaled down as needed.
+> Use an uncompressed BMP at your device's screen resolution for the best result: 528×792 pixels. Images with other dimensions are centered and scaled down as needed.
 
 ---
 
@@ -622,85 +613,9 @@ These are the default side-button holds. Front buttons do nothing on a long pres
 
 Auto Page Turn automatically advances pages at a set interval, useful for hands-free reading. This feature can be enabled and configured from the **[Reader Menu](#5-reader-menu)** while reading an EPUB.
 
-### Tilt Page Turn (X3 and Sticky)
+### Tilt Page Turn
 
-On devices with a motion sensor, currently the **Xteink X3** and **Sticky**, you can turn pages by tilting the device. Turn it on and choose the tilt direction (**Left-Right** or **Forward-Back**) in **Settings > Controls**.
-
-### Touch Reader Controls
-
-On supported touchscreen devices, touch page turns are enabled by default.
-**Next Page** and **Previous Page**, in **Settings > Controls > Taps & Gestures**,
-are configured independently and both default to **Tap & Swipe**:
-
-| Option           | Taps                             | Swipes   |
-| ---------------- | -------------------------------- | -------- |
-| **Tap & Swipe**  | Enabled                          | Enabled  |
-| **Tap Only**     | Enabled                          | Disabled |
-| **Swipe Only**   | Disabled                         | Enabled  |
-| **Inverted Tap** | Enabled, with reversed tap zones | Disabled |
-| **Disabled**     | Disabled                         | Disabled |
-
-Swipe left for the next page when **Next Page** allows swipes, or swipe right
-for the previous page when **Previous Page** allows swipes. In right-to-left
-EPUBs, normal tap zones and horizontal swipe directions follow the book's
-reading direction instead. In left-to-right books, when both directions
-allow taps, the normal zones are the left third for the previous page and the
-right two-thirds for the next page. If either of those settings is **Inverted
-Tap**, the shared zones become the left two-thirds for the next page and the
-right third for the previous page. If only one direction allows taps, taps
-across the page turn in that direction. The top and bottom gesture bands are
-reserved for vertical gestures, so taps in those bands do not turn pages.
-
-For **EPUB readers**, vertical gestures depend on the device:
-
-- On **Sticky**, swipe up to open the reader menu. Swipe down to open the
-  reader-details/frontlight panel; use that panel's header to return Home.
-- On **X4 Pro**, swipe up to open the reader menu and swipe down to open the
-  frontlight panel, which also shows chapter pages and book progress while
-  reading. The capacitive Home key returns Home on a short press and
-  opens the reader menu on a long press by default. Configure these actions, or
-  disable the key while reading, in **Settings > Controls > Home Button**.
-- On other touchscreen devices, swipe down to open the reader menu and swipe up
-  to return Home.
-
-**XTC** and **TXT** books have fewer swipe shortcuts. For
-example, Sticky TXT has the down-swipe reader-details/frontlight panel but no
-swipe-to-menu or swipe-to-Home action; on X4 Pro, XTC keeps the swipe-up reader
-menu while its down-swipe frontlight panel is top-edge only, and TXT has no
-swipe-to-menu action. These vertical gestures are separate from the page-turn
-settings above.
-
-Choose **Disabled** in **Next Page** or **Previous Page** to stop touch page
-turns in that direction without disabling the touchscreen's vertical reader-menu
-or frontlight gestures. **Disable Touchscreen**, in **Settings > Reader**,
-prevents screen-touch input while a book is open but keeps it available in
-reader menus. On **EEGO**, Up + Down is reserved for hardware reset and is
-unavailable as a shortcut or Quick Actions trigger. Restarting the EEGO
-automatically re-enables touch, even if it was disabled before the restart;
-other devices keep their existing touch setting. For the different touch
-selection gestures used by [dictionary
-lookup](./dictionary.md#looking-up-a-word) and [clippings](./reader-features.md#clippings-and-highlights), see those feature guides.
-
-On devices with multi-touch support, you can also assign actions to two-finger
-swipes from **Settings > Controls > Taps & Gestures > Two-finger Swipe**. Set an
-action for **Swipe Up**, **Swipe Down**, **Swipe Left**, or **Swipe Right**, then
-move two fingers together in that direction while reading. Available actions
-are **Not Set**, **Increase Brightness**, **Decrease Brightness**, **Increase
-Warmth**, **Decrease Warmth**, **Select Chapter**, **Next Chapter**, **Previous Chapter**, **Increase
-Font Size**, and **Decrease Font Size**. Brightness and warmth options appear
-only when the hardware supports them; Select Chapter opens the chapter list in EPUB and XTC books, Next/Previous Chapter apply to EPUBs, and font
-size options apply to EPUB and TXT books. Each direction starts as **Not Set**,
-and each action can be assigned to only one direction; choosing it again moves
-it to the new direction. On image-based XTC books, Next/Previous Chapter and font-size actions
-do nothing because those pages are saved as images. See [Two-finger Swipe
-Actions](./controls.md#two-finger-swipe-actions) for the complete list and
-reader-specific limitations.
-
-On supported multi-touch devices, enable **Pinch to Resize Font** in the same
-menu, then move two fingers apart to increase the font or together to decrease
-it. Each completed pinch changes one available font-size step. Pinch resizing
-works in EPUB and TXT readers; XTC pages are pre-rendered and cannot be
-resized. Pinch input also requires reader touch input to remain enabled.
+You can turn pages by tilting the device. Turn it on and choose the tilt direction (**Left-Right** or **Forward-Back**) in **Settings > Controls**.
 
 ### Slider Controls
 
@@ -818,4 +733,4 @@ For network, upload, and settings problems, see [Troubleshooting](./troubleshoot
 
 **If the Home screen also fails**, the saved settings or cache may be damaged. Turn the device off, put the SD card in a computer, and delete the `.crosspoint` folder on the SD card. This resets settings, reading progress, bookmarks, and caches (see [Data and Cache](./data-cache.md)). To lose less, delete only `crossink-settings.json`, `settings.json`, `state.json`, or the `epub_*` folders inside `.crosspoint/`.
 
-**If a firmware update went wrong:** Put a working `firmware.bin` on the root of the SD card, turn the device off, then hold **Power** and **Up** while turning it on (use **Down** instead of **Up** on X4 Pro and X4 Classic). CrossInk opens a screen where you pick the `.bin` file to install. You can also reflash over USB; see [Installation](./installation.md).
+**If a firmware update went wrong:** Put a working `firmware.bin` on the root of the SD card, turn the device off, then hold **Power** and **Up** while turning it on. CrossInk opens a screen where you pick the `.bin` file to install. You can also reflash over USB; see [Installation](./installation.md).

@@ -14,7 +14,7 @@ This guide helps you build and run CrossInk locally.
 - Python 3.8+
 - `clang-format` 21+ in your `PATH` (CI uses clang-format 21)
 - USB-C cable
-- Xteink X4 or X3 device for hardware testing
+- Xteink X3 device for hardware testing
 
 If `./bin/clang-format-fix` fails with either of these errors, install clang-format 21:
 
@@ -62,18 +62,11 @@ git submodule update --init --recursive
 ## Build
 
 ```sh
-pio run -e simulator -j1
+pio run -e simulator-X3 -j1
 pio run -e default -j1
 ```
 
-Always select one environment and use `-j1`. EEGO A4 uses `eego_a4`
-for production builds and `eego_a4-debug` for development with serial logs.
-Both are included in PR build validation; stable and RC workflows publish
-`firmware-eego_a4-*.bin`. See [EEGO A4](./eego-a4-hardware.md) for flashing and
-hardware checks.
-
-S3 debug builds log errors and info by default. To include verbose debug logs,
-set `s3_debug_log_level = 2` under `[crossink]` in `platformio.local.ini`.
+Use `default` for X3 firmware and `debug` for the serial-debug build.
 
 ### Font download hosting
 

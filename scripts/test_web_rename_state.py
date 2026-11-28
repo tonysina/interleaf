@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Exercise the real simulator HTTP rename route with an isolated SD card.
 
-Run after: pio run -e simulator -j1
+Run after: pio run -e simulator-X3 -j1
 The fixtures need not contain readable books: rename must preserve their bytes
 and migrate valid bookmark/clipping records without parsing book content.
 """
@@ -334,6 +334,6 @@ def run(program: Path) -> None:
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--program", type=Path, default=ROOT / ".pio/build/simulator/program")
+    parser.add_argument("--program", type=Path, default=ROOT / ".pio/build/simulator-X3/program")
     args = parser.parse_args()
     run(args.program.resolve())

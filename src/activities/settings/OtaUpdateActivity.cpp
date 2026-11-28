@@ -200,7 +200,7 @@ void OtaUpdateActivity::render(RenderLock&&) {
     UITheme::drawCenteredWrappedText(renderer, hintBounds, UI_10_FONT_ID, hintY, tr(STR_POWER_ON_HINT), 3);
   }
 
-  renderer.displayBuffer(screenTransitionRefresh.modeFor(static_cast<uint8_t>(state)));
+  renderer.displayBuffer(HalDisplay::FAST_REFRESH);
 }
 
 void OtaUpdateActivity::runUpdateInstall() {

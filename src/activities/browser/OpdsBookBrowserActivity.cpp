@@ -600,7 +600,7 @@ void OpdsBookBrowserActivity::render(RenderLock&&) {
   uiReady = false;
   renderUiApp(app, uiTarget);
   uiReady = true;
-  renderer.displayBuffer(screenTransitionRefresh.modeFor(static_cast<uint8_t>(state)));
+  renderer.displayBuffer(HalDisplay::FAST_REFRESH);
 }
 
 void OpdsBookBrowserActivity::showLoadingBeforeFetch() {

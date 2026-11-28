@@ -173,7 +173,7 @@ class ActivityManager {
   ~ActivityManager() { assert(false); /* should never be called */ };
 
   // Scalable-font rasterization also uses the S3 render task stack.
-  static constexpr uint32_t ReaderRenderStackBytes = FREEINK_MCU_S3 ? 24576 : 16384;
+  static constexpr uint32_t ReaderRenderStackBytes = 16384;
   void begin(uint32_t renderTaskStackBytes = ReaderRenderStackBytes);
   void loop();
 

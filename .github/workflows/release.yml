@@ -47,17 +47,7 @@ jobs:
       matrix:
         include:
           - environment: default
-            firmware: firmware-x3-x4
-          - environment: sticky
-            firmware: firmware-sticky
-          - environment: x4-pro
-            firmware: firmware-x4-pro
-          - environment: x4-classic
-            firmware: firmware-x4-classic
-          - environment: picco
-            firmware: firmware-picco
-          - environment: eego_a4
-            firmware: firmware-eego_a4
+            firmware: firmware-x3
     steps:
       - uses: actions/checkout@v6
         with:
@@ -139,12 +129,7 @@ jobs:
           python3 scripts/generate_release_catalog.py \
             --version "${{ env.RELEASE_VERSION }}" \
             --repo "${{ github.repository }}" \
-            --firmware "release-firmware/firmware-x3-x4-v${{ env.RELEASE_VERSION }}.bin" \
-            --firmware "release-firmware/firmware-sticky-v${{ env.RELEASE_VERSION }}.bin" \
-            --firmware "release-firmware/firmware-x4-pro-v${{ env.RELEASE_VERSION }}.bin" \
-            --firmware "release-firmware/firmware-x4-classic-v${{ env.RELEASE_VERSION }}.bin" \
-            --firmware "release-firmware/firmware-picco-v${{ env.RELEASE_VERSION }}.bin" \
-            --firmware "release-firmware/firmware-eego_a4-v${{ env.RELEASE_VERSION }}.bin" \
+            --firmware "release-firmware/firmware-x3-v${{ env.RELEASE_VERSION }}.bin" \
             --output ".pio/build/catalog"
 
       - name: Package SD language files and editor template
@@ -201,9 +186,4 @@ jobs:
             release-firmware/crossink-languages-${{ env.RELEASE_VERSION }}.zip
             release-firmware/language-template/english_template.yaml
             release-firmware/language-template/language-template.json
-            release-firmware/firmware-x3-x4-v${{ env.RELEASE_VERSION }}.bin
-            release-firmware/firmware-sticky-v${{ env.RELEASE_VERSION }}.bin
-            release-firmware/firmware-x4-pro-v${{ env.RELEASE_VERSION }}.bin
-            release-firmware/firmware-x4-classic-v${{ env.RELEASE_VERSION }}.bin
-            release-firmware/firmware-picco-v${{ env.RELEASE_VERSION }}.bin
-            release-firmware/firmware-eego_a4-v${{ env.RELEASE_VERSION }}.bin
+            release-firmware/firmware-x3-v${{ env.RELEASE_VERSION }}.bin

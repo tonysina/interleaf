@@ -1,8 +1,5 @@
 #include "ActivityManager.h"
 
-#if FREEINK_DEVICE_PICCO && CROSSINK_BATTERY_DIAG_LOG
-#include "util/BatteryDiagnosticLog.h"
-#endif
 
 
 #if CROSSINK_SCALABLE_FONTS
@@ -523,13 +520,7 @@ void ActivityManager::renderTaskLoop() {
       language_benchmark::beginFrame(currentActivity->name.c_str());
 #endif
       mappedInput.setMenuMode(currentActivity->usesMenuButtonOrientation());
-#if FREEINK_DEVICE_PICCO && CROSSINK_BATTERY_DIAG_LOG
-      BatteryDiagnosticLog::beginDisplayFrame();
-#endif
       currentActivity->render(std::move(lock));
-#if FREEINK_DEVICE_PICCO && CROSSINK_BATTERY_DIAG_LOG
-      BatteryDiagnosticLog::finishDisplayFrame();
-#endif
 #if defined(CROSSINK_LANGUAGE_BENCHMARK)
       language_benchmark::endFrame();
 #endif
@@ -1151,11 +1142,7 @@ bool ActivityManager::goToSleep(SleepRequest request, ChargingBookPreparation* r
   // A C3 network boot uses a smaller render task stack for the lifetime of the boot.
   auto* preparation = hasReaderRenderStack ? requestedPreparation : nullptr;
   // Picco needs a newly drawn frame as the backdrop for its charging status strip.
-#if FREEINK_DEVICE_PICCO
-  constexpr bool preserveSleepFrame = false;
-#else
   const bool preserveSleepFrame = request.isCableBoot();
-#endif
   // Hold the visible page steady from the first sleep indication through reader saves.
   RenderLock lock;
   const bool readerPage = canSnapshotForSleepOverlay();
@@ -1567,12 +1554,6 @@ RenderLock::~RenderLock() { unlock(); }
 
 void RenderLock::unlock() {
   if (isLocked) {
-#if FREEINK_DEVICE_PICCO
-    // A drawing transaction includes all async/grayscale passes. Shut down
-    // only when its owner releases the lock, including direct toast, screenshot
-    // and Quick Lock updates that bypass the activity render task.
-    display.powerOffBetweenFrames();
-#endif
     xSemaphoreGive(activityManager.renderingMutex);
     isLocked = false;
   }

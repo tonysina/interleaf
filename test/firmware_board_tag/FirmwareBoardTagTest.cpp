@@ -9,12 +9,10 @@ namespace {
 
 constexpr char prefix[] = "CROSSPOINT-BOARD-V1:";
 
-#if FREEINK_DEVICE_EEGO_A4
-TEST(FirmwareBoardTag, UsesExpectedA4Identity) {
-  EXPECT_STREQ(board_tag::TAG, "CROSSPOINT-BOARD-V1:eego_a4;");
-  EXPECT_EQ(std::string(board_tag::boardName(), board_tag::boardNameLen()), "eego_a4");
+TEST(FirmwareBoardTag, IdentifiesX3Firmware) {
+  EXPECT_STREQ(board_tag::TAG, "CROSSPOINT-BOARD-V1:x3;");
+  EXPECT_EQ(std::string(board_tag::boardName(), board_tag::boardNameLen()), "x3");
 }
-#endif
 
 TEST(FirmwareBoardTag, MatchesRunningBoardAcrossChunkBoundaries) {
   board_tag::Scanner scanner;
@@ -27,14 +25,14 @@ TEST(FirmwareBoardTag, MatchesRunningBoardAcrossChunkBoundaries) {
 
 TEST(FirmwareBoardTag, RejectsDifferentBoardAcrossChunkBoundaries) {
   board_tag::Scanner scanner;
-  constexpr char image[] = "payloadCROSSPOINT-BOARD-V1:x4pro;";
+  constexpr char image[] = "payloadCROSSPOINT-BOARD-V1:incompatible;";
   for (size_t offset = 0; offset < sizeof(image) - 1; offset += 3) {
     const size_t length = std::min<size_t>(3, sizeof(image) - 1 - offset);
     scanner.feed(reinterpret_cast<const uint8_t*>(image + offset), length);
   }
 
   EXPECT_TRUE(scanner.mismatch());
-  EXPECT_STREQ(scanner.foundName(), "x4pro");
+  EXPECT_STREQ(scanner.foundName(), "incompatible");
 }
 
 TEST(FirmwareBoardTag, AllowsUntaggedAndMalformedData) {

@@ -86,21 +86,6 @@ Related docs:
 
 - [SD Card Fonts](./sd-card-fonts.md)
 
-## Custom Scalable Fonts
-
-On X4 Classic, X4 Pro, and Sticky, you can use your own TrueType
-(`.ttf`) or OpenType (`.otf`) fonts. Copy the files into the `/fonts` folder on
-the SD card, either together or in a folder named after the font family. Restart
-the reader or refresh its font list, then choose the family from the font
-picker.
-
-For the full range of text styles, include all four faces: regular, bold,
-italic, and bold italic. A family with fewer faces still works, but some styles
-fall back to another face. Variable fonts and font collections are not
-supported.
-
-See [Scalable Fonts](./scalable-fonts.md) for installation details and limits.
-
 ## Reader Status Bars
 
 The status bars are the strips at the top and bottom of the page. You can set
@@ -330,10 +315,6 @@ Newer versions add reading-streak and time charts, editable stat dates, idle-tim
 filtering, reset controls, and backups. Reading stats can also be shown as a
 sleep screen, including **Minimal Stats**.
 
-> [!NOTE]
-> Date-based stats need a device with a real-time clock (RTC). The X4 does not
-> have one, so it shows less detailed stats than the X3.
-
 For two-device syncing, see [Reading Stats Sync](./reading-stats-sync.md).
 
 ### Turn tracking on or off
@@ -394,7 +375,7 @@ Examples include:
 
 - Reader-only front-button actions
 - Front and side button mappings that follow the current orientation
-- Tilt page turns (X3 and Sticky)
+- Tilt page turns
 - Shortcut actions on the Power button and button combinations
 - Touch gestures such as pinch to resize the font (touchscreen devices)
 - Side-button shortcuts for changing font size, chapter, or orientation

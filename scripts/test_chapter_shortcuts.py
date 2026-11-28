@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """Exercise chapter shortcuts through real simulator input and persisted book progress.
 
-Build simulator or x4-pro-simulator first. Home adapter events are exercised by
-the built-in smoke test; they do not use the scripted HAL button input here.
+Build simulator-X3 first.
 """
 import argparse
 import json
@@ -119,7 +118,7 @@ def run(env, kind, case, mode='select', program=None, logs=None):
 if __name__ == '__main__':
     from concurrent.futures import ThreadPoolExecutor, as_completed
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument('--env', default='simulator')
+    p.add_argument('--env', default='simulator-X3')
     p.add_argument('--program', type=Path)
     p.add_argument('--logs', type=Path)
     p.add_argument('--cases', nargs='+', choices=CASES, default=[case for case in CASES if case != 'edge'])

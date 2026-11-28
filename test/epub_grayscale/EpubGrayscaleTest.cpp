@@ -454,105 +454,6 @@ TEST_F(EpubGrayscaleTest, MissingScratchAndUnsupportedPathsPreserveFallbackContr
     EXPECT_EQ(r.events, reason == 3 ? (std::vector<std::string>{"wait", "cleanup"}) : std::vector<std::string>{});
   }
 }
-TEST_F(EpubGrayscaleTest, AbsoluteImagesReplaceAllFourLevelsAndPreserveTheRestOfThePage) {
-  for (int orientation = 0; orientation < 4; ++orientation) {
-    ImageBlock::releaseSessionPixelCache();
-    GfxRenderer r;
-    r.orientation = GfxRenderer::Orientation(orientation);
-    r.absolute = true;
-    const auto base = r.bw;  // Represents text, bars and feedback outside the image.
-    Storage.put("absolute_gray_v4.pxc", cache(21, 23));
-    ImageBlock image("absolute.jpg", "", 21, 23);
-    Page page;
-    page.images = {{&image, 9, 13}};
-    std::vector<uint8_t> low(base.size()), high(base.size());
-    ASSERT_TRUE(EpubGrayscale::runAbsoluteImageGrayscalePass(r, page, 1, 0, 0, low.data(), high.data(), low.size(),
-                                                             nullptr, nullptr, true));
-    for (int plane = 0; plane < 2; ++plane) {
-      auto expected = base;
-      for (int y = 0; y < 23; ++y) {
-        for (int x = 0; x < 21; ++x) {
-          const int lx = x + 9, ly = y + 13;
-          int px = lx, py = ly;
-          if (orientation == GfxRenderer::Portrait) {
-            px = ly;
-            py = r.height - 1 - lx;
-          }
-          if (orientation == GfxRenderer::PortraitInverted) {
-            px = r.width - 1 - ly;
-            py = lx;
-          }
-          if (orientation == GfxRenderer::LandscapeClockwise) {
-            px = r.width - 1 - lx;
-            py = r.height - 1 - ly;
-          }
-          const int level = (x + y * 3) % 4;
-          const uint8_t mask = 0x80 >> (px & 7);
-          auto& byte = expected[size_t(py) * r.stride + px / 8];
-          if ((level >> plane) & 1)
-            byte |= mask;
-          else
-            byte &= ~mask;
-        }
-      }
-      EXPECT_EQ(plane ? r.msb : r.lsb, expected);
-    }
-    EXPECT_EQ(r.bw, base);
-    EXPECT_FALSE(r.absolute);
-    EXPECT_EQ(r.mode, GfxRenderer::BW);
-    EXPECT_EQ(r.events, (std::vector<std::string>{"copy", "gray", "cleanup"}));
-    EXPECT_EQ(page.allVisits, 2);
-    EXPECT_EQ(page.imageVisits, 2);
-  }
-}
-
-TEST_F(EpubGrayscaleTest, IncompleteAbsolutePlaneBuffersDoNotModifyThePageOrStartUploads) {
-  GfxRenderer r;
-  Page page;
-  const auto base = r.bw;
-  std::vector<uint8_t> plane(base.size());
-  for (int failure = 0; failure < 4; ++failure) {
-    r.absolute = failure != 0;
-    EXPECT_FALSE(EpubGrayscale::runAbsoluteImageGrayscalePass(r, page, 1, 0, 0, failure == 1 ? nullptr : plane.data(),
-                                                              failure == 2 ? nullptr : plane.data(),
-                                                              failure == 3 ? plane.size() - 1 : plane.size()));
-    EXPECT_EQ(r.bw, base);
-    EXPECT_TRUE(r.events.empty());
-    EXPECT_EQ(page.imageVisits, 0);
-  }
-}
-
-TEST_F(EpubGrayscaleTest, AbsoluteFeedbackIsDrawnAfterImagesInBothPlanes) {
-  GfxRenderer r(32, 32);
-  r.orientation = GfxRenderer::LandscapeCounterClockwise;
-  r.absolute = true;
-  const auto base = r.bw;
-  Storage.put("feedback_gray_v4.pxc", cache(21, 23));
-  ImageBlock image("feedback.jpg", "", 21, 23);
-  Page page;
-  page.images = {{&image, 0, 0}};
-  struct Overlay {
-    GfxRenderer* renderer;
-    int calls = 0;
-  } overlay{&r};
-  std::vector<uint8_t> low(base.size()), high(base.size());
-  ASSERT_TRUE(EpubGrayscale::runAbsoluteImageGrayscalePass(
-      r, page, 1, 0, 0, low.data(), high.data(), low.size(),
-      [](void* context) {
-        auto& overlay = *static_cast<Overlay*>(context);
-        EXPECT_TRUE(overlay.renderer->isStripTargetActive());
-        // A B/W feedback pattern covering the image's first eight pixels.
-        overlay.renderer->getWriteTarget()[0] = 0x96;
-        ++overlay.calls;
-      },
-      &overlay));
-  EXPECT_EQ(overlay.calls, 2);
-  EXPECT_EQ(r.lsb[0], 0x96);
-  EXPECT_EQ(r.msb[0], 0x96);
-  EXPECT_EQ(r.bw, base);
-  EXPECT_EQ(r.events, (std::vector<std::string>{"copy", "gray", "cleanup"}));
-}
-
 TEST_F(EpubGrayscaleTest, CacheReadFailureAfterBwCannotRegenerateDifferentGrayPixels) {
   fakeheap::reset(false);  // Stream from storage rather than retained PSRAM.
   GfxRenderer r(32, 32);
@@ -571,21 +472,6 @@ TEST_F(EpubGrayscaleTest, CacheReadFailureAfterBwCannotRegenerateDifferentGrayPi
     EXPECT_EQ(Storage.data("mapped_gray_v4.pxc").bytes, pixels);
     EXPECT_EQ(decoderRequests, requestsBefore);
     EXPECT_EQ(r.bw, base);
-  }
-}
-
-TEST_F(EpubGrayscaleTest, AbsoluteReplayFailureDiscardsBothPlanesBeforePresenting) {
-  for (int fail : {1, 2}) {
-    GfxRenderer r(32, 32);
-    r.absolute = true;
-    const auto base = r.bw;
-    Page page;
-    page.failImageVisit = fail;
-    std::vector<uint8_t> low(base.size()), high(base.size());
-    EXPECT_FALSE(EpubGrayscale::runAbsoluteImageGrayscalePass(r, page, 1, 0, 0, low.data(), high.data(), low.size()));
-    EXPECT_EQ(r.bw, base);
-    EXPECT_FALSE(r.active);
-    EXPECT_TRUE(r.events.empty());
   }
 }
 

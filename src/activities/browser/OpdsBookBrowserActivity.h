@@ -13,7 +13,6 @@
 
 #include "OpdsServerStore.h"
 #include "activities/Activity.h"
-#include "activities/ScreenTransitionRefresh.h"
 #include "network/HttpDownloader.h"
 #include "network/OpdsCatalogClient.h"
 #include "util/ButtonNavigator.h"
@@ -64,7 +63,6 @@ class OpdsBookBrowserActivity final : public Activity {
 
   ButtonNavigator buttonNavigator;
   BrowserState state = BrowserState::LOADING;
-  ScreenTransitionRefresh screenTransitionRefresh;
   std::unique_ptr<OpdsEntry[]> entries;
   static constexpr size_t OPDS_BROWSER_ENTRY_CAPACITY = MAX_OPDS_FEED_ENTRIES + 2;
   // 832 bytes owned by this activity; reused each render rather than allocated on the task stack.

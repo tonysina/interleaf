@@ -50,21 +50,18 @@ bool restoreFrameSnapshot(GfxRenderer& renderer) {
 }  // namespace
 
 ChargingBookPreparation::ChargingBookPreparation()
-#if FREEINK_DEVICE_PICCO
-    : shortWake(true),
-#else
     : shortWake(SETTINGS.shortPowerPressWakes()),
-#endif
       wakeArmed(!gpio.isPressed(HalGPIO::BTN_POWER)) {
 }
 
 bool ChargingBookPreparation::hasExternalPower() {
-#if FREEINK_DEVICE_X3 && !defined(SIMULATOR)
+#ifndef SIMULATOR
   // Host traffic confirms power even after the X3's charge current goes to zero.
   // The wall adapter fallback uses the gauge sample already polled by gpio.update().
-  if (gpio.deviceIsX3()) return gpio.isUsbHostConnected() || gpio.isUsbConnectedCached();
-#endif
+  return gpio.isUsbHostConnected() || gpio.isUsbConnectedCached();
+#else
   return gpio.isUsbConnected();
+#endif
 }
 
 void ChargingBookPreparation::render(GfxRenderer& renderer, SleepActivity* sleep) {

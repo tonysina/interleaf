@@ -1898,7 +1898,7 @@ int SdCardFont::prewarmStyle(uint8_t styleIdx, const uint32_t* codepoints, uint3
     std::sort(readOrder.get(), readOrder.get() + readCount,
               [&](uint32_t a, uint32_t b) { return glyphs[a].dataOffset < glyphs[b].dataOffset; });
 
-#if defined(BOARD_HAS_PSRAM) || (defined(FREEINK_FB_PSRAM) && FREEINK_FB_PSRAM) || defined(CROSSINK_MEMORY_TEST)
+#if defined(CROSSINK_MEMORY_TEST)
     // Borrow PSRAM only for this prewarm, with the usual font headroom.
     // Missing PSRAM or a failed admission preserves the one-glyph path.
     constexpr size_t BITMAP_BATCH_BYTES = 16 * 1024;
@@ -1921,7 +1921,7 @@ int SdCardFont::prewarmStyle(uint8_t styleIdx, const uint32_t* codepoints, uint3
       }
 
       uint32_t fileOff = s.bitmapFileOffset + glyph.dataOffset;
-#if defined(BOARD_HAS_PSRAM) || (defined(FREEINK_FB_PSRAM) && FREEINK_FB_PSRAM) || defined(CROSSINK_MEMORY_TEST)
+#if defined(CROSSINK_MEMORY_TEST)
       if (batch && glyph.dataLength <= BITMAP_BATCH_BYTES) {
         const uint64_t glyphEnd = static_cast<uint64_t>(fileOff) + glyph.dataLength;
         if (fileOff < batchStart || glyphEnd > batchEnd) {

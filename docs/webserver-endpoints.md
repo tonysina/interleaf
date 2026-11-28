@@ -39,7 +39,7 @@ Response:
   "rssi": -45,
   "freeHeap": 123456,
   "uptime": 3600,
-  "device": "X4",
+  "device": "X3",
   "serial": "Not found"
 }
 ```
@@ -52,7 +52,7 @@ Response:
 | `rssi` | number | Wi-Fi RSSI in dBm; `0` in AP mode |
 | `freeHeap` | number | Free heap in bytes |
 | `uptime` | number | Seconds since boot |
-| `device` | string | `"X3"` or `"X4"` hardware detection |
+| `device` | string | `"X3"` |
 | `serial` | string | Device serial number from eFuse, or `"Not found"` when unavailable |
 
 ## File Management

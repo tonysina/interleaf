@@ -61,7 +61,7 @@ def dictzip_bytes(data: bytes, chunk_length: int = 60000) -> bytes:
 
 def program_path(env_name: str) -> Path:
     build_dir = Path(os.environ.get("PLATFORMIO_BUILD_DIR", ROOT / ".pio" / "build"))
-    return build_dir / env_name / "program"
+    return (build_dir / env_name / "program").resolve()
 
 
 def build_simulator(env_name: str) -> None:
@@ -368,8 +368,6 @@ def run_smoke(args: argparse.Namespace) -> int:
             env["CROSSINK_SIMULATOR_SMOKE_RULED_LINES"] = "1"
         if args.text_darkness:
             env["CROSSINK_SIMULATOR_SMOKE_TEXT_DARKNESS"] = "1"
-        if args.touch_availability:
-            env["CROSSINK_SIMULATOR_SMOKE_TOUCH_AVAILABILITY"] = "1"
         if args.sleep_screen_colors:
             env["CROSSINK_SIMULATOR_SMOKE_SLEEP_SCREEN_COLORS"] = "1"
         if args.sleep_screen_captures:
@@ -556,8 +554,6 @@ def run_smoke(args: argparse.Namespace) -> int:
             env["CROSSINK_SIMULATOR_SMOKE_ISOLATED_FONTS"] = "1"
         if args.font_family:
             env["CROSSINK_SIMULATOR_SMOKE_FONT_FAMILY"] = args.font_family
-        if args.reader_font_layout:
-            env["CROSSINK_SIMULATOR_SMOKE_READER_FONT_LAYOUT"] = "1"
         if args.font_cache_identity:
             env["CROSSINK_SIMULATOR_SMOKE_FONT_CACHE_IDENTITY"] = "1"
         if args.c3_font_sizes:
@@ -620,14 +616,6 @@ def run_smoke(args: argparse.Namespace) -> int:
             env["CROSSINK_SIMULATOR_SMOKE_FILE_BROWSER_SYNC_RETURN"] = "1"
         if args.reader_top_drawer:
             env["CROSSINK_SIMULATOR_SMOKE_READER_TOP_DRAWER"] = "1"
-        if args.frontlight_sync:
-            env["CROSSINK_SIMULATOR_SMOKE_FRONTLIGHT_SYNC"] = "1"
-        if args.frontlight_layout:
-            env["CROSSINK_SIMULATOR_SMOKE_FRONTLIGHT_LAYOUT"] = "1"
-        if args.frontlight_captures:
-            capture_dir = Path(args.frontlight_captures).resolve()
-            capture_dir.mkdir(parents=True, exist_ok=True)
-            env["CROSSINK_SIMULATOR_SMOKE_FRONTLIGHT_CAPTURES"] = str(capture_dir)
         if args.opds_catalog:
             env["CROSSINK_SIMULATOR_SMOKE_OPDS_CATALOG"] = "1"
         if args.support_export:
@@ -645,16 +633,10 @@ def run_smoke(args: argparse.Namespace) -> int:
         if args.sync_server_captures:
             env["CROSSINK_SIMULATOR_SMOKE_STATUS_BAR_CAPTURES"] = str(Path(args.sync_server_captures).resolve())
             env["CROSSINK_SIMULATOR_SMOKE_SYNC_SERVER_CAPTURES"] = "1"
-        if args.settings_back:
-            env["CROSSINK_SIMULATOR_SMOKE_SETTINGS_BACK"] = "1"
         if args.interval_layout:
             env["CROSSINK_SIMULATOR_SMOKE_INTERVAL_LAYOUT"] = "1"
         if args.menu_orientation:
             env["CROSSINK_SIMULATOR_SMOKE_MENU_ORIENTATION"] = "1"
-        if args.home_swipe:
-            env["CROSSINK_SIMULATOR_SMOKE_HOME_SWIPE"] = "1"
-        if args.home_themes:
-            env["CROSSINK_SIMULATOR_SMOKE_HOME_THEMES"] = "1"
         if args.theme:
             env["CROSSINK_SIMULATOR_SMOKE_THEME"] = str(THEMES[args.theme])
         if args.headless:
@@ -668,7 +650,7 @@ def run_smoke(args: argparse.Namespace) -> int:
             text=True,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
-            timeout=args.timeout if args.timeout is not None else (300 if args.asset_downloads or args.frontlight_layout else 180 if args.about or args.support_export or args.filename_font_family else 120),
+            timeout=args.timeout if args.timeout is not None else (300 if args.asset_downloads else 180 if args.about or args.support_export or args.filename_font_family else 120),
         )
 
         if factory_flash and factory_flash.read_bytes() != b"\xa5" * 0x14000:
@@ -736,9 +718,6 @@ def run_smoke(args: argparse.Namespace) -> int:
         print("Simulator did not complete Wi-Fi transmit-power checks", file=sys.stderr)
         return 2
 
-    if args.settings_back and "Simulator smoke test passed: settings back zones" not in proc.stdout:
-        print("Simulator did not complete the Settings back-zone checks", file=sys.stderr)
-        return 2
 
     if args.interval_layout and "Simulator smoke test passed: interval layout" not in proc.stdout:
         print("Simulator did not complete the interval layout checks", file=sys.stderr)
@@ -783,9 +762,6 @@ def run_smoke(args: argparse.Namespace) -> int:
         print("Simulator did not complete the publisher cpfont heading checks", file=sys.stderr)
         return 2
 
-    if args.reader_font_layout and "Simulator smoke test passed: reader font layout" not in proc.stdout:
-        print("Simulator did not complete the Reader Font layout checks", file=sys.stderr)
-        return 2
 
     if args.font_browser_return and "Simulator smoke test passed: font browser return" not in proc.stdout:
         print("Simulator did not complete the font browser return checks", file=sys.stderr)
@@ -795,7 +771,7 @@ def run_smoke(args: argparse.Namespace) -> int:
         print("Simulator did not complete font cache identity checks", file=sys.stderr)
         return 2
 
-    if args.font_family and not args.c3_font_sizes and not args.reader_font_layout and not args.font_browser_return and not args.font_cache_identity:
+    if args.font_family and not args.c3_font_sizes and not args.font_browser_return and not args.font_cache_identity:
         tab_change = proc.stdout.find("Reader Menu tab changed after TTF Native selection")
         reader_return = proc.stdout.find("Reader restored after TTF Native selection", tab_change)
         if tab_change < 0 or reader_return < 0 or "Loading file:" not in proc.stdout[tab_change:reader_return]:
@@ -807,7 +783,6 @@ def run_smoke(args: argparse.Namespace) -> int:
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--touch-availability", action="store_true", help="Check Home redraws after delayed touch startup and hardware loss")
     parser.add_argument("--sleep-screen-colors", action="store_true", help="Check retained sleep screen colors, Dark Mode preference and default fallback")
     parser.add_argument("--sleep-screen-captures", help="Directory for Page Overlay display-color captures (PGM)")
     parser.add_argument("--custom-sleep-images", action="store_true", help="Check custom BMP Fit/Crop, orientation and cached redraws; captures via --about-captures")
@@ -828,7 +803,7 @@ def parse_args() -> argparse.Namespace:
                         help="Bold-only EPUB whose regular body face initially fails to load")
     parser.add_argument("--publisher-font-recovery-book",
                         help="Same EPUB after repairing the regular body face")
-    parser.add_argument("--env", choices=("simulator", "simulator-X3", "x4-classic-simulator", "sticky-simulator", "x4-pro-simulator"), default="simulator",
+    parser.add_argument("--env", choices=("simulator-X3",), default="simulator-X3",
                         help="PlatformIO simulator environment to build and run")
     parser.add_argument("--status-bar-lifecycle", action="store_true", help="Exercise reader settings return and reflow")
     charging = parser.add_mutually_exclusive_group()
@@ -878,16 +853,12 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--font-recovery", action="store_true", help="Check reader selection recovery after font catalog memory pressure")
     parser.add_argument("--font-browser-return", action="store_true", help="Check SD font lookup and book rendering after leaving a minimal-network font browser boot")
     parser.add_argument("--font-family", help="Exercise custom-font size and dictionary lifecycle")
-    parser.add_argument("--reader-font-layout", action="store_true", help="Check Reader Font row bounds, scrolling and TTF touch navigation across orientations and UI sizes (X4 Pro; requires --font-dir and --font-family)")
     parser.add_argument("--timeout", type=int, help="Seconds before the simulator run is treated as hung (default: 120; 180 for about, support export or filename fonts; 300 for frontlight layout or asset downloads)")
     parser.add_argument("--page-turns", type=int, default=2, help="Number of EPUB page-forward taps to run")
     parser.add_argument("--theme", choices=sorted(THEMES), help="UI theme to use during the smoke test")
     parser.add_argument("--context-menu-sync-return", choices=["file-browser", "library"], help="Check context-menu sync return across network reboots")
     parser.add_argument("--file-browser-sync-return", action="store_true", help="Check browser sync return across network reboots")
     parser.add_argument("--reader-top-drawer", action="store_true", help="Check capability-based reader top drawer, details/light controls, dismissal, bottom menu and Home action")
-    parser.add_argument("--frontlight-sync", action="store_true", help="Check frontlight sync outside the reader with stats enabled and disabled (X4 Pro)")
-    parser.add_argument("--frontlight-layout", action="store_true", help="Check frontlight drawer bounds, handle swipes/taps, reader return and explicit Home across scales, orientations and themes (X4 Pro)")
-    parser.add_argument("--frontlight-captures", help="Directory for frontlight layout framebuffer captures (PGM)")
     parser.add_argument("--opds-catalog", action="store_true", help="Check OPDS catalog release and download return flows")
     parser.add_argument("--support-export", action="store_true", help="Check support export privacy, scopes, cancellation and failure preservation")
     parser.add_argument("--bookmarks", action="store_true", help="Check long bookmark lists from Home and the reader, scrolling, deletion and jumps; captures via --about-captures")
@@ -896,25 +867,16 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--release-notes", action="store_true", help="Check the one-time What's New screen (Download, Update, touch Later vs swipe, landscape hints) and the Settings Release Notes entry; captures via --about-captures")
     parser.add_argument("--about-captures", help="Directory for About framebuffer captures (PGM)")
     parser.add_argument("--sync-server-captures", help="Directory for Sync Server settings captures (PGM)")
-    parser.add_argument("--settings-back", action="store_true", help="Check consistent back headers, tap targets and navigation across screens, themes, orientations and sizes (touch profiles)")
     parser.add_argument("--interval-layout", action="store_true", help="Check interval picker spacing and touch targets in all rotations and UI scales; captures via --about-captures")
     parser.add_argument("--menu-orientation", action="store_true", help="Check physical menu labels/actions in all rotations independently of reader preferences; captures via --about-captures")
-    parser.add_argument("--home-swipe", action="store_true", help="Check bottom-edge Home swipes, ordinary list swipes, and reader menu gestures on touch devices")
-    parser.add_argument("--home-themes", action="store_true", help="Compare drawer theme changes with fresh Home renders (X4 Pro)")
     parser.add_argument("--no-build", dest="build", action="store_false", help="Run the existing simulator binary")
     parser.add_argument("--window", dest="headless", action="store_false", help="Show the SDL window instead of using dummy video")
     parser.set_defaults(build=True, headless=True)
     args = parser.parse_args()
     if args.next_chapter_prefetch and args.book == str(DEFAULT_BOOK):
         args.book = str(ROOT / "test" / "epubs" / "font-prewarm-benchmark.epub")
-    if args.touch_availability and args.env not in ("sticky-simulator", "x4-pro-simulator"):
-        parser.error("--touch-availability requires a touch simulator")
-    if args.settings_back and args.env not in ("x4-pro-simulator", "sticky-simulator"):
-        parser.error("--settings-back requires a touch simulator profile")
     if args.font_browser_return and (not args.font_dir or not args.font_family):
         parser.error("--font-browser-return requires --font-dir and --font-family")
-    if args.reader_font_layout and (args.env != "x4-pro-simulator" or not args.font_dir or not args.font_family):
-        parser.error("--reader-font-layout requires --env x4-pro-simulator, --font-dir and --font-family")
     if (args.asset_snapshot or args.asset_hyphenation_only or args.asset_captures or args.asset_expect_translation_rejection or args.asset_empty_catalog or args.asset_save_failure) and not args.asset_downloads:
         parser.error("asset fixture/capture options require --asset-downloads")
     if args.asset_expect_translation_rejection and (args.asset_hyphenation_only or not args.asset_snapshot):

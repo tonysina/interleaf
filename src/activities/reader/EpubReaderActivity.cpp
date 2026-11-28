@@ -110,9 +110,6 @@ namespace {
 // a foreground reader build is running (CrossPoint #4524). Call only between
 // parser/build steps, after their storage locks have been released.
 void idleReaderDisplayDuringBuild() {
-#if FREEINK_DEVICE_EEGO_A4
-  display.controllerIdle();
-#endif
 }
 
 constexpr unsigned long TOUCH_DICTIONARY_LOOKUP_HOLD_MS = 1000;
@@ -176,12 +173,6 @@ constexpr int PUBLISHER_PAGE_NUMBER_X = 5;
 constexpr uint16_t CLIP_ADVANCE_CODEPOINT_CAPACITY = 256;
 
 int publisherPageNumberX(const GfxRenderer& renderer) {
-#if (defined(FREEINK_DEVICE_X4PRO) && FREEINK_DEVICE_X4PRO) || \
-    (defined(FREEINK_DEVICE_X4CLASSIC) && FREEINK_DEVICE_X4CLASSIC)
-  if (renderer.getOrientation() == GfxRenderer::Orientation::LandscapeCounterClockwise) {
-    return PUBLISHER_PAGE_NUMBER_X + 5;
-  }
-#endif
 
   return PUBLISHER_PAGE_NUMBER_X;
 }
@@ -7073,9 +7064,6 @@ void EpubReaderActivity::render(RenderLock&& lock) {
         auto recovery = makeUniqueNoThrow<Section>(epub, currentSpineIndex, renderer, suffix.c_str());
         SectionBuildOptions options;
         options.expectedShapingRecovery = &section->shapingRecoveryTarget();
-#if FREEINK_DEVICE_EEGO_A4
-        options.onBuildCheckpoint = idleReaderDisplayDuringBuild;
-#endif
         options.shouldCancel = [](void* context) {
           return (*static_cast<const decltype(cancelBuildForBack)*>(context))();
         };
@@ -7169,9 +7157,6 @@ void EpubReaderActivity::render(RenderLock&& lock) {
           buildOptions.previewAnchor = pendingFootnotePreviewAnchor.c_str();
           buildOptions.previewMaxPages = FOOTNOTE_PREVIEW_MAX_PAGES;
         }
-#if FREEINK_DEVICE_EEGO_A4
-        buildOptions.onBuildCheckpoint = idleReaderDisplayDuringBuild;
-#endif
         if (pendingReferenceUnitOffset) {
           buildOptions.referenceUnitOffset = *pendingReferenceUnitOffset;
           buildOptions.referenceUnitCount = pendingReferenceUnitCount;
@@ -8534,42 +8519,6 @@ bool EpubReaderActivity::renderContents(std::unique_ptr<Page> page, const int fo
     pagesUntilFullRefresh = 1;
     return true;
   };
-#ifndef SIMULATOR
-  const bool absoluteImageGrayscale =
-      needsImageGrayscale && !gpio.deviceIsX3() && renderer.supportsAbsoluteGrayscale() &&
-      (BoardConfig::isPicco() || BoardConfig::ACTIVE.displayController == BoardConfig::DisplayController::UC8279);
-#else
-  constexpr bool absoluteImageGrayscale = false;
-#endif
-  if (absoluteImageGrayscale && ReaderUtils::allocateDeferredGrayscalePlanes(renderer, deferredGrayscalePlanes)) {
-    const auto baseMode = pagesUntilFullRefresh < 0 ? manualScreenRefreshMode()
-                          : cleanImageBasePending   ? HalDisplay::HALF_REFRESH
-                                                    : HalDisplay::FAST_REFRESH;
-    if (pendingFontDamagedToast) drawRenderModeToastBuffer(tr(STR_FONT_DAMAGED));
-    // Preserve manual/strong cleanup turns. On ordinary image turns the
-    // controller may fold the base into its complete-plane waveform.
-    const bool directImagePass = baseMode == HalDisplay::FAST_REFRESH && renderer.supportsDirectGrayscale();
-    if ((directImagePass && renderer.displayDirectGrayscaleBase(baseMode)) ||
-        renderer.displayAbsoluteGrayscaleBase(baseMode)) {
-      auto renderImageOverlays = [&]() {
-        finalizeBufferComposition();
-        renderStatusBar();
-        drawPageFeedback(true);
-      };
-      if (EpubGrayscale::runAbsoluteImageGrayscalePass(
-              renderer, *page, fontId, orientedMarginLeft, orientedMarginTop, deferredGrayscalePlanes.lsb.get(),
-              deferredGrayscalePlanes.msb.get(), deferredGrayscalePlanes.bytes,
-              [](void* context) { (*static_cast<const decltype(renderImageOverlays)*>(context))(); },
-              &renderImageOverlays, needsTextGrayscale, foregroundBlack)) {
-        cleanImageBasePending = false;
-        pagesUntilFullRefresh = 1;
-        presentedPageUsesGrayscale = true;
-        return true;
-      }
-      return displayMonochromePage();
-    }
-    LOG_ERR("ERS", "Absolute image grayscale unavailable; using overlay");
-  }
   const bool needsAnyGrayscale = needsTextGrayscale || needsImageGrayscale;
   if (needsAnyGrayscale && !pageHasImages &&
       ReaderUtils::displayDeferredGrayscale(

@@ -67,40 +67,6 @@ HeapByteBuffer allocateScratch(const int widthBytes, const int height, size_t& s
   return buffer;
 }
 
-bool runAbsoluteImageGrayscalePass(GfxRenderer& renderer, const Page& page, const int fontId, const int marginLeft,
-                                   const int marginTop, uint8_t* lsb, uint8_t* msb, const size_t planeSize,
-                                   void (*renderOverlays)(void*), void* context, const bool needsTextGrayscale,
-                                   const bool foregroundBlack) {
-  const int height = renderer.getDisplayHeight();
-  const size_t bytes = static_cast<size_t>(renderer.getDisplayWidthBytes()) * height;
-  if (!renderer.grayPlanesAreAbsolute() || !lsb || !msb || planeSize < bytes) {
-    LOG_ERR("EPS", "Cannot render complete absolute image planes");
-    return false;
-  }
-  for (const auto mode : {GfxRenderer::GRAYSCALE_LSB, GfxRenderer::GRAYSCALE_MSB}) {
-    auto* plane = mode == GfxRenderer::GRAYSCALE_LSB ? lsb : msb;
-    // Black/white have the same bit in both absolute planes. Seed the complete
-    // page, including non-AA text and transient overlays, before replacing images.
-    memcpy(plane, renderer.getFrameBuffer(), bytes);
-    renderer.setRenderMode(mode);
-    renderer.beginStripTarget(plane, 0, height);
-    if (needsTextGrayscale) page.renderText(renderer, fontId, marginLeft, marginTop, foregroundBlack);
-    if (!page.renderImages(renderer, fontId, marginLeft, marginTop)) {
-      renderer.endStripTarget();
-      return false;
-    }
-    // Feedback or clipping highlights may overlap the image itself.
-    if (renderOverlays) renderOverlays(context);
-    renderer.endStripTarget();
-  }
-  renderer.copyGrayscalePlanes(lsb, msb);
-  // BW mode cancels an unfinished absolute pass, so commit the planes first.
-  renderer.displayGrayBuffer();
-  renderer.setRenderMode(GfxRenderer::BW);
-  renderer.cleanupGrayscaleWithFrameBuffer();
-  return true;
-}
-
 bool runTiledGrayscalePass(GfxRenderer& renderer, const Page& page, const int fontId, const int marginLeft,
                            const int marginTop, const bool foregroundBlack, const bool needsTextGrayscale,
                            const bool needsImageGrayscale, uint8_t* scratch, const size_t scratchSize,
@@ -166,7 +132,7 @@ bool runTiledGrayscalePass(GfxRenderer& renderer, const Page& page, const int fo
               static_cast<unsigned>(planeBytes), msbPlaneBuf ? 2U : 1U, heap.freeHeap, heap.maxAllocHeap);
 #endif
     }
-#if defined(BOARD_HAS_PSRAM) || (defined(FREEINK_FB_PSRAM) && FREEINK_FB_PSRAM) || defined(CROSSINK_MEMORY_TEST)
+#if defined(CROSSINK_MEMORY_TEST)
     if (usePsramPlanes && msbPlaneBuf && needsTextGrayscale && !needsImageGrayscale && !renderer.grayPlanesAreAbsolute()) {
       renderer.setRenderMode(GfxRenderer::GRAYSCALE_LSB);
       renderer.beginGrayPairTarget(lsbPlaneBuf.get(), msbPlaneBuf.get());

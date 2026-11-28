@@ -7,13 +7,7 @@ nav_order: 2
 
 ## Supported Devices
 
-- Xteink X3 and X4
-- Xteink X4 Classic and X4 Pro
-- Seeed Studio Sticky
-
-Don't have a device yet? Get one directly from [Xteink](https://go.sjv.io/X4RGBb) or [Seeed Studio](https://www.seeedstudio.com/reTerminal-Sticky-p-6861.html?sensecap_affiliate=1Nxo3Gw&referring_service=link).
-
-Note: Your purchases using the above affiliate links help support ongoing development of Crossink.
+- Xteink X3
 
 ## Languages and hyphenation
 
@@ -34,16 +28,6 @@ Flashing means writing the CrossInk firmware (the reader's software) onto the de
 5. Click **Flash Firmware** and follow the prompts.
 
 Keep the reader connected until Inky says it is finished. Some devices need to be put into download mode first. If Inky asks, follow the steps it shows. Always select your exact device model.
-
-## USB Drive
-
-On the X4 Classic and X4 Pro, you can plug the reader into your computer and use its SD card like a USB stick. This is handy for copying books and fonts.
-
-1. On the reader, go to **Home > File Transfer > USB Drive**.
-2. Connect the reader to your computer with a USB-C cable.
-3. When you are done, eject the drive on your computer first, then unplug the cable.
-
-The reader returns to the Home screen once the drive is ejected or the cable is removed.
 
 ## SD Card Firmware Update
 

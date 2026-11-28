@@ -1,7 +1,6 @@
 #pragma once
 
 #include "activities/Activity.h"
-#include "activities/ScreenTransitionRefresh.h"
 
 class UsbDriveActivity final : public Activity {
  public:
@@ -36,5 +35,4 @@ class UsbDriveActivity final : public Activity {
   unsigned long hostWaitStartedAt = 0;
   unsigned long startFailureStartedAt = 0;
   unsigned long forcedDisconnectRequestedAt = 0;
-  ScreenTransitionRefresh screenTransitionRefresh;
 };

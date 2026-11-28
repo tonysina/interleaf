@@ -67,24 +67,8 @@ class HalGPIO {
     unsigned long durationMs = 0;
   };
 
-  enum class DeviceType : uint8_t { X4, X3 };
-
- private:
-  DeviceType _deviceType = DeviceType::X4;
-
- public:
   HalGPIO() = default;
 
-  // Inline device type helpers for cleaner downstream checks
-  inline bool deviceIsX3() const { return _deviceType == DeviceType::X3; }
-  inline bool deviceIsX4() const { return _deviceType == DeviceType::X4; }
-  bool isXteinkDevice() const;
-
-  // True when the board's page buttons sit on the left/right screen edges
-  // (X3, X4 Pro) rather than an off-screen vertical rocker. Drives side-hint
-  // placement, the flipped large-step direction in selection activities, and
-  // the keyboard's side-gutter reserve. Keyed off the active BoardConfig
-  // profile, not the X3/X4 runtime detection.
   bool hasEdgeSideButtons() const;
 
   // Start button GPIO and setup SPI for screen and SD card
@@ -147,9 +131,6 @@ class HalGPIO {
 #endif
   void setSharedConfirmPowerShortPressEmitsPower(bool enabled);
 
-#if FREEINK_DEVICE_PICCO && !defined(SIMULATOR)
-  bool isPowerButtonPhysicallyPressed() const { return inputMgr.isPowerButtonPhysicallyPressed(); }
-#endif
 
   // Verify the physical power button through debounce, then require a long
   // hold when the saved shortcut does not permit short-press wake.
@@ -163,13 +144,8 @@ class HalGPIO {
   // Return the latest loop-owned sample. Before the first update(), fall back
   // to a direct probe so setup-time callers still report external power.
   bool isUsbConnectedCached() const;
-#if FREEINK_DEVICE_X3
   bool isUsbHostConnected() const;
-#endif
 
-  // Whether a cold boot with no USB detected can be trusted to mean a held
-  // power button on the active board's power topology.
-  bool coldBootImpliesPowerButton() const;
 
   // Returns true once per edge (plug or unplug) since the last update()
   bool wasUsbStateChanged() const;

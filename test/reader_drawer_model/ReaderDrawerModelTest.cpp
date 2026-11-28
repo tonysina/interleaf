@@ -104,12 +104,7 @@ TEST(ReaderDrawerModel, ResumeRestoresScrollToTheActiveRootOrPane) {
 TEST(ReaderDrawerModel, CatalogOrderAndConditionalRowsMatchTouchDesign) {
   const ReaderDrawerCatalog minimal = makeReaderDrawerCatalog({});
   const auto& font = minimal[static_cast<size_t>(ReaderDrawerTab::Font)];
-#if FREEINK_DEVICE_EEGO_A4
-  constexpr int extraToneRow = 1;
-  EXPECT_EQ(font.items[4], ReaderDrawerCatalogItem::TwoToneTextAa);
-#else
   constexpr int extraToneRow = 0;
-#endif
   EXPECT_EQ(font.count, 8 + extraToneRow);
   EXPECT_EQ(font.items[3], ReaderDrawerCatalogItem::TextAa);
   EXPECT_EQ(font.items[0], ReaderDrawerCatalogItem::ReaderFont);

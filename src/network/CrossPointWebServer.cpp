@@ -115,8 +115,7 @@ bool isWebEnumOptionAvailable(const SettingInfo& setting, size_t optionIndex) {
   if (option == StrId::STR_TOGGLE_TOUCHSCREEN && !gpio.hasTouch()) return false;
 
   if (setting.nameId == StrId::STR_REFRESH_FREQ && optionIndex < setting.enumRawValues.size() &&
-      setting.enumRawValues[optionIndex] == CrossPointSettings::REFRESH_NEVER &&
-      !CrossPointSettings::isRefreshNeverAvailable()) {
+      setting.enumRawValues[optionIndex] == CrossPointSettings::REFRESH_NEVER) {
     return false;
   }
 
@@ -806,15 +805,7 @@ void CrossPointWebServer::handleStatus() const {
   doc["rssi"] = apMode ? 0 : WiFi.RSSI();
   doc["freeHeap"] = ESP.getFreeHeap();
   doc["uptime"] = millis() / 1000;
-#if FREEINK_DEVICE_X4 || FREEINK_DEVICE_X3
-  doc["device"] = gpio.deviceIsX3() ? "X3" : "X4";
-#else
-#ifdef SIMULATOR
-  doc["device"] = "Simulator";
-#else
-  doc["device"] = BoardConfig::ACTIVE.name;
-#endif
-#endif
+  doc["device"] = "X3";
 
   char snBuf[33] = {0};
   bool valid = false;

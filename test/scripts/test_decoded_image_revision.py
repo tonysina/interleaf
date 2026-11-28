@@ -72,12 +72,12 @@ struct UITheme {
 int main() {
   Epub epub("/book.epub", "/.crosspoint");
   // Upgrade with old covers and both historical thumbnail names still on SD.
-  Storage.files = {"/cache/cover.bmp", "/cache/cover_crop_picco_image.bmp",
+  Storage.files = {"/cache/cover.bmp", "/cache/cover_crop_absolute.bmp",
                    "/cache/thumb_120x180.bmp", "/cache/thumb_180.bmp",
                    "/cache/thumb_120x180_fit.bmp", "/cache/img_0_1.pxc",
                    "/cache/img_0_1_v2.pxc", "/cache/img_0_2_png_v3.pxc"};
   for (bool crop : {false, true}) {
-    for (auto tone : {ImageToneProfile::Legacy, ImageToneProfile::Even, ImageToneProfile::PiccoCover}) {
+    for (auto tone : {ImageToneProfile::Legacy, ImageToneProfile::Even}) {
       assert(!Storage.exists(epub.getCoverBmpPath(crop, tone).c_str()));
     }
   }

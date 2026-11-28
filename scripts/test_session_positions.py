@@ -11,7 +11,7 @@ import zlib
 from test_chapter_shortcuts import epub, xtc
 
 ROOT = Path(__file__).resolve().parents[1]
-PROGRAM = ROOT / ".pio/build/simulator/program"
+PROGRAM = ROOT / ".pio/build/simulator-X3/program"
 SESSION_V2 = struct.Struct("<B32s32sQQIhhhI")
 
 

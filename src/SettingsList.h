@@ -621,11 +621,7 @@ inline constexpr size_t BASE_SETTINGS_CAPACITY = 113 + (CROSSINK_APP_CAP_TOUCH ?
 inline constexpr size_t BASE_SETTINGS_CAPACITY = 112 + (CROSSINK_APP_CAP_TOUCH ? 5 : 0);
 #endif
 
-#if FREEINK_DEVICE_PICCO
-inline constexpr size_t SLIDE_SWITCH_SETTINGS_COUNT = 1;
-#else
 inline constexpr size_t SLIDE_SWITCH_SETTINGS_COUNT = 0;
-#endif
 
 inline size_t getBaseSettingsCapacity() { return BASE_SETTINGS_CAPACITY + 4 + SLIDE_SWITCH_SETTINGS_COUNT; }
 
@@ -789,11 +785,9 @@ inline std::vector<SettingInfo> getSettingsList(const SdCardFontRegistry* regist
       }
     }
   }
-  if (!CrossPointSettings::isRefreshNeverAvailable()) {
-    for (auto& setting : v) {
-      if (setting.nameId == StrId::STR_REFRESH_FREQ) {
-        removeEnumRawValue(setting, CrossPointSettings::REFRESH_NEVER);
-      }
+  for (auto& setting : v) {
+    if (setting.nameId == StrId::STR_REFRESH_FREQ) {
+      removeEnumRawValue(setting, CrossPointSettings::REFRESH_NEVER);
     }
   }
   if (registry && registry->getFamilyCount() > 0) {
@@ -869,9 +863,6 @@ inline std::vector<SettingInfo> buildReaderFontSettingsList(const std::vector<Se
   addSettingByName(settings, allSettings, StrId::STR_WORD_SPACING);
   addSettingByName(settings, allSettings, StrId::STR_CHARACTER_SPACING);
   addSettingByName(settings, allSettings, StrId::STR_TEXT_AA);
-#if FREEINK_DEVICE_EEGO_A4
-  addSettingByName(settings, allSettings, StrId::STR_TWO_TONE_TEXT_AA);
-#endif
   addSettingByName(settings, allSettings, StrId::STR_TEXT_DARKNESS);
   addSettingByName(settings, allSettings, StrId::STR_FOCUS_READING);
   addSettingByName(settings, allSettings, StrId::STR_GUIDE_READING);
@@ -951,9 +942,6 @@ inline std::vector<SettingInfo> buildControlsSettingsParentList(const std::vecto
   if (hasTiltSensitivitySetting) addSettingByName(settings, allSettings, StrId::STR_TILT_SENSITIVITY);
   if (hasTiltNextPageOnlySetting) addSettingByName(settings, allSettings, StrId::STR_TILT_NEXT_PAGE_ONLY);
   if (hasFrontButtons) addSettingByKey(settings, allSettings, "menuNavigation");
-#if FREEINK_DEVICE_PICCO
-  addSettingByKey(settings, allSettings, "slideSwitchAction");
-#endif
   return settings;
 }
 
@@ -1136,17 +1124,12 @@ inline std::vector<SettingInfo> buildSystemSettingsParentList(const std::vector<
   systemSettings.push_back(SettingInfo::Submenu(StrId::STR_SYSTEM_FILES_CACHE, SettingAction::SystemFilesCache));
   systemSettings.push_back(SettingInfo::Submenu(StrId::STR_READING_STATS, SettingAction::SystemReadingStats));
   systemSettings.push_back(SettingInfo::Submenu(StrId::STR_SYSTEM_ADVANCED, SettingAction::SystemAdvanced));
-  if (deviceSupportsChargePreparation())
-    systemSettings.push_back(
-        SettingInfo::Action(StrId::STR_PREPARE_BOOKS_CHARGING, SettingAction::PrepareBooksCharging));
+  systemSettings.push_back(SettingInfo::Action(StrId::STR_PREPARE_BOOKS_CHARGING, SettingAction::PrepareBooksCharging));
   systemSettings.push_back(SettingInfo::Action(StrId::STR_WIFI_NETWORKS, SettingAction::Network));
   systemSettings.push_back(SettingInfo::Action(StrId::STR_SYNC_SERVER, SettingAction::KOReaderSync));
   systemSettings.push_back(SettingInfo::Action(StrId::STR_OPDS_SERVERS, SettingAction::OPDSBrowser));
-#if !FREEINK_DEVICE_PICCO
-  // Picco retains the vendor recovery slot and has no spare application slot.
   systemSettings.push_back(SettingInfo::Action(StrId::STR_CHECK_UPDATES, SettingAction::CheckForUpdates));
   systemSettings.push_back(SettingInfo::Action(StrId::STR_SD_FIRMWARE_UPDATE, SettingAction::SdFirmwareUpdate));
-#endif
   systemSettings.push_back(SettingInfo::Action(StrId::STR_RELEASE_NOTES, SettingAction::ReleaseNotes));
   systemSettings.push_back(SettingInfo::Action(StrId::STR_ABOUT, SettingAction::About));
   return systemSettings;

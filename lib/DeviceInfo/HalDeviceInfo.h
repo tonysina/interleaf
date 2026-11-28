@@ -37,7 +37,4 @@ struct Snapshot {
   Presence imu = Presence::Absent;
 };
 Snapshot capture();
-// On-screen EEGO identity only; intentionally separate from the exportable snapshot.
-// The caller provides nine bytes for up to eight decimal digits plus the terminator.
-bool readEegoUid(char (&uid)[9]);
 }  // namespace HalDeviceInfo
