@@ -63,7 +63,12 @@ bool callerCounts(const void *returnAddress) {
   return false;
 }
 
+void dumpLiveOnce();
+}  // namespace
+void simulatorHeapDumpLive();
+namespace {
 void reportOom(size_t bytes) {
+  dumpLiveOnce();  // CROSSINK_SIMULATOR_LIVE_DUMP=oom: the heap layout at the first failure
   simulator_heap::BusyScope scope;
   std::fprintf(stderr, "SIMRESOURCE oom bytes=%zu free=%u largest=%u\n", bytes,
                static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL)),
@@ -125,7 +130,16 @@ void *countedAlloc(size_t bytes, size_t alignment, bool callerIsCounted = true) 
                                                          : simulator_heap::defaultAlignedAlloc(alignment, bytes);
   if (!pointer) reportOom(bytes);
   else if (bytes >= traceMin()) trace(bytes);
-  if (pointer && liveDumpEnabled()) rememberFrames(pointer);
+  if (pointer && liveDumpEnabled()) {
+    rememberFrames(pointer);
+    // CROSSINK_SIMULATOR_LIVE_DUMP=below:<bytes>: dump the first time the largest block falls under <bytes>.
+    static const size_t below = [] {
+      const char *value = std::getenv("CROSSINK_SIMULATOR_LIVE_DUMP");
+      return value && std::strncmp(value, "below:", 6) == 0 ? static_cast<size_t>(std::strtoull(value + 6, nullptr, 10))
+                                                            : size_t{0};
+    }();
+    if (below && heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) < below) simulatorHeapDumpLive();
+  }
   return pointer;
 }
 
@@ -178,6 +192,9 @@ std::string ownerOf(const Frames &frames) {
 
 void simulatorHeapDumpLive() {
   if (!liveDumpEnabled()) return;
+  static bool dumped = false;  // the oom dump and the exit dump print once in total
+  if (dumped) return;
+  dumped = true;
   simulator_heap::BusyScope scope;
   struct Group {
     size_t blocks = 0, bytes = 0, cost = 0;
@@ -195,12 +212,42 @@ void simulatorHeapDumpLive() {
       group.cost += allocation.size;
     }
   }
+  // Address map: free ranges and live blocks of 1 KB or more per pool, to show what splits the heap.
+  {
+    std::lock_guard<std::mutex> heapLock(simulator_heap::mutex);
+    std::lock_guard<std::mutex> lock(framesMutex);
+    for (size_t p = 0; p < simulator_heap::x3Pools.size(); ++p) {
+      const auto &pool = simulator_heap::x3Pools[p];
+      for (const auto &range : pool.freeRanges)
+        if (range.size >= 1024) std::fprintf(stderr, "SIMMAP pool=%zu start=%zu free=%zu\n", p, range.start, range.size);
+      for (const auto &[pointer, allocation] : simulator_heap::live) {
+        if (allocation.pool != &pool || allocation.size < 1024) continue;
+        std::string owner = "(no trace)";
+        if (liveFrames) {
+          const auto found = liveFrames->find(pointer);
+          if (found != liveFrames->end()) owner = ownerOf(found->second);
+        }
+        std::fprintf(stderr, "SIMMAP pool=%zu start=%zu used=%zu owner=%s\n", p, allocation.start, allocation.size,
+                     owner.c_str());
+      }
+    }
+  }
   std::vector<std::pair<std::string, Group>> sorted(groups.begin(), groups.end());
   std::sort(sorted.begin(), sorted.end(), [](const auto &a, const auto &b) { return a.second.cost > b.second.cost; });
   for (const auto &[owner, group] : sorted)
     std::fprintf(stderr, "SIMLIVE blocks=%zu bytes=%zu cost=%zu owner=%s\n", group.blocks, group.bytes, group.cost,
                  owner.c_str());
 }
+
+namespace {
+void dumpLiveOnce() {
+  static const bool onOom = [] {
+    const char *value = std::getenv("CROSSINK_SIMULATOR_LIVE_DUMP");
+    return value && std::strcmp(value, "oom") == 0;
+  }();
+  if (onOom) simulatorHeapDumpLive();
+}
+}  // namespace
 
 void simulatorHeapStartCounting() {
   {
