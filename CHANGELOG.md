@@ -2,6 +2,7 @@
 
 ### Added
 
+- Add 18 pt and 20 pt sizes for the built-in Lexend Deca and Bitter reading fonts.
 - Show the configured book or chapter time remaining beside book progress in the reader drawer and button menu.
 - Support ten new Indic scripts when you using a compatible font. (CrossPoint #3787).
 - Show a Delete button when viewing a clipping (#936).

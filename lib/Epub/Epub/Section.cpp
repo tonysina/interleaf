@@ -43,8 +43,8 @@ uint32_t wordLayoutIdentity(const ReaderRenderSpec& spec, const std::string& lan
   // Cached drop caps store their source font size and the width reserved for wrapping.
   if (spec.embeddedStyle && spec.renderMode != EpubRenderMode::Light) identity ^= 0xD40C4401u;
 #else
-  // Bitmap enlargement changes word wrapping and ruled-row heights.
-  if (spec.renderMode != EpubRenderMode::Light) identity ^= 0x21A7D4B3u;
+  // Native 18/20 pt bitmaps change word wrapping and ruled-row heights.
+  if (spec.renderMode != EpubRenderMode::Light) identity ^= 0x21A7D4B4u;
 #endif
   return identity;
 }
