@@ -1,3 +1,5 @@
+> **InterLeaf:** this file is CrossInk's scope, kept for reference. `PLAN.md` overrides it (notes mode and Bluetooth keyboard are in scope here).
+
 # Project Vision & Scope: CrossInk
 
 The goal of this CrossPoint fork is to provide useful enhancements while still adhering to the core principles of Crosspoint. If you have a major feature request, it should first be directed at the main project since this is a downstream project that consumes their updates.

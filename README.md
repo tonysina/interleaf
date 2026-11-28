@@ -1,3 +1,5 @@
+> **InterLeaf** is a hard fork of CrossInk for the Xteink X3 only. Plan and decisions: `PLAN.md`. The text below is CrossInk's README.
+
 > **This is a personal fork of [CrossPoint Reader](https://github.com/crosspoint-reader/crosspoint-reader)** with a focus on improved fonts and minimal reading stats.
 
 ### Supported Devices
