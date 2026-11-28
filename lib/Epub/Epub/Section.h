@@ -53,6 +53,7 @@ class Section {
 
   struct BuildContext {
     std::unique_ptr<ChapterHtmlSlimParser> parser;
+    std::unique_ptr<SectionPageIndexSpill> pageIndexSpill;  // declared before pageIndex: outlives it
     SectionPageIndex pageIndex;
     std::string parsePath;
     std::string contentBase;

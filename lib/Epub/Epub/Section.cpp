@@ -26,6 +26,31 @@
 #include "parsers/ChapterHtmlSlimParser.h"
 
 namespace {
+// Completed page-index chunks of the chapter being built, in a side file next to the section cache. Opened on
+// the first spill, so chapters that fit in the resident chunks never touch the card; removed when the build ends.
+class SdPageIndexSpill final : public SectionPageIndexSpill {
+ public:
+  explicit SdPageIndexSpill(std::string path) : path_(std::move(path)) {}
+  ~SdPageIndexSpill() override {
+    if (file_) file_.close();
+    if (opened_) Storage.remove(path_.c_str());
+  }
+  bool writeChunk(const size_t chunkIndex, const void* data, const size_t bytes) override {
+    if (!opened_) {
+      opened_ = true;
+      file_ = Storage.open(path_.c_str(), O_RDWR | O_CREAT);  // chunks are written before they are read: stale bytes are never used
+    }
+    return file_ && file_.seek(chunkIndex * bytes) && file_.write(data, bytes) == bytes;
+  }
+  bool readChunk(const size_t chunkIndex, void* data, const size_t bytes) override {
+    return file_ && file_.seek(chunkIndex * bytes) && file_.read(data, bytes) == static_cast<int>(bytes);
+  }
+
+ private:
+  std::string path_;
+  FsFile file_;
+  bool opened_ = false;
+};
 constexpr uint32_t SECTION_CACHE_MAGIC = 0x535843FF;  // bytes: 0xFF, "CXS"
 
 constexpr uint8_t SECTION_FILE_VERSION = 125;
@@ -928,7 +953,9 @@ bool Section::createSectionFile(const ReaderRenderSpec& spec, const std::functio
     cleanupTempHtml();
     return false;
   }
+  SdPageIndexSpill pageIndexSpill(filePath + ".pidx");  // declared first: outlives pageIndex
   SectionPageIndex pageIndex;
+  pageIndex.setSpill(&pageIndexSpill);
   bool pageCompletionFailed = false;
 
   // Derive the content base directory and image cache path prefix for the parser
@@ -1398,6 +1425,11 @@ bool Section::startBuild(const ReaderRenderSpec& spec, const SectionBuildOptions
   }
 
   auto ctx = makeUniqueNoThrow<BuildContext>();
+  if (ctx) {
+    // Without the spill object the index keeps every chunk in RAM, as before.
+    ctx->pageIndexSpill = makeUniqueNoThrow<SdPageIndexSpill>(filePath + ".pidx");
+    ctx->pageIndex.setSpill(ctx->pageIndexSpill.get());
+  }
   if (!ctx) {
     LOG_ERR("SCT", "Failed to allocate section build context");
     lastLayoutAbortedForLowMemory_ = true;

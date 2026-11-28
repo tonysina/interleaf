@@ -95,12 +95,8 @@ TEST(SectionPageIndex, RejectsThe65536thEntryWithoutChangingPublishedData) {
   TestIndex index(TestAllocator{&allocations});
   for (size_t i = 0; i < TestIndex::kMaxEntries; ++i) append(index, i);
 
-  const auto* first = &index[0];
-  const auto* last = &index[index.size() - 1];
   EXPECT_EQ(index.prepareAppend(), TestIndex::PrepareResult::EntryLimit);
   EXPECT_EQ(index.size(), TestIndex::kMaxEntries);
-  EXPECT_EQ(&index[0], first);
-  EXPECT_EQ(&index[index.size() - 1], last);
   expectEntry(index[0], 0);
   expectEntry(index[index.size() - 1], TestIndex::kMaxEntries - 1);
 }
@@ -142,37 +138,29 @@ TEST(SectionPageIndex, LaterChunkFailureLeavesPublishedEntriesReadable) {
   AllocationState allocations;
   TestIndex index(TestAllocator{&allocations});
   for (size_t i = 0; i < TestIndex::kEntriesPerChunk; ++i) append(index, i);
-  const auto* first = &index[0];
   allocations.failNextChunk = true;
 
   EXPECT_EQ(index.prepareAppend(), TestIndex::PrepareResult::AllocationFailure);
   EXPECT_EQ(index.size(), TestIndex::kEntriesPerChunk);
-  EXPECT_EQ(&index[0], first);
   expectEntry(index[index.size() - 1], index.size() - 1);
 
   append(index, TestIndex::kEntriesPerChunk);
   expectEntry(index[TestIndex::kEntriesPerChunk], TestIndex::kEntriesPerChunk);
 }
 
-TEST(SectionPageIndex, DirectoryGrowthFailureDoesNotMoveOrCopyPublishedEntries) {
+TEST(SectionPageIndex, DirectoryGrowthFailureKeepsPublishedEntries) {
   AllocationState allocations;
   TestIndex index(TestAllocator{&allocations});
   constexpr size_t initialCapacity = TestIndex::kInitialDirectorySlots * TestIndex::kEntriesPerChunk;
   for (size_t i = 0; i < initialCapacity; ++i) append(index, i);
-  const auto* first = &index[0];
-  const auto* last = &index[index.size() - 1];
   allocations.failNextDirectory = true;
 
   EXPECT_EQ(index.prepareAppend(), TestIndex::PrepareResult::AllocationFailure);
   EXPECT_EQ(index.size(), initialCapacity);
-  EXPECT_EQ(&index[0], first);
-  EXPECT_EQ(&index[index.size() - 1], last);
   expectEntry(index[0], 0);
   expectEntry(index[index.size() - 1], initialCapacity - 1);
 
   append(index, initialCapacity);
-  EXPECT_EQ(&index[0], first);
-  EXPECT_EQ(&index[initialCapacity - 1], last);
   expectEntry(index[initialCapacity], initialCapacity);
 }
 
@@ -198,3 +186,86 @@ TEST(SectionPageIndex, ClearReleasesStorageAndResetsTheIndex) {
   expectEntry(index[0], 0);
 }
 }  // namespace
+
+namespace {
+// In-memory spill store that counts the chunks held in RAM by the index.
+struct MemorySpill final : SectionPageIndexSpill {
+  std::vector<std::vector<unsigned char>> chunks;
+  bool failWrites = false;
+  bool failReads = false;
+  size_t reads = 0;
+  bool writeChunk(const size_t chunkIndex, const void* data, const size_t bytes) override {
+    if (failWrites) return false;
+    if (chunks.size() <= chunkIndex) chunks.resize(chunkIndex + 1);
+    const auto* begin = static_cast<const unsigned char*>(data);
+    chunks[chunkIndex].assign(begin, begin + bytes);
+    return true;
+  }
+  bool readChunk(const size_t chunkIndex, void* data, const size_t bytes) override {
+    ++reads;
+    if (failReads || chunkIndex >= chunks.size() || chunks[chunkIndex].size() != bytes) return false;
+    std::copy(chunks[chunkIndex].begin(), chunks[chunkIndex].end(), static_cast<unsigned char*>(data));
+    return true;
+  }
+};
+}  // namespace
+
+TEST(SectionPageIndexSpill, LongChapterKeepsOnlyResidentChunksAndReadsOldPagesBack) {
+  AllocationState allocations;
+  TestIndex index(TestAllocator{&allocations});
+  MemorySpill spill;
+  index.setSpill(&spill);
+  const size_t count = 979;  // the unsplit 425 KB chapter at 20 pt
+  for (size_t i = 0; i < count; ++i) append(index, i);
+
+  const size_t chunks = (count + TestIndex::kEntriesPerChunk - 1) / TestIndex::kEntriesPerChunk;
+  EXPECT_EQ(spill.chunks.size(), chunks - TestIndex::kResidentChunks);
+  for (size_t i = 0; i < count; ++i) expectEntry(index[i], i);           // in order: one read per spilled chunk
+  EXPECT_EQ(spill.reads, chunks - TestIndex::kResidentChunks);
+  for (size_t i = count; i-- > 0;) expectEntry(index[i], i);             // backwards
+  expectEntry(index[3], 3);                                              // random after a far read
+  expectEntry(index[count - 1], count - 1);
+  EXPECT_FALSE(index.ioFailed());
+
+  // Binary search by paragraph, as Section does, works across spilled chunks.
+  const uint16_t target = entryFor(500).paragraphIndex;
+  size_t first = 0, last = index.size();
+  while (first < last) {
+    const size_t middle = first + (last - first) / 2;
+    if (index[middle].paragraphIndex < target) first = middle + 1; else last = middle;
+  }
+  EXPECT_EQ(first, 500U);
+}
+
+TEST(SectionPageIndexSpill, ShortChapterNeverSpills) {
+  AllocationState allocations;
+  TestIndex index(TestAllocator{&allocations});
+  MemorySpill spill;
+  index.setSpill(&spill);
+  for (size_t i = 0; i < TestIndex::kResidentChunks * TestIndex::kEntriesPerChunk; ++i) append(index, i);
+  EXPECT_TRUE(spill.chunks.empty());
+  EXPECT_EQ(spill.reads, 0U);
+}
+
+TEST(SectionPageIndexSpill, WriteFailureStopsAppendsAndReadFailureIsReported) {
+  AllocationState allocations;
+  TestIndex index(TestAllocator{&allocations});
+  MemorySpill spill;
+  index.setSpill(&spill);
+  const size_t resident = TestIndex::kResidentChunks * TestIndex::kEntriesPerChunk;
+  for (size_t i = 0; i < resident; ++i) append(index, i);
+  spill.failWrites = true;
+  EXPECT_EQ(index.prepareAppend(), TestIndex::PrepareResult::AllocationFailure);
+  EXPECT_TRUE(index.ioFailed());
+  expectEntry(index[0], 0);  // nothing was spilled, so published entries stay readable
+
+  TestIndex other(TestAllocator{&allocations});
+  MemorySpill otherSpill;
+  other.setSpill(&otherSpill);
+  for (size_t i = 0; i < resident + 1; ++i) append(other, i);
+  otherSpill.failReads = true;
+  EXPECT_EQ(other[0].fileOffset, 0U);
+  EXPECT_TRUE(other.ioFailed());
+  other.clear();
+  EXPECT_FALSE(other.ioFailed());
+}

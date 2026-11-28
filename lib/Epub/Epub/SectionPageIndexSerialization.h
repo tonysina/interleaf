@@ -82,5 +82,6 @@ bool writeSectionPageIndex(FsFile& file, const SectionPageIndex& index, AnchorMa
   for (size_t i = 0; i < index.size(); ++i) {
     if (!serialization::tryWritePod(output, index[i].referenceTextOffset)) return false;
   }
-  return output.commit();
+  // A spilled chunk that could not be read back yields zero entries: never commit them.
+  return output.commit() && !index.ioFailed();
 }
