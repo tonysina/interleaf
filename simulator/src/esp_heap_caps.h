@@ -5,6 +5,9 @@
 // SDL and libSystem keep their own allocations, which are host details, not ESP32 RAM.
 
 #include <algorithm>
+#include <array>
+#include <bit>
+#include <charconv>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -13,6 +16,7 @@
 #include <map>
 #include <mutex>
 #include <string>
+#include <string_view>
 #include <vector>
 
 constexpr uint32_t MALLOC_CAP_DEFAULT = 1;
@@ -34,12 +38,8 @@ struct BusyScope {
   ~BusyScope() { busy = previous; }
 };
 inline size_t blockOverhead = 0;
+constexpr size_t poisonOverhead = 12;
 struct Range {
-  size_t start;
-  size_t size;
-};
-struct Allocation {
-  bool psram;
   size_t start;
   size_t size;
 };
@@ -50,7 +50,14 @@ struct Pool {
   size_t largest = 0;
   size_t allocatedBlocks = 0;
   bool failNext = false;
+  size_t tlsfLists = 0;
   std::vector<Range> freeRanges;
+};
+struct Allocation {
+  Pool *pool;
+  size_t start;
+  size_t size;
+  size_t requested;
 };
 
 inline std::mutex mutex;
@@ -59,6 +66,8 @@ inline std::once_flag initializeOnce;
 inline size_t defaultPsramThreshold = 0;
 inline Pool internal;
 inline Pool psram;
+inline std::array<Pool, 3> x3Pools;
+inline bool useX3Pools = false;
 
 inline size_t environmentSize(const std::string &name, const size_t fallback) {
   const char *value = std::getenv(name.c_str());
@@ -72,6 +81,65 @@ inline size_t environmentSize(const std::string &name, const size_t fallback) {
 inline bool environmentIs(const std::string &name, const char *expected) {
   const char *value = std::getenv(name.c_str());
   return value && std::strcmp(value, expected) == 0;
+}
+
+inline constexpr size_t align4(size_t bytes) { return (bytes + 3) & ~size_t{3}; }
+
+inline size_t withoutPoison(size_t bytes) {
+  return bytes > poisonOverhead ? bytes - poisonOverhead : 0;
+}
+
+inline size_t tlsfFit(size_t raw, size_t lists) {
+  if (!raw)
+    return 0;
+  if (raw < 4 * lists)
+    return std::max(align4(raw), size_t{8});
+  const size_t interval = std::bit_floor(raw) / lists;
+  return raw & ~(interval - 1);
+}
+
+inline void refreshX3Stats() {
+  internal.free = 0;
+  internal.largest = 0;
+  internal.allocatedBlocks = 0;
+  for (const auto &pool : x3Pools) {
+    internal.free += withoutPoison(pool.free);
+    internal.largest = std::max(internal.largest, withoutPoison(tlsfFit(pool.largest, pool.tlsfLists)));
+    internal.allocatedBlocks += pool.allocatedBlocks;
+  }
+  internal.minimumFree = std::min(internal.minimumFree, internal.free);
+}
+
+inline void initializeX3Pools(std::string_view values) {
+  // X3 usable capacities after metadata, in A/B/C order (heap-model-notes.md §5).
+  constexpr std::array<size_t, 3> capacity{168576 - 820, 78216 - 752, 2296 - 252};
+  useX3Pools = true;
+  internal.total = 249088;
+  internal.minimumFree = internal.total;
+  internal.failNext = environmentIs("CROSSINK_SIMULATOR_FAIL_NEXT_INTERNAL", "1");
+  for (size_t i = 0; i < x3Pools.size(); ++i) {
+    auto &pool = x3Pools[i];
+    pool.tlsfLists = i == 2 ? 8 : 16;
+    const size_t comma = values.find(',');
+    const auto entry = values.substr(0, comma);
+    const auto result = std::from_chars(entry.data(), entry.data() + entry.size(), pool.free);
+    if (result.ec != std::errc{} || result.ptr != entry.data() + entry.size() ||
+        pool.free > capacity[i] || pool.free % 4 ||
+        (i == x3Pools.size() - 1 && comma != values.npos)) {
+      std::fprintf(stderr, "Invalid CROSSINK_SIMULATOR_INTERNAL_POOLS: expected A,B,C free bytes within X3 pool capacities, aligned to 4\n");
+      std::abort();
+    }
+    // Wake boot leaves a largest raw span of 0x1C000 in A (heap-model-notes.md §4).
+    pool.largest = i == 0 ? std::min(pool.free, size_t{0x1C000}) : pool.free;
+    if (pool.largest)
+      pool.freeRanges.push_back({0, pool.largest});
+    if (pool.free > pool.largest)
+      pool.freeRanges.push_back({pool.largest + 4, pool.free - pool.largest});
+    if (comma == values.npos)
+      break;
+    values.remove_prefix(comma + 1);
+  }
+  refreshX3Stats();
 }
 
 inline void initializePool(Pool &pool, const char *prefix,
@@ -107,7 +175,10 @@ inline void initializePool(Pool &pool, const char *prefix,
 inline void initializeOnceBody() {
   const bool resourceEnabled =
       !environmentIs("CROSSINK_SIMULATOR_RESOURCE_MODE", "off");
-  initializePool(internal, "CROSSINK_SIMULATOR_INTERNAL", 1024 * 1024);
+  if (const char *pools = std::getenv("CROSSINK_SIMULATOR_INTERNAL_POOLS"))
+    initializeX3Pools(pools);
+  else
+    initializePool(internal, "CROSSINK_SIMULATOR_INTERNAL", 1024 * 1024);
   initializePool(psram, "CROSSINK_SIMULATOR_PSRAM", 0);
   defaultPsramThreshold =
       environmentSize("CROSSINK_SIMULATOR_DEFAULT_PSRAM_THRESHOLD", 0);
@@ -199,17 +270,31 @@ inline void freeRange(Pool &pool, Range freed) {
   recomputeLargest(pool);
 }
 
-inline void *allocateFromPool(Pool &pool, const bool poolIsPsram,
-                              const size_t requested, const size_t alignment) {
-  const size_t bytes = requested + blockOverhead; // pool cost; the caller gets `requested`
+inline void *allocateFromPool(Pool &pool, const size_t requested, const size_t alignment) {
   if (pool.failNext) {
     pool.failNext = false;
     return nullptr;
   }
+  if (&pool == &internal && useX3Pools) {
+    // ESP-IDF tries the smallest registered heap first (heap-model-notes.md §5).
+    for (auto it = x3Pools.rbegin(); it != x3Pools.rend(); ++it) {
+      if (void *pointer = allocateFromPool(*it, requested, alignment)) {
+        refreshX3Stats();
+        return pointer;
+      }
+    }
+    return nullptr;
+  }
+  const bool tlsf = pool.tlsfLists != 0;
+  if (tlsf && requested > SIZE_MAX - poisonOverhead - 3)
+    return nullptr;
+  // Light heap poisoning and 4-byte target alignment (heap-model-notes.md §2).
+  const size_t cost = tlsf ? align4(requested + poisonOverhead) : requested + blockOverhead;
+  const size_t rangeAlignment = tlsf && alignment <= alignof(std::max_align_t) ? 4 : alignment;
   for (auto it = pool.freeRanges.begin(); it != pool.freeRanges.end(); ++it) {
-    const size_t alignedStart = (it->start + alignment - 1) & ~(alignment - 1);
+    const size_t alignedStart = (it->start + rangeAlignment - 1) & ~(rangeAlignment - 1);
     if (alignedStart < it->start || alignedStart - it->start > it->size ||
-        bytes > it->size - (alignedStart - it->start))
+        cost > it->size - (alignedStart - it->start))
       continue;
     void *pointer = nullptr;
     if (alignment <= alignof(std::max_align_t))
@@ -220,6 +305,8 @@ inline void *allocateFromPool(Pool &pool, const bool poolIsPsram,
       return nullptr;
     const Range original = *it;
     const size_t prefix = alignedStart - original.start;
+    const size_t available = original.size - prefix;
+    const size_t bytes = tlsf && available - cost < 12 ? available : cost;
     const size_t suffixStart = alignedStart + bytes;
     const size_t suffix = original.size - prefix - bytes;
     const size_t index = static_cast<size_t>(it - pool.freeRanges.begin());
@@ -233,7 +320,7 @@ inline void *allocateFromPool(Pool &pool, const bool poolIsPsram,
     pool.free -= bytes;
     pool.minimumFree = std::min(pool.minimumFree, pool.free);
     ++pool.allocatedBlocks;
-    live.emplace(pointer, Allocation{poolIsPsram, alignedStart, bytes});
+    live.emplace(pointer, Allocation{&pool, alignedStart, bytes, requested});
     recomputeLargest(pool);
     return pointer;
   }
@@ -242,12 +329,11 @@ inline void *allocateFromPool(Pool &pool, const bool poolIsPsram,
 
 inline void *allocateWithFallback(Pool &preferred, const bool mayFallback,
                                   const size_t bytes, const size_t alignment) {
-  if (void *pointer =
-          allocateFromPool(preferred, &preferred == &psram, bytes, alignment))
+  if (void *pointer = allocateFromPool(preferred, bytes, alignment))
     return pointer;
   if (mayFallback) {
     Pool &alternate = &preferred == &psram ? internal : psram;
-    return allocateFromPool(alternate, &alternate == &psram, bytes, alignment);
+    return allocateFromPool(alternate, bytes, alignment);
   }
   return nullptr;
 }
@@ -297,11 +383,13 @@ inline void release(void *pointer) {
     simRealFree(pointer);
     return;
   }
-  Pool &pool = found->second.psram ? psram : internal;
+  Pool &pool = *found->second.pool;
   const size_t bytes = found->second.size;
   freeRange(pool, {found->second.start, bytes});
   pool.free += bytes;
   --pool.allocatedBlocks;
+  if (pool.tlsfLists)
+    refreshX3Stats();
   live.erase(found);
   simRealFree(pointer);
 }
@@ -311,7 +399,7 @@ inline size_t countedSize(void *pointer) {
   BusyScope scope;
   std::lock_guard<std::mutex> lock(mutex);
   const auto found = live.find(pointer);
-  return found == live.end() ? 0 : found->second.size - blockOverhead;
+  return found == live.end() ? 0 : found->second.requested;
 }
 } // namespace simulator_heap
 
@@ -348,4 +436,7 @@ inline void heap_caps_get_info(multi_heap_info_t *info, const uint32_t caps) {
   std::lock_guard<std::mutex> lock(simulator_heap::mutex);
   const auto &pool = simulator_heap::capabilityPoolFor(caps);
   *info = {pool.freeRanges.size(), pool.allocatedBlocks};
+  if (&pool == &simulator_heap::internal && simulator_heap::useX3Pools)
+    for (const auto &region : simulator_heap::x3Pools)
+      info->free_blocks += region.freeRanges.size();
 }
