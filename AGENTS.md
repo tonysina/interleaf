@@ -1,5 +1,10 @@
 # CrossInk — Shared Agent Guide
 
+> **InterLeaf (this repo) is a hard fork of CrossInk for one device, the Xteink X3.** Read `PLAN.md`
+> first: it holds the owner's decisions, the measured device facts, the phases, and the build commands.
+> Where this guide and `PLAN.md` disagree (other boards, plugins, upstream merges, OTA), `PLAN.md` wins.
+> Never flash or write to the device without the owner's approval in that session.
+
 This is the canonical repo instruction file.
 `CLAUDE.md` should point here so Codex and Claude read the same guidance.
 
