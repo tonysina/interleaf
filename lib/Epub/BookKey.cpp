@@ -69,8 +69,7 @@ struct AesGcm {
   }
 };
 
-// sha256("book-key:" || secret): distinct from every plugin device ID, which
-// hashes the secret first.
+// Domain-separate the wrapping key from the raw device secret.
 bool wrapKey(uint8_t (&out)[32]) {
   uint8_t secret[32];
   Wipe clearSecret{secret, sizeof(secret)};
@@ -84,48 +83,6 @@ bool wrapKey(uint8_t (&out)[32]) {
 }
 
 }  // namespace
-
-bool write(const std::string& bookPath, const uint8_t* key, const size_t keyLen, const int64_t expiresAt) {
-  std::lock_guard<std::mutex> guard(keyLock);
-  if (!key || expiresAt < 0 || (keyLen != 16 && keyLen != 32)) return false;
-  uint8_t kek[32];
-  Wipe clearKek{kek, sizeof(kek)};
-  if (!wrapKey(kek)) return false;
-
-  const size_t fileLen = HEADER_LEN + IV_LEN + keyLen + TAG_LEN;
-  uint8_t file[MAX_FILE_LEN];
-  memcpy(file, MAGIC, sizeof(MAGIC));
-  file[4] = VERSION;
-  file[5] = static_cast<uint8_t>(keyLen);
-  const uint64_t expires = static_cast<uint64_t>(expiresAt);
-  for (int i = 0; i < 8; i++) file[6 + i] = static_cast<uint8_t>(expires >> (8 * i));
-  uint8_t* iv = file + HEADER_LEN;
-  if (!secureRandomBytes(iv, IV_LEN)) return false;
-  uint8_t* wrapped = iv + IV_LEN;
-  uint8_t* tag = wrapped + keyLen;
-
-  AesGcm gcm;
-  const bool sealed =
-      gcm.ready && wc_AesGcmSetKey(gcm.aes.get(), kek, sizeof(kek)) == 0 &&
-      wc_AesGcmEncrypt(gcm.aes.get(), wrapped, key, keyLen, iv, IV_LEN, tag, TAG_LEN, file, HEADER_LEN) == 0;
-  if (!sealed) {
-    LOG_ERR("BKEY", "Wrap failed");
-    return false;
-  }
-  // Stage and swap: a torn write must not replace a working key with garbage.
-  const std::string path = keyPath(bookPath);
-  std::string tmp;
-  if (!FilePublication::stagePath(path, "book-key", tmp)) return false;
-  {
-    FsFile f;
-    const bool ok = Storage.openFileForWrite("BKEY", tmp, f) && f.write(file, fileLen) == fileLen && f.sync();
-    if (!f.close() || !ok) {
-      LOG_ERR("BKEY", "Write failed: %s", tmp.c_str());
-      return false;
-    }
-  }
-  return FilePublication::publish(tmp.c_str(), path.c_str());
-}
 
 bool hasSidecar(const std::string& bookPath) {
   if (!FsHelpers::hasEpubExtension(bookPath)) return false;

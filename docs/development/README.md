@@ -17,7 +17,6 @@ It is written for software developers who may be new to embedded development.
 - [Dictionary Development Guide](../dictionary-development.md)
 - [File formats](../file-formats.md)
 - [Web server endpoints](../webserver-endpoints.md)
-- [Plugin Development Guide](./plugin-development.md)
 - [EEGO A4 Hardware and Validation](./eego-a4-hardware.md)
 - [Picco Hardware and Validation](./picco-hardware.md)
 

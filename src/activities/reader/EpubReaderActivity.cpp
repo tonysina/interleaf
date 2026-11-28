@@ -2808,7 +2808,6 @@ void EpubReaderActivity::onExit() {
     sleepSyncBook->path = epub->getPath();
     sleepSyncBook->progressSafe = progressSaved;
   }
-  pluginEvents.exit(getCurrentBookPath(), getScreenshotInfo().progressPercent);
 
   // Reset orientation back to portrait for the rest of the UI
   renderer.setOrientation(GfxRenderer::Orientation::Portrait);
@@ -3601,7 +3600,6 @@ void EpubReaderActivity::flushPendingSyncMark() {
 
 void EpubReaderActivity::loop() {
   if (mappedInput.hasPendingActivity() || RenderLock::peek()) statsSaveDelay.defer(millis());
-  pluginEvents.pollWhenIdle(getCurrentBookPath());
   flushPendingSyncMark();
   if (keptOffer && !keptOfferShown && offerKeptPosition()) return;
   if (!hyphenationPackChecked && checkHyphenationPack()) return;
@@ -6804,7 +6802,6 @@ void EpubReaderActivity::pageTurn(RenderLock& lock, bool isForwardTurn, const ch
       pendingStableReadSpine = currentSpineIndex;
       pendingStableReadPage = section ? section->currentPage : nextPageNumber;
     }
-    pluginEvents.noteTurn(true);
     if (shouldRecordForwardRead) {
       if (!exitingChapter) {
         recordForwardPagePaceSample(forwardReadSeconds, source);
@@ -6816,7 +6813,6 @@ void EpubReaderActivity::pageTurn(RenderLock& lock, bool isForwardTurn, const ch
     }
   } else {
     recordCurrentPageReadingTime(source, /*deferStorage=*/true);
-    pluginEvents.noteTurn(false);
     hasStableTextPosition = false;
     pendingStableReadSeconds = 0;
     armReadingPaceWarmup("back_page");
@@ -7772,7 +7768,6 @@ void EpubReaderActivity::render(RenderLock&& lock) {
       const float percent = getCurrentBookProgressPercent(-1.0f);
       renderedProgressPermille = percent >= 0.0f && percent <= 100.0f ? static_cast<int16_t>(percent * 10 + 0.5f)
                                                                       : ReadingSessionJournal::UNKNOWN_PROGRESS;
-      pluginEvents.rendered(static_cast<int>(std::max(0.0f, percent) * 100));
     }
     pageShownAtMs = activeFootnotePreview ? 0UL : millis();
     startDailyReadingInterval();

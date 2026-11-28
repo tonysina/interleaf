@@ -317,11 +317,11 @@ int main() {
   size_t denied = 0;
   for (bool hidden : {false, true}) {
     SETTINGS.showHiddenFiles = hidden;
-    for (const char* path : {"/.crosspoint/%20..%20", "/CROSSP~1/", "/CROSSP~1", "/CRO~A123", "/.crosspoint/wifi.json",
-                             "/CROSSP~1/WIFI~1.JSO", "/%20.CrossPoint.%20/%20WiFi.JsOn.%20", "/.crosspoint/WIFI~2.BAK",
-                             "/.crosspoint/opds.json", "/.crosspoint/koreader.json.tmp", "/.crosspoint/wifi.bin.bak",
-                             "/.crosspoint/settings.json", "/.crosspoint/settings.bin.bak",
-                             "/.crosspoint/crossink-settings.json.bak", "/.crosspoint/plugin-install.txt.part"}) {
+    for (const char* path :
+         {"/.crosspoint/%20..%20", "/CROSSP~1/", "/CROSSP~1", "/CRO~A123", "/.crosspoint/wifi.json",
+          "/CROSSP~1/WIFI~1.JSO", "/%20.CrossPoint.%20/%20WiFi.JsOn.%20", "/.crosspoint/WIFI~2.BAK",
+          "/.crosspoint/opds.json", "/.crosspoint/koreader.json.tmp", "/.crosspoint/wifi.bin.bak",
+          "/.crosspoint/settings.json", "/.crosspoint/settings.bin.bak", "/.crosspoint/crossink-settings.json.bak"}) {
       for (HTTPMethod method :
            {HTTP_GET, HTTP_HEAD, HTTP_PROPFIND, HTTP_PUT, HTTP_DELETE, HTTP_MKCOL, HTTP_MOVE, HTTP_COPY}) {
         reset();

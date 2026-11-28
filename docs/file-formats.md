@@ -2373,7 +2373,7 @@ NVS device secret. The file is 58 or 74 bytes; unexpected lengths are rejected.
 Version 1 remains readable and has a 13-byte header without the key-length byte,
 with a fixed 16-byte content key.
 
-Writes use `.tmp` staging and `.old` recovery. The device secret is not stored on
+Sidecar moves use `.tmp` staging. Reading also supports legacy `.old` recovery. The device secret is not stored on
 the SD card. Existing EPUB cache formats are unchanged; those caches may contain
 decoded content and are usable by the reader only after its book-open access check.
 

@@ -38,7 +38,6 @@ class NetworkModeSelectionActivity final : public Activity {
 
  private:
 #ifdef SIMULATOR
-  friend struct PluginCatalogSmokeTest;
 #endif
   // FreeInkApp hosts the mode list (themed rows, icons, touch routing); the
   // header stays on GUI.drawHeader for the battery indicator.

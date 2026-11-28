@@ -145,11 +145,6 @@ what you want, then press **Save Settings**. It also has sections for:
 Passwords can be typed in when adding or editing entries, but saved passwords
 are never shown again.
 
-### Plugins
-
-Enabled browser plugins appear on **Settings** or **File Manager**, depending on
-the plugin. See [Plugins](./sd-plugins.md) for installation and sign-in help.
-
 ### Fonts
 
 The Fonts tab lists installed SD-card font families and lets you upload new ones.

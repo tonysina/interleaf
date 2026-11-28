@@ -30,7 +30,6 @@
 #include "BookmarkListSmokeTest.h"
 #include "ClippingSelectionSmokeTest.h"
 #include "OpdsCatalogSmokeTest.h"
-#include "PluginSmokeTest.h"
 #include "ReadingUploadSmokeTest.h"
 #include "SilentRestart.h"
 #include "StatsUploadSmokeTest.h"
@@ -2821,10 +2820,10 @@ struct ScreenCalibrationSmokeTest {
       }
       auto ui = makeUniqueNoThrow<CoverGridHomeUi>(renderer);
       if (!ui) return false;
-      ui->begin(books, true, !empty, 35);
+      ui->begin(books, !empty, 35);
       for (unsigned rotation = 0; rotation < 4; ++rotation) {
         renderer.setOrientation(static_cast<GfxRenderer::Orientation>(rotation));
-        std::array<freeink::ui::Rect, CoverGridHomeUi::MAX_BOOKS + 5> baseline{};
+        std::array<freeink::ui::Rect, CoverGridHomeUi::MAX_BOOKS + 4> baseline{};
         for (const auto& corners : {std::array<uint8_t, 2>{{0, 0}}, std::array<uint8_t, 2>{{96, 0}},
                                     std::array<uint8_t, 2>{{0, 96}}, std::array<uint8_t, 2>{{96, 96}}}) {
           ScreenInsets insets{{{16, 8, 16, 8}}};
@@ -2832,14 +2831,14 @@ struct ScreenCalibrationSmokeTest {
           renderer.setViewableInsets(insets);
           renderer.clearScreen();
           ui->render();
-          std::array<bool, CoverGridHomeUi::MAX_BOOKS + 5> seen{};
+          std::array<bool, CoverGridHomeUi::MAX_BOOKS + 4> seen{};
           const bool initial = corners[0] == 0 && corners[1] == 0;
           const auto rotated = insets.corners(rotation);
           for (int y = 0; y < renderer.getScreenHeight(); y += 4) {
             for (int x = 0; x < renderer.getScreenWidth(); x += 4) {
               freeink::ui::Interaction hit;
               if (!ui->app.hitPublished(x, y, 1, hit)) continue;
-              if (hit.value < 0 || hit.value >= static_cast<int>(books.size() + 5)) {
+              if (hit.value < 0 || hit.value >= static_cast<int>(books.size() + 4)) {
                 valid = false;
                 continue;
               }
@@ -2856,7 +2855,7 @@ struct ScreenCalibrationSmokeTest {
               }
             }
           }
-          for (size_t i = 0; i < books.size() + 5; ++i) valid &= seen[i];
+          for (size_t i = 0; i < books.size() + 4; ++i) valid &= seen[i];
           capture(std::string("cover-grid-corners-") + (empty ? "empty-" : "books-") + std::to_string(rotation) + "-" +
                   std::to_string(corners[0]) + "-" + std::to_string(corners[1]));
         }
@@ -10207,18 +10206,11 @@ class SimulatorSmokeTest {
     // be blocking on an SD card. Quick Resume should already be its final frame.
     struct SleepFeedbackProbe final : Activity {
       bool readerPage;
-      uint64_t& frameAtPreparation;
       uint64_t& frameAtExit;
-      SleepFeedbackProbe(bool readerPage, uint64_t& frameAtPreparation, uint64_t& frameAtExit)
+      SleepFeedbackProbe(bool readerPage, uint64_t& frameAtExit)
           : Activity("SleepFeedbackProbe", ::renderer, mappedInputManager),
             readerPage(readerPage),
-            frameAtPreparation(frameAtPreparation),
             frameAtExit(frameAtExit) {}
-      void prepareForSleep() override {
-        frameAtPreparation = hashBytes(renderer.getFrameBuffer(), renderer.getBufferSize());
-        if (readerPage && SETTINGS.sleepScreen == CrossPointSettings::CUSTOM)
-          captureStatusBarScreen("custom-before-plugins");
-      }
       bool canSnapshotForSleepOverlay() const override { return readerPage; }
       void onExit() override {
         frameAtExit = hashBytes(renderer.getFrameBuffer(), renderer.getBufferSize());
@@ -10228,15 +10220,12 @@ class SimulatorSmokeTest {
           captureStatusBarScreen("stats-popup-at-exit");
       }
     };
-    SETTINGS.pluginsEnabled = 1;
     for (const bool readerPage : {false, true}) {
       APP_STATE.lastSleepFromReader = readerPage;
       for (int mode = 0; mode < CrossPointSettings::SLEEP_SCREEN_MODE_COUNT; ++mode) {
         SETTINGS.sleepScreen = mode;
-        uint64_t frameAtPreparation = 0;
         uint64_t frameAtExit = 0;
-        activityManager.replaceActivity(
-            std::make_unique<SleepFeedbackProbe>(readerPage, frameAtPreparation, frameAtExit));
+        activityManager.replaceActivity(std::make_unique<SleepFeedbackProbe>(readerPage, frameAtExit));
         activityManager.loop();
         uint64_t pageFrame;
         {
@@ -10253,12 +10242,11 @@ class SimulatorSmokeTest {
         // Transient popups on retained screens restore their pixels in the draw buffer
         // immediately after refreshing the panel. Other screens keep the popup until final paint.
         const bool needsCleanBackdrop = overlay || (quickResume && !readerPage);
-        if (!frameAtPreparation || !frameAtExit || (frameAtPreparation == pageFrame) != needsCleanBackdrop)
-          fail("Wrong sleep feedback or damaged backdrop at plugin preparation");
-        if (readerPage && quickResume && (frameAtPreparation != frameAtExit || finalFrame != frameAtExit))
+        if (!frameAtExit || (!(quickResume && readerPage) && (frameAtExit == pageFrame) != needsCleanBackdrop))
+          fail("Wrong sleep feedback or damaged backdrop at reader exit");
+        if (readerPage && quickResume && finalFrame != frameAtExit)
           fail("Quick Resume must retain its first frame through reader exit");
-        if (mode == CrossPointSettings::READING_STATS_SLEEP &&
-            (frameAtPreparation != frameAtExit || finalFrame == frameAtExit))
+        if (mode == CrossPointSettings::READING_STATS_SLEEP && finalFrame == frameAtExit)
           fail("Reading Stats must paint after reader saves");
         if (overlay && finalFrame != pageFrame) fail("Page Overlay retained the popup or lost its backdrop");
       }
@@ -10353,10 +10341,6 @@ class SimulatorSmokeTest {
         LOG_INF("SMOKE", "Simulator smoke test passed: Quick Lock unlock precedes touch recovery");
         std::_Exit(0);
       }
-      return;
-    }
-    if (std::getenv("CROSSINK_SIMULATOR_SMOKE_PLUGINS")) {
-      runPluginSmokeTestTick();
       return;
     }
 

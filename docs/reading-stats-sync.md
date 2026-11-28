@@ -48,8 +48,7 @@ TXT and Markdown books are skipped. Turning tracking off keeps saved history
 but stops new stats from being recorded.
 
 These actions run when you start them. Closing a book does not turn on
-automatic syncing. A separately installed plugin may have its own background
-behavior; see [Plugins](./sd-plugins.md).
+automatic syncing.
 
 ### Sync on Sleep
 

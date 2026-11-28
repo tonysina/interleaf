@@ -27,7 +27,6 @@
 #include <cstdlib>
 
 #include "sync/ProgressBookIterator.h"
-#include "util/PluginEvents.h"
 #if !defined(SIMULATOR) && !FREEINK_MCU_C3
 #include <XteinkDetect.h>
 #endif
@@ -131,7 +130,6 @@ inline esp_sleep_wakeup_cause_t esp_sleep_get_wakeup_cause() { return ESP_SLEEP_
 #include "network/WifiUtils.h"
 #endif
 #include "platform/UsbSerialJtagHandoff.h"
-#include "util/PluginBundle.h"
 #ifdef SIMULATOR
 #include <SimulatorLifecycle.h>
 
@@ -1310,9 +1308,7 @@ void runSleepSync(const SleepSyncBook& book) {
   if (gpio.isUsbConnected()) return;
 #endif
   const bool wasConnected = hasActiveStationWifiConnection();
-  // Reuse a successful plugin connection, but do not repeat a failed join or
-  // map EPUB progress when we already know there's no eligible connection.
-  if (!wasConnected && (book.pluginJoinAttempted || !canJoinForSleepSync())) return;
+  if (!wasConnected && !canJoinForSleepSync()) return;
   SleepBookSync::run(book.path, book.progressSafe, wasConnected ? hasActiveStationWifiConnection : connectForSleepSync);
   if (!wasConnected && WiFi.getMode() == WIFI_STA) {
     // Do not hold a connection we brought up through SD shutdown, including
@@ -1337,7 +1333,7 @@ static void sleepWithChargingPreparation(SleepRequest request) {
   // Commit to sleeping before goToSleep() runs the outgoing activity's onExit():
   // a WiFi activity would otherwise silentRestart() here and reboot instead.
   deepSleepInProgress = true;
-  // Plugin delivery and Sync on Sleep can take a while. Darken the screen now,
+  // Sync on Sleep can take a while. Darken the screen now,
   // but let the outgoing activity save the user's chosen light state.
   Frontlight.setOutputSuspended(true);
   const bool prepare = deviceSupportsChargePreparation() && !APP_STATE.chargePreparationFolder.empty() &&
@@ -1749,7 +1745,6 @@ void setup() {
 
   HalSystem::checkPanic();
 
-  if (!PluginBundle::recoverPending()) LOG_ERR("PLUG", "Plugin install recovery pending");
   // I2C light capabilities must be known before settings validate saved gestures.
   // Apply brightness and wake policy only after the saved settings are loaded.
   Frontlight.initializeHardware();
@@ -1758,7 +1753,6 @@ void setup() {
   // Up + Down resets EEGO, so every boot must restore touch as the recovery path.
   SETTINGS.disableReaderTouchscreen = 0;
 #endif
-  pluginevents::refreshSubscriptions();
   Storage.installDateTimeCallback(&SETTINGS.clockUtcOffsetQ);
   APP_STATE.loadFromFile();
 #ifdef SIMULATOR
@@ -1955,9 +1949,6 @@ void setup() {
       }
       case NetworkBootTarget::OPDS:
         launched = activityManager.goToOpdsServer(snapshotPayload, true);
-        break;
-      case NetworkBootTarget::PLUGINS:
-        launched = activityManager.goToPlugins(true);
         break;
       case NetworkBootTarget::KOREADER_SYNC:
         launched = startGlobalSyncProgress(true, decodeKOReaderSyncOrientation(snapshotPayload));
@@ -2411,12 +2402,6 @@ void loop() {
 #endif
   }
 
-  // Background delivery must not hold up text entry or wait for a screen
-  // refresh after input was sampled: a stale touch-down can become a false hold.
-  if (!activityManager.isReaderActivity() && !activityManager.hasActivityNamed("KeyboardEntry")) {
-    RenderLock lock(RenderLock::Mode::Try);
-    if (lock.ownsLock()) pluginevents::pollOnline();
-  }
   const unsigned long activityStartTime = millis();
   activityManager.loop();
 #if CROSSINK_APP_CAP_TOUCH

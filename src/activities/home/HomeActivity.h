@@ -32,7 +32,6 @@ class HomeActivity final : public Activity {
  private:
 #ifdef SIMULATOR
   friend struct BookmarkListSmokeTest;
-  friend struct PluginCatalogSmokeTest;
   friend struct ScreenCalibrationSmokeTest;
 #endif
   ButtonNavigator buttonNavigator;
@@ -53,7 +52,6 @@ class HomeActivity final : public Activity {
   bool hasReadingStats = false;
   bool hasBookmarks = false;
   bool hasClippings = false;
-  bool hasPlugins = false;
   bool minimalMenuOpen = false;
   bool minimalSuppressInitialFrontRelease = false;
   bool homeBookSwapLongPressHandled = false;
@@ -111,7 +109,6 @@ class HomeActivity final : public Activity {
   void onLibraryOpen();
   void onSettingsOpen();
   void onFileTransferOpen();
-  void onPluginsOpen();
   void onReadingStatsOpen();
   void onSavedItemsOpen();
 

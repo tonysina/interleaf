@@ -19,6 +19,7 @@ inline std::string_view normalizeLibraryRootAliases(std::string_view path) {
 inline bool isLibraryResourceDirectory(std::string_view path) {
   path = normalizeLibraryRootAliases(path);
   const auto root = path.substr(0, path.find('/'));
+  // Keep former plugin assets out of the index on upgraded SD cards.
   for (const auto name : {std::string_view("fonts"), std::string_view("dictionaries"), std::string_view("plugins"),
                           std::string_view("sleep"), std::string_view("sleep-overlay")}) {
     if (root.size() != name.size()) continue;

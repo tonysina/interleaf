@@ -169,7 +169,6 @@ void XtcReaderActivity::onExit() {
   if (!flushQueuedProgress()) {
     LOG_ERR("XTR", "Failed to flush debounced reader progress on exit");
   }
-  pluginEvents.exit(getCurrentBookPath(), getScreenshotInfo().progressPercent);
 
   APP_STATE.readerActivityLoadCount = 0;
   APP_STATE.saveToFile();
@@ -223,7 +222,6 @@ void XtcReaderActivity::openReaderMenu() {
 
 void XtcReaderActivity::loop() {
   if (mappedInput.hasPendingActivity() || RenderLock::peek()) statsSaveDelay.defer(millis());
-  pluginEvents.pollWhenIdle(getCurrentBookPath());
   if (!xtc) {
     return;
   }
@@ -520,7 +518,6 @@ void XtcReaderActivity::loop() {
         needsUpdate = true;
       }
     } else if (prevTriggered && currentPage > 0) {
-      pluginEvents.noteTurn(false);
       recordCurrentPageReadingTime("page_back", /*deferStorage=*/true);
       if (currentPage >= static_cast<uint32_t>(skipAmount)) {
         currentPage -= skipAmount;
@@ -532,7 +529,6 @@ void XtcReaderActivity::loop() {
       uint32_t forwardReadSeconds = 0;
       const bool shouldRecordForwardRead = forwardPageReadElapsed(forwardReadSeconds, "page_forward");
       recordCurrentPageReadingTime("page_forward", /*deferStorage=*/true);
-      pluginEvents.noteTurn(true);
       currentPage += skipAmount;
       if (currentPage >= pageCount) {
         currentPage = pageCount;  // Allow showing "End of book"
@@ -1430,7 +1426,6 @@ void XtcReaderActivity::renderPage(const uint32_t pageToRender) {
     // render() checks the page bounds before entering renderPage().
     const int basisPoints = static_cast<int>((pageToRender + 1ULL) * 10000 / xtc->getPageCount());
     renderedProgressPermille = (basisPoints + 5) / 10;
-    pluginEvents.rendered(basisPoints);
   };
   // Pre-rendered XTCH shades need the image waveform, not the text-only AA mode.
   const ReaderUtils::ReaderRefreshScope readerRefresh(renderer, GfxRenderer::RefreshContent::Image);

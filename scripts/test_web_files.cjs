@@ -113,8 +113,8 @@ function portal({ entries = [], fallback = false } = {}) {
     clearTimeout() {},
   });
   // The test controls when hydration occurs, after installing its fixtures.
-  assert.match(source, /hydrate\(\);?\s*(?:loadPlugins\("files"\);)?\s*$/);
-  vm.runInContext(source.replace(/hydrate\(\);?\s*(?:loadPlugins\("files"\);)?\s*$/, ''), context);
+  assert.match(source, /hydrate\(\);?\s*$/);
+  vm.runInContext(source.replace(/hydrate\(\);?\s*$/, ''), context);
   return { context, element, overlays, document, uploads, requests, logs, storage,
     run: code => vm.runInContext(code, context) };
 }

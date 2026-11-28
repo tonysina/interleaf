@@ -2,7 +2,6 @@
 
 #include "network/ProtectedPaths.h"
 
-using protectedpaths::isPluginPath;
 using protectedpaths::isSensitivePath;
 
 TEST(ProtectedPaths, CredentialStoresAreSensitive) {
@@ -16,7 +15,7 @@ TEST(ProtectedPaths, CredentialStoresAreSensitive) {
 TEST(ProtectedPaths, SpellingVariantsCannotDodgeTheMatch) {
   EXPECT_TRUE(isSensitivePath("/.crosspoint/./wifi.json"));
   EXPECT_TRUE(isSensitivePath("//.crosspoint//wifi.json"));
-  EXPECT_TRUE(isSensitivePath("/.crosspoint/plugins/../wifi.json"));
+  EXPECT_TRUE(isSensitivePath("/.crosspoint/cache/../wifi.json"));
   EXPECT_TRUE(isSensitivePath(".crosspoint/opds.json"));
 }
 
@@ -39,24 +38,13 @@ TEST(ProtectedPaths, EverythingElseStaysReachable) {
   EXPECT_FALSE(isSensitivePath("/Books/wifi.json"));
 }
 
-TEST(ProtectedPaths, PluginPathRules) {
-  EXPECT_FALSE(isPluginPath("/.crosspoint/plugins/../wifi.json"));
-  EXPECT_FALSE(isPluginPath("/.crosspoint/./koreader.json"));
-  EXPECT_FALSE(isPluginPath("relative/path"));
-  EXPECT_FALSE(isPluginPath("/"));
-  EXPECT_TRUE(isPluginPath("/.crosspoint/month-wallpaper.json"));
-  EXPECT_TRUE(isPluginPath("/Books/new.epub"));
-}
 
 TEST(ProtectedPaths, LegacyStoresAndDirectoryMutationsStayProtected) {
   EXPECT_TRUE(isSensitivePath("/.crosspoint/wifi.bin.bak"));
-  EXPECT_TRUE(isSensitivePath("/.crosspoint/plugin-install.txt.part"));
   EXPECT_FALSE(isSensitivePath("/.crosspoint"));  // still browse other hidden files
   EXPECT_TRUE(isSensitivePath("/.crosspoint", true));
   EXPECT_TRUE(isSensitivePath("/.crosspoint/.", true));
-  EXPECT_FALSE(isSensitivePath("/.crosspoint/plugins", true));
-  EXPECT_FALSE(isPluginPath(std::string("/books/new.epub\0/other", 22)));
-  EXPECT_FALSE(isPluginPath("/books\\..\\.crosspoint\\wifi.json"));
+  EXPECT_FALSE(isSensitivePath("/.crosspoint/cache", true));
 }
 
 TEST(ProtectedPaths, LegacySettingsAndHashedFatAliasesStayProtected) {
@@ -64,7 +52,6 @@ TEST(ProtectedPaths, LegacySettingsAndHashedFatAliasesStayProtected) {
                            "/.crosspoint/settings.bin.tmp", "/.CrossPoint/crossink-settings.json.davold",
                            "/CRO~A123/wifi.json", "/cro~fabc/opds.json", "/.crosspoint/SET~ABCD.JSO"}) {
     EXPECT_TRUE(isSensitivePath(name)) << name;
-    EXPECT_FALSE(isPluginPath(name)) << name;
   }
   EXPECT_FALSE(isSensitivePath("/Books/a~b.epub"));
   EXPECT_FALSE(isSensitivePath("/Books/Photos/CRO~A123.JPG"));

@@ -4,7 +4,6 @@
 #include "util/BatteryDiagnosticLog.h"
 #endif
 
-#include "activities/plugins/PluginCatalogActivity.h"
 
 #if CROSSINK_SCALABLE_FONTS
 #include <HalScalableFont.h>
@@ -61,7 +60,6 @@
 #include "settings/SettingsActivity.h"
 #include "util/FrontlightPanelActivity.h"
 #include "util/FullScreenMessageActivity.h"
-#include "util/PluginEvents.h"
 #include "util/SwipeAdjustment.h"
 #include "util/TwoFingerSwipe.h"
 
@@ -1093,24 +1091,6 @@ void ActivityManager::goToLibrary() {
   replaceActivity(std::move(library));
 }
 
-bool ActivityManager::goToPlugins(const bool networkBootReady) {
-#ifndef SIMULATOR
-  if (!networkBootReady) {
-    // Hub installation and catalog parsing need the same clean heap as OPDS.
-    silentRestartToNetwork(NetworkBootTarget::PLUGINS);
-    return true;
-  }
-#else
-  (void)networkBootReady;
-#endif
-  auto plugins = makeUniqueNoThrow<PluginCatalogActivity>(renderer, mappedInput, true);
-  if (!plugins) {
-    LOG_ERR("ACT", "Cannot allocate Plugins activity (free=%u maxAlloc=%u)", ESP.getFreeHeap(), ESP.getMaxAllocHeap());
-    return false;
-  }
-  replaceActivity(std::move(plugins));
-  return true;
-}
 
 void ActivityManager::goToBrowser() {
   const auto& servers = OPDS_STORE.getServers();
@@ -1198,10 +1178,6 @@ bool ActivityManager::goToSleep(SleepRequest request, ChargingBookPreparation* r
     }
   }
 
-  bool pluginJoinAttempted = false;
-  const bool deliverAfterScreen =
-      prepareSleepPlugins(quickResume, fromReaderOrHome && !preparation, pluginJoinAttempted);
-  // Artwork can change during delivery. Check the cover cache only after plugins have run.
   const bool renderBeforeExit =
       !preserveSleepFrame && !preparation && sleepActivity && fromReaderOrHome && sleepActivity->rendersBeforeExit();
   if (renderBeforeExit) sleepActivity->onEnter();
@@ -1243,8 +1219,6 @@ bool ActivityManager::goToSleep(SleepRequest request, ChargingBookPreparation* r
       !(requestedPreparation && requestedPreparation->pollWake())) {
     sleepScreen->onEnter();
   }
-  if (deliverAfterScreen) pluginJoinAttempted = pluginevents::deliverSleepEvents();
-  if (syncBook) syncBook->pluginJoinAttempted = pluginJoinAttempted;
   return sleepScreen && sleepScreen->hasMonochromeFrame();
 }
 
@@ -1266,8 +1240,6 @@ void ActivityManager::goHome(HomeMenuItem initialMenuItem, const HalDisplay::Ref
     const auto& activityName = currentActivity->name;
     if (activityName == "FileBrowser") {
       initialMenuItem = HomeMenuItem::FILE_BROWSER;
-    } else if (activityName == "PluginCatalog") {
-      initialMenuItem = HomeMenuItem::PLUGINS;
     } else if (activityName == "Library") {
       initialMenuItem = HomeMenuItem::LIBRARY;
     } else if (activityName == "OpdsBookBrowser") {
@@ -1617,23 +1589,4 @@ bool RenderLock::peek() { return xSemaphoreGetMutexHolder(activityManager.render
 
 bool RenderLock::heldByCurrentTask() {
   return xSemaphoreGetMutexHolder(activityManager.renderingMutex) == xTaskGetCurrentTaskHandle();
-}
-
-bool ActivityManager::prepareSleepPlugins(bool quickResume, bool fromReaderOrHome, bool& attemptedJoin) {
-  if (!SETTINGS.pluginsEnabled) return false;
-  for (auto& activity : stackActivities) activity->prepareForSleep();
-  if (currentActivity) currentActivity->prepareForSleep();
-  const std::string book = getCurrentBookPath();
-  pluginevents::queueSleep(book.c_str(), getScreenshotInfo().progressPercent);
-  if (powerManager.getBatteryPercentage() < 20) return false;
-
-  // Built-in screens don't need downloaded artwork. Book pages and Home have
-  // no active network session that reader exit would disconnect.
-  const auto mode = SETTINGS.sleepScreen;
-  const bool builtInScreen = quickResume || mode == CrossPointSettings::READING_STATS_SLEEP ||
-                             mode == CrossPointSettings::DARK || mode == CrossPointSettings::LIGHT ||
-                             mode == CrossPointSettings::BLANK;
-  if (builtInScreen && fromReaderOrHome) return true;
-  attemptedJoin = pluginevents::deliverSleepEvents();
-  return false;
 }

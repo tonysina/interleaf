@@ -32,10 +32,12 @@
 - Keep wide EPUB tables in a grid on X3 and X4 when an SD-card font leaves less memory for indexing.
 - Remove stray spaces inside EPUB words split by publisher page numbers.
 - Keep the EPUB’s Time Left estimate visible while relearning after a layout change.
-- Turn off the frontlight as soon as sleep starts, including when plugins or Sync on Sleep are still working.
+- Turn off the frontlight as soon as sleep starts, including while Sync on Sleep is running.
 - Use font filenames to pick the correct styles when scalable SD fonts have incorrect style metadata (adapted from CrossPoint #4325).
-- Fix Protected Content activation with legacy-encrypted certificates or when Show Hidden Files is off (#976).
-- Finish browser plugin downloads even when the server ignores requests to resume a partial file (CrossPoint #4576).
+
+### Removed
+
+- Remove SD-card plugins and the Plugin Hub.
 
 ## [v2.0.0] - 2026-11-24
 
