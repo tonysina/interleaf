@@ -1,3 +1,4 @@
+#include "esp_heap_caps.h"
 #include "HalGPIO.h"
 
 #include <BoardConfig.h>
@@ -314,6 +315,9 @@ void initializeSyntheticEvents() {
   if (syntheticEventsInitialized)
     return;
   syntheticEventsInitialized = true;
+  // The scripted input is simulator bookkeeping, not device RAM: keep it out of the device pool
+  // (a 450-press script otherwise takes ~29 KB of it).
+  simulator_heap::BusyScope uncounted;
 
   const char *script = std::getenv("CROSSPOINT_SIM_INPUT_SCRIPT");
   if (!script || script[0] == '\0')
