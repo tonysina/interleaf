@@ -11,17 +11,25 @@
 // shortcut: strdup/asprintf and other libSystem functions that allocate internally are not
 // counted (they call the system malloc); count them if a calibration shows a gap.
 
+#include <cxxabi.h>
+#include <dlfcn.h>
 #include <execinfo.h>
 #include <mach-o/dyld.h>
 #include <mach-o/getsect.h>
 #include <malloc/malloc.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cerrno>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <map>
+#include <mutex>
 #include <new>
+#include <string>
+#include <unordered_map>
+#include <vector>
 
 #include "esp_heap_caps.h"
 
@@ -81,6 +89,34 @@ void trace(size_t bytes) {
   backtrace_symbols_fd(frames + 2, count - 2, 2);
 }
 
+// CROSSINK_SIMULATOR_LIVE_DUMP=1: keep a short backtrace per counted block and, at exit, print the
+// blocks still live grouped by the first firmware frame (simulatorHeapDumpLive).
+struct Frames {
+  void *frame[8];
+  int count;
+};
+bool liveDumpEnabled() {
+  static const bool value = std::getenv("CROSSINK_SIMULATOR_LIVE_DUMP") != nullptr;
+  return value;
+}
+std::mutex framesMutex;
+std::unordered_map<void *, Frames> *liveFrames;  // created on first use, never destroyed
+
+void rememberFrames(void *pointer) {
+  simulator_heap::BusyScope scope;
+  Frames frames{};
+  frames.count = backtrace(frames.frame, 8);
+  std::lock_guard<std::mutex> lock(framesMutex);
+  if (!liveFrames) liveFrames = new std::unordered_map<void *, Frames>();
+  (*liveFrames)[pointer] = frames;
+}
+
+void forgetFrames(void *pointer) {
+  simulator_heap::BusyScope scope;
+  std::lock_guard<std::mutex> lock(framesMutex);
+  if (liveFrames) liveFrames->erase(pointer);
+}
+
 void *countedAlloc(size_t bytes, size_t alignment, bool callerIsCounted = true) {
   if (bytes == 0) bytes = 1;  // malloc(0)/new(0) must return a unique pointer
   if (!callerIsCounted || !shouldCount())
@@ -89,6 +125,7 @@ void *countedAlloc(size_t bytes, size_t alignment, bool callerIsCounted = true) 
                                                          : simulator_heap::defaultAlignedAlloc(alignment, bytes);
   if (!pointer) reportOom(bytes);
   else if (bytes >= traceMin()) trace(bytes);
+  if (pointer && liveDumpEnabled()) rememberFrames(pointer);
   return pointer;
 }
 
@@ -96,8 +133,10 @@ void countedFree(void *pointer) {
   if (!pointer) return;
   if (simulator_heap::busy || !counting.load(std::memory_order_relaxed))
     simRealFree(pointer);  // counted blocks are real allocations too; only bookkeeping is skipped
-  else
+  else {
+    if (liveDumpEnabled()) forgetFrames(pointer);
     simulator_heap::release(pointer);
+  }
 }
 
 void *newOrAbort(size_t bytes, size_t alignment, const void *returnAddress) {
@@ -114,6 +153,53 @@ void simRealFree(void *pointer) {
   if (!pointer) return;
   malloc_zone_t *zone = malloc_zone_from_ptr(pointer);
   malloc_zone_free(zone ? zone : malloc_default_zone(), pointer);
+}
+
+namespace {
+// First frame that is firmware code, not the allocator, libc++ or a container helper.
+std::string ownerOf(const Frames &frames) {
+  for (int i = 0; i < frames.count; ++i) {
+    Dl_info info{};
+    if (!dladdr(frames.frame[i], &info) || !info.dli_sname) continue;
+    int status = 0;
+    char *demangled = abi::__cxa_demangle(info.dli_sname, nullptr, nullptr, &status);
+    std::string name = status == 0 && demangled ? demangled : info.dli_sname;
+    std::free(demangled);
+    static const char *skip[] = {"malloc", "calloc", "realloc", "aligned_alloc", "posix_memalign", "operator new", "countedAlloc", "newOrAbort",
+                                 "rememberFrames", "std::", "ArduinoJson", "__"};
+    bool skipped = false;
+    for (const char *prefix : skip) skipped = skipped || name.rfind(prefix, 0) == 0 || name.find("(anonymous namespace)::") == 0;
+    if (skipped) continue;
+    return name.substr(0, 110);
+  }
+  return "(unknown)";
+}
+}  // namespace
+
+void simulatorHeapDumpLive() {
+  if (!liveDumpEnabled()) return;
+  simulator_heap::BusyScope scope;
+  struct Group {
+    size_t blocks = 0, bytes = 0, cost = 0;
+  };
+  std::map<std::string, Group> groups;
+  {
+    std::lock_guard<std::mutex> heapLock(simulator_heap::mutex);
+    std::lock_guard<std::mutex> lock(framesMutex);
+    if (!liveFrames) return;
+    for (const auto &[pointer, allocation] : simulator_heap::live) {
+      const auto found = liveFrames->find(pointer);
+      Group &group = groups[found == liveFrames->end() ? "(no trace)" : ownerOf(found->second)];
+      ++group.blocks;
+      group.bytes += allocation.requested;
+      group.cost += allocation.size;
+    }
+  }
+  std::vector<std::pair<std::string, Group>> sorted(groups.begin(), groups.end());
+  std::sort(sorted.begin(), sorted.end(), [](const auto &a, const auto &b) { return a.second.cost > b.second.cost; });
+  for (const auto &[owner, group] : sorted)
+    std::fprintf(stderr, "SIMLIVE blocks=%zu bytes=%zu cost=%zu owner=%s\n", group.blocks, group.bytes, group.cost,
+                 owner.c_str());
 }
 
 void simulatorHeapStartCounting() {

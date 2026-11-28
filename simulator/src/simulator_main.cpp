@@ -13,6 +13,7 @@ extern void setup();
 extern void loop();
 extern HalDisplay display; // defined in main.cpp
 void simulatorHeapStartCounting(); // SimulatorHeapHooks.cpp
+void simulatorHeapDumpLive();       // SimulatorHeapHooks.cpp
 
 int main(int argc, char **argv) {
   SimulatorLifecycle::initProcessArgs(argv);
@@ -45,5 +46,6 @@ int main(int argc, char **argv) {
   // SIGSEGV → "quit unexpectedly" dialog.  SDL is already torn down above, so
   // calling _exit(0) here is safe.
   simulator_heap::reportFinal();
+  simulatorHeapDumpLive();
   _exit(0);
 }
