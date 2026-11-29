@@ -139,6 +139,8 @@ bool hasDueScreenshot() {
 }
 
 bool saveRendererBmp(const std::string& path) {
+  // The 1.65 MB pixel copy is the simulator's, not the firmware's: keep it out of the modelled X3 heap.
+  simulator_heap::BusyScope uncounted;
   int width = 0;
   int height = 0;
   if (SDL_GetRendererOutputSize(sdl_renderer, &width, &height) != 0 || width <= 0 || height <= 0) {

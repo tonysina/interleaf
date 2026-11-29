@@ -3048,7 +3048,7 @@ void EpubReaderActivity::showBuildPopup() {
   if (!buildPopupPending || !renderer.hasFrameBuffer()) return;
   // drawPopup() already refreshes the panel with a FAST waveform.
   openingFeedback.showIndexing(renderer);
-  pagesUntilFullRefresh = 1;
+  pagesUntilFullRefresh = 0;
   buildPopupPending = false;
 }
 
@@ -6910,7 +6910,7 @@ void EpubReaderActivity::render(RenderLock&& lock) {
     // drawPopup() already refreshes the panel with a FAST waveform. A second
     // refresh of the identical frame cost ~0.55-0.7 s before every index build.
     openingFeedback.showIndexing(renderer);
-    pagesUntilFullRefresh = 1;
+    pagesUntilFullRefresh = 0;
   };
 
   bool buildCancelledForBack = false;
@@ -8512,7 +8512,7 @@ bool EpubReaderActivity::renderContents(std::unique_ptr<Page> page, const int fo
     drawPageFeedback(false);
     renderer.cleanupGrayscaleWithFrameBuffer();
     renderer.displayBuffer(HalDisplay::HALF_REFRESH);
-    pagesUntilFullRefresh = 1;
+    pagesUntilFullRefresh = 0;
     return true;
   };
   const bool needsAnyGrayscale = needsTextGrayscale || needsImageGrayscale;
@@ -8571,13 +8571,16 @@ bool EpubReaderActivity::renderContents(std::unique_ptr<Page> page, const int fo
     // the next page can't clear (#2190), so only grayscale pages force that
     // next ordinary page onto the HALF ghost-cleanup path.
     if (needsAnyGrayscale) {
-      pagesUntilFullRefresh = 1;
+      pagesUntilFullRefresh = 0;
     }
   } else if (needsAnyGrayscale) {
     if (renderer.combinesGrayscaleBase()) {
       // Begin the combined pass even on cleanup turns: the driver cleans first,
       // then stages the same text waveform as ordinary turns.
       ReaderUtils::displayWithRefreshCycle(renderer, pagesUntilFullRefresh, ReaderUtils::PageRefresh::GrayscaleBase);
+    } else if (ReaderUtils::noFlashCleanupDue(pagesUntilFullRefresh)) {
+      renderer.displayGrayscaleBase(HalDisplay::FAST_REFRESH);
+      pagesUntilFullRefresh = SETTINGS.getRefreshFrequency();
     } else if (pagesUntilFullRefresh <= 1) {
       // Cleanup turns still need the stronger HALF pass, but X3 grayscale
       // overlays settle better if the OEM precondition step runs before the

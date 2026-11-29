@@ -248,6 +248,12 @@ inline PageTurnResult detectPageTurn(const MappedInputManager& input) {
 
 enum class PageRefresh { Blocking, Async, GrayscaleBase };
 
+// True on a periodic cleanup page (countdown exactly 1) when the user chose Screen Cleanup: No Flash.
+// Forced cleanups set the countdown to 0 and keep the full HALF refresh.
+inline bool noFlashCleanupDue(const int pagesUntilFullRefresh) {
+  return pagesUntilFullRefresh == 1 && SETTINGS.refreshAction == CrossPointSettings::REFRESH_ACTION_NO_FLASH;
+}
+
 // One helper, blocking or deferred: the async form starts the refresh and
 // returns so the caller can overlap CPU work with the panel's refresh time.
 // Async callers must not touch the framebuffer until
@@ -258,13 +264,15 @@ inline void displayWithRefreshCycle(const GfxRenderer& renderer, int& pagesUntil
   // A negative countdown is reserved for the explicit Refresh Screen shortcut.
   // Regular cadence cleanup remains a HALF refresh at 1. The X4 retains its
   // prior clean HALF waveform; other panels use their full waveform.
-  const auto mode = pagesUntilFullRefresh < 0    ? manualScreenRefreshMode()
-                    : pagesUntilFullRefresh <= 1 ? HalDisplay::HALF_REFRESH
-                                                 : HalDisplay::FAST_REFRESH;
-  if (request == PageRefresh::Async) {
-    renderer.displayBufferAsync(mode);
-  } else if (request == PageRefresh::GrayscaleBase) {
+  const bool noFlash = noFlashCleanupDue(pagesUntilFullRefresh);
+  const auto mode = pagesUntilFullRefresh < 0                ? manualScreenRefreshMode()
+                    : pagesUntilFullRefresh <= 1 && !noFlash ? HalDisplay::HALF_REFRESH
+                                                             : HalDisplay::FAST_REFRESH;
+  if (noFlash || request == PageRefresh::GrayscaleBase) {
+    // The X3 grayscale-base waveform settles unchanged black and white pixels while it turns the page.
     renderer.displayGrayscaleBase(mode);
+  } else if (request == PageRefresh::Async) {
+    renderer.displayBufferAsync(mode);
   } else {
     renderer.displayBuffer(mode);
   }

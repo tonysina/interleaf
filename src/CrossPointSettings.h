@@ -242,6 +242,9 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
     REFRESH_NEVER = 5,
     REFRESH_FREQUENCY_COUNT
   };
+  // What the periodic cleanup page does: the full HALF refresh (screen blinks) or the X3 grayscale-base
+  // waveform (no blink, gentler on ghosting). Forced cleanups (popups, grayscale residue) stay full.
+  enum REFRESH_ACTION { REFRESH_ACTION_FULL = 0, REFRESH_ACTION_NO_FLASH = 1, REFRESH_ACTION_COUNT };
 
   enum FILE_BROWSER_DISPLAY {
     FILE_BROWSER_DISPLAY_1_LINE = 0,
@@ -614,6 +617,7 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
   uint8_t wifiTransmitPower = 0;
   // E-ink refresh frequency (default 15 pages)
   uint8_t refreshFrequency = REFRESH_15;
+  uint8_t refreshAction = REFRESH_ACTION_FULL;
   uint8_t hyphenationEnabled = 0;
 
   // Reader screen margins. Legacy single-axis settings initialize both values.

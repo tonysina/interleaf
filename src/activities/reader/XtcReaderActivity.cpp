@@ -1474,6 +1474,9 @@ void XtcReaderActivity::renderPage(const uint32_t pageToRender) {
 
     if (renderer.combinesGrayscaleBase()) {
       ReaderUtils::displayWithRefreshCycle(renderer, pagesUntilFullRefresh, ReaderUtils::PageRefresh::GrayscaleBase);
+    } else if (ReaderUtils::noFlashCleanupDue(pagesUntilFullRefresh)) {
+      renderer.displayGrayscaleBase(HalDisplay::FAST_REFRESH);
+      pagesUntilFullRefresh = SETTINGS.getRefreshFrequency();
     } else if (pagesUntilFullRefresh <= 1) {
       renderer.displayBuffer(pagesUntilFullRefresh < 0 ? manualScreenRefreshMode() : HalDisplay::HALF_REFRESH);
       renderer.preconditionGrayscale();
