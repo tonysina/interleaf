@@ -71,7 +71,7 @@ int NoteEditor::utf8NextPos(size_t pos) const {
 }
 
 int NoteEditor::utf8PrevPos(size_t pos) const {
-  if (pos <= 0) return 0;
+  if (pos == 0) return 0;
   pos--;
   while (pos > 0 && isUtf8Continuation(static_cast<unsigned char>(buffer_.get()[pos]))) pos--;
   return static_cast<int>(pos);
@@ -181,8 +181,8 @@ bool NoteEditor::insertText(const char* utf8) {
   if (!ready() || !utf8 || utf8[0] == '\0') return false;
   const size_t insertLen = std::strlen(utf8);
   if (textLength_ + insertLen >= kBufferSize) return false;  // no room; buffer untouched
-  std::memmove(buffer_.get() + cursorPos_ + insertLen, buffer_.get() + cursorPos_, textLength_ - cursorPos_);
-  std::memcpy(buffer_.get() + cursorPos_, utf8, insertLen);
+  std::memmove(&buffer_[cursorPos_] + insertLen, &buffer_[cursorPos_], textLength_ - cursorPos_);
+  std::memcpy(&buffer_[cursorPos_], utf8, insertLen);
   cursorPos_ += static_cast<int>(insertLen);
   textLength_ += insertLen;
   buffer_.get()[textLength_] = '\0';
@@ -212,7 +212,7 @@ void NoteEditor::deleteForward() {
 void NoteEditor::deleteByteRange(int start, int end) {
   if (start < 0 || end <= start || start >= static_cast<int>(textLength_)) return;
   end = std::min(end, static_cast<int>(textLength_));
-  std::memmove(buffer_.get() + start, buffer_.get() + end, textLength_ - end);
+  std::memmove(&buffer_[start], &buffer_[end], textLength_ - end);
   textLength_ -= static_cast<size_t>(end - start);
   buffer_.get()[textLength_] = '\0';
   cursorPos_ = start;
@@ -301,7 +301,7 @@ void NoteEditor::firstLine(char* out, size_t maxLen) const {
     while (b > a && std::isspace(static_cast<unsigned char>(buffer_.get()[b - 1]))) b--;
     if (a < b) {
       const int n = std::min(b - a, static_cast<int>(maxLen - 1));
-      std::memcpy(out, buffer_.get() + a, static_cast<size_t>(n));
+      std::memcpy(out, &buffer_[a], static_cast<size_t>(n));
       out[n] = '\0';
       return;
     }

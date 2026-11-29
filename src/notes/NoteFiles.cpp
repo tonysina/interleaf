@@ -6,6 +6,7 @@
 #include <cctype>
 #include <cstdio>
 #include <cstring>
+#include <string>
 
 namespace note {
 namespace {
@@ -81,10 +82,10 @@ void deriveUniqueFilename(const char* title, bool (*exists)(const char* filename
   // Collision: strip ".md" and try <base>_2.md, <base>_3.md, ...
   char* dot = static_cast<char*>(std::strrchr(out, '.'));
   if (dot) *dot = '\0';
-  const size_t baseLen = std::strlen(out);
+  const std::string base(out);  // snprintf must not read the buffer it writes
   int suffix = 2;
   while (suffix <= 99) {
-    std::snprintf(out, maxLen, "%.*s_%d.md", static_cast<int>(baseLen), out, suffix);
+    std::snprintf(out, maxLen, "%s_%d.md", base.c_str(), suffix);
     if (!exists(out)) return;
     suffix++;
   }
