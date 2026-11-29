@@ -7,6 +7,8 @@
 # Starting raw free = 202840 + 3*12 (pool poison deductions) + 88 (simulator boot cost) = 202964.
 # B = 78216 - 752 = 77464, C = 2296 - 252 = 2044 after metadata (heap-model-notes.md §5).
 # A = 202964 - 77464 - 2044 = 123456, split into the measured 0x1C000 span and 8768 bytes.
+# Bluetooth compiled in (phase 4a) grew static RAM by 2,900 B (pio "RAM: used" 74,848 -> 77,748), which the
+# device's boot heap loses; A is cut by that much (123,456 -> 120,556) until the device measures it in phase 6.
 # The 0x1C000 span is a TLSF class boundary, so its reported largest is 0x1C000 - 12 = 114676.
 # Each run gets a fresh clone of fs_/ (deleted afterwards), so runs repeat and fs_/ stays as it is.
 # Set CROSSPOINT_SIM_SD to run on a card folder of your own instead (it is kept).
@@ -19,5 +21,5 @@ if [ -z "$CROSSPOINT_SIM_SD" ]; then
   export CROSSPOINT_SIM_SD="$scratch/fs_"
 fi
 CROSSINK_SIMULATOR_RESOURCE_MODE=on CROSSINK_SIMULATOR_RESOURCE_CALIBRATED=boot_20261128 \
-CROSSINK_SIMULATOR_INTERNAL_POOLS=123456,77464,2044 \
+CROSSINK_SIMULATOR_INTERNAL_POOLS=120556,77464,2044 \
 .pio/build-sim/simulator-X3/program "$@"
