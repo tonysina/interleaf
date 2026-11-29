@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Removed
+
+- Remove Check for Updates, SD Card Firmware Update and the Up + Power recovery screen: InterLeaf updates by USB only.
+
 ### Added
 
 - Add 18 pt and 20 pt sizes for the built-in Lexend Deca and Bitter reading fonts.

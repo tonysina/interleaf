@@ -53,8 +53,6 @@ enum class SettingAction {
   BackupStats,
   ResetGlobalStats,
   ClearCache,
-  CheckForUpdates,
-  SdFirmwareUpdate,
   Language,
   DownloadLanguages,
   ManageHyphenation,

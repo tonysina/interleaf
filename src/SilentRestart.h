@@ -10,7 +10,8 @@
 // the caller must remain usable. No destination token is armed on failure.
 
 enum class NetworkBootTarget : uint32_t {
-  OTA = 2,
+  // 2 was the over-the-air update screen (removed: InterLeaf updates by USB only). Values are kept so a target
+  // stored before a silent restart keeps its meaning.
   OPDS = 3,
   KOREADER_SYNC = 4,
   KOREADER_AUTH = 5,
@@ -21,7 +22,6 @@ enum class NetworkBootTarget : uint32_t {
 
 constexpr bool isNetworkBootTargetValue(const uint32_t value) {
   switch (static_cast<NetworkBootTarget>(value)) {
-    case NetworkBootTarget::OTA:
     case NetworkBootTarget::OPDS:
     case NetworkBootTarget::KOREADER_SYNC:
     case NetworkBootTarget::KOREADER_AUTH:
@@ -33,8 +33,7 @@ constexpr bool isNetworkBootTargetValue(const uint32_t value) {
   return false;
 }
 
-static_assert(isNetworkBootTargetValue(static_cast<uint32_t>(NetworkBootTarget::OTA)) &&
-                  isNetworkBootTargetValue(static_cast<uint32_t>(NetworkBootTarget::OPDS)) &&
+static_assert(isNetworkBootTargetValue(static_cast<uint32_t>(NetworkBootTarget::OPDS)) &&
                   isNetworkBootTargetValue(static_cast<uint32_t>(NetworkBootTarget::KOREADER_SYNC)) &&
                   isNetworkBootTargetValue(static_cast<uint32_t>(NetworkBootTarget::KOREADER_AUTH)) &&
                   isNetworkBootTargetValue(static_cast<uint32_t>(NetworkBootTarget::FILE_TRANSFER)) &&

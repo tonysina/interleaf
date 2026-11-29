@@ -208,7 +208,7 @@ still use `scripts/build_web.py` to generate the flash-served headers.
 ## Key directories
 
 - `src/`: app orchestration, settings/state, and activity implementations
-- `src/network/`: web server and OTA/update networking
+- `src/network/`: web server and sync networking
 - `src/components/`: theming and shared UI components
 - `lib/hal/`: hardware abstraction wrappers around freeink-sdk
 - `lib/Epub/`: EPUB parser, layout, CSS handling, and hyphenation

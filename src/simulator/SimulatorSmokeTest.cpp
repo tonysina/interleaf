@@ -118,7 +118,6 @@
 #include "activities/settings/KOReaderSettingsActivity.h"
 #include "activities/settings/KeyboardLayoutsActivity.h"
 #include "activities/settings/OpdsServerListActivity.h"
-#include "activities/settings/OtaUpdateActivity.h"
 #include "activities/settings/QuickActionsActivity.h"
 #include "activities/settings/ReleaseNotesActivity.h"
 #include "activities/settings/ScreenCalibrationActivity.h"
@@ -2225,13 +2224,6 @@ struct ScreenCalibrationSmokeTest {
           valid &= labelsValid;
           // Exercise direct activity renderers that bypass the SDK's normal list layout.
           if ((variant == CrossPointSettings::CLASSIC || variant == CrossPointSettings::ROUNDEDRAFF) && index >= 2) {
-            auto ota = std::make_unique<OtaUpdateActivity>(renderer, mappedInputManager);
-            ota->state = OtaUpdateActivity::WAITING_CONFIRMATION;
-            ota->render(std::move(lock));
-            valid &= checkInk("OTA confirmation");
-            ota->state = OtaUpdateActivity::FINISHED;
-            ota->render(std::move(lock));
-            valid &= checkInk("OTA finished");
             auto download = std::make_unique<FontDownloadActivity>(renderer, mappedInputManager);
             download->state_ = FontDownloadActivity::DOWNLOADING;
             download->activeDownloadFamilyName_ = "Long font family name for download feedback";

@@ -29,16 +29,10 @@ Flashing means writing the CrossInk firmware (the reader's software) onto the de
 
 Keep the reader connected until Inky says it is finished. Some devices need to be put into download mode first. If Inky asks, follow the steps it shows. Always select your exact device model.
 
-## SD Card Firmware Update
+## Updating InterLeaf
 
-#### For installing newer versions of CrossInk. Can be used by USB locked devices.
-
-1. Follow the steps from the Web Installation method above. Inky has an option to download the firmware instead of flashing over USB.
-2. Copy the downloaded `firmware-*.bin` file to your SD card. It can go in any folder.
-3. On the reader, go to **Settings > System > SD Card Firmware Update**, choose the `.bin` file, and confirm the update.
-4. Do not turn the reader off until the update finishes.
-
-If your reader already runs CrossInk, **Settings > System > Check for Updates** can also check for the latest version and install it over Wi-Fi.
+InterLeaf updates over USB only: there is no SD card or over-the-air update, and the X3 has a single app
+slot. Take a full flash backup first, then flash as described above (see `PLAN.md`, phase 6).
 
 ## USB Locked Devices
 
