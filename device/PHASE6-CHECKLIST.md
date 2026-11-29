@@ -52,6 +52,8 @@ reconnect after sleep: a reconnect resets the C3)
       Check the files on the card afterwards.
 - [ ] File Transfer: upload one book; heap in the log stays near 52-57 KB free (measured 2026-11-28).
 - [ ] Screen: no new ghosting on page turns with anti-aliasing on.
+- [ ] Optional, #2818 (PLAN.md "Later"): if ported by then, set Screen Cleanup to No Flash, read 30-50 pages
+      with anti-aliasing on, and judge the ghosting against the normal flash.
 
 ## 4. Rollback
 
