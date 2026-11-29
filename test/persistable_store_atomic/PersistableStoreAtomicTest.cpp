@@ -32,6 +32,27 @@ TEST_F(PersistableStoreAtomicTest, RestoresOriginalWhenReplacementRenameFails) {
   EXPECT_FALSE(Storage.exists((std::string(STORE_PATH) + ".bak").c_str()));
 }
 
+// Low memory on the C3: a document whose allocations failed must not replace a good store (issue #2).
+TEST_F(PersistableStoreAtomicTest, OverflowedDocumentKeepsPreviousStore) {
+  ASSERT_TRUE(PersistableStoreBase::writeDocToFile(STORE_PATH, documentWithPath("/old.epub")));
+  struct FailingAllocator : ArduinoJson::Allocator {
+    void* allocate(size_t) override { return nullptr; }
+    void deallocate(void*) override {}
+    void* reallocate(void*, size_t) override { return nullptr; }
+  } failing;
+  JsonDocument partial(&failing);
+  partial["books"][0]["path"] = "/new.epub";
+  ASSERT_TRUE(partial.overflowed());
+
+  EXPECT_FALSE(PersistableStoreBase::writeDocToFile(STORE_PATH, partial));
+  EXPECT_FALSE(PersistableStoreBase::writeDocToFileAtomically(STORE_PATH, partial));
+
+  JsonDocument loaded;
+  ASSERT_TRUE(PersistableStoreBase::readDocFromFile(STORE_PATH, loaded));
+  EXPECT_STREQ(firstPath(loaded), "/old.epub");
+  EXPECT_FALSE(Storage.exists((std::string(STORE_PATH) + ".tmp").c_str()));
+}
+
 TEST_F(PersistableStoreAtomicTest, RecoversBackupAfterInterruptedReplacement) {
   Storage.put(std::string(STORE_PATH) + ".bak", R"({"books":[{"path":"/old.epub"}]})");
 
