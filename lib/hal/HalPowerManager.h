@@ -11,7 +11,6 @@
 
 #include "HalGPIO.h"
 
-
 // Opt-in battery telemetry for diagnosing a miscalibrated fuel gauge. Off in
 // every shipping environment; the `debug` PlatformIO env sets it to 1. Defined
 // here because this is the lowest layer that consumes it.
@@ -32,12 +31,11 @@ class HalPowerManager {
   mutable unsigned long _batteryLastPollMs = 0;  // Timestamp of last battery read in milliseconds
   mutable bool _batteryPollStarted = false;      // Zero percent and millis() == 0 are valid samples.
 
-
   uint32_t lockCount = 0;                 // Overlapping jobs keep full speed until the last lock ends.
   SemaphoreHandle_t modeMutex = nullptr;  // Protect access to lockCount and CPU mode
 
  public:
-  static constexpr int LOW_POWER_FREQ = 10;  // MHz
+  static constexpr int LOW_POWER_FREQ = 10;                    // MHz
   static constexpr unsigned long IDLE_POWER_SAVING_MS = 1000;  // ms
   static constexpr unsigned long BATTERY_POLL_MS = 30000;      // ms
 

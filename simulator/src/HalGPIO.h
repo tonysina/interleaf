@@ -6,37 +6,36 @@
 
 // Display SPI pins (custom pins for XteinkX4, not hardware SPI defaults)
 #ifndef EPD_SCLK
-#define EPD_SCLK 8 // SPI Clock
+#define EPD_SCLK 8  // SPI Clock
 #endif
 #ifndef EPD_MOSI
-#define EPD_MOSI 10 // SPI MOSI (Master Out Slave In)
+#define EPD_MOSI 10  // SPI MOSI (Master Out Slave In)
 #endif
 #ifndef EPD_CS
-#define EPD_CS 21 // Chip Select
+#define EPD_CS 21  // Chip Select
 #endif
 #ifndef EPD_DC
-#define EPD_DC 4 // Data/Command
+#define EPD_DC 4  // Data/Command
 #endif
 #ifndef EPD_RST
-#define EPD_RST 5 // Reset
+#define EPD_RST 5  // Reset
 #endif
 #ifndef EPD_BUSY
-#define EPD_BUSY 6 // Busy
+#define EPD_BUSY 6  // Busy
 #endif
 
-#define SPI_MISO                                                               \
-  7 // SPI MISO, shared between SD card and display (Master In Slave Out)
+#define SPI_MISO 7  // SPI MISO, shared between SD card and display (Master In Slave Out)
 
-#define BAT_GPIO0 0 // Battery voltage
+#define BAT_GPIO0 0  // Battery voltage
 
-#define UART0_RXD 20 // Used for USB connection detection
+#define UART0_RXD 20  // Used for USB connection detection
 
 class HalGPIO {
 #if CROSSPOINT_EMULATED == 0
   InputManager inputMgr;
 #endif
 
-public:
+ public:
   struct TouchContact {
     uint8_t id = 0;
     float nx = 0.0f;
@@ -91,16 +90,15 @@ public:
   bool wasHomeKeyPressed() const;
   bool wasHomeKeyTapped() const;
   bool wasHomeKeyLongPressed() const;
-  bool wasTouchTap(float &nx, float &ny) const;
-  bool wasTouchDown(float &nx, float &ny) const;
+  bool wasTouchTap(float& nx, float& ny) const;
+  bool wasTouchDown(float& nx, float& ny) const;
   bool wasTouchReleased() const;
-  bool isTouchTapCandidate(float &nx, float &ny, unsigned long &heldMs) const;
-  bool wasTouchLongPress(float &nx, float &ny) const;
+  bool isTouchTapCandidate(float& nx, float& ny, unsigned long& heldMs) const;
+  bool wasTouchLongPress(float& nx, float& ny) const;
   void suppressTouchContact();
-  bool isTouchHeldAt(float &nx, float &ny) const;
+  bool isTouchHeldAt(float& nx, float& ny) const;
   unsigned long lastTouchHeldMs() const;
-  bool wasSwipe(float &nxStart, float &nyStart, float &nxEnd,
-                float &nyEnd) const;
+  bool wasSwipe(float& nxStart, float& nyStart, float& nxEnd, float& nyEnd) const;
   bool wasTouchActivity() const;
   void setSharedConfirmPowerShortPressEmitsPower(bool enabled);
   bool consumeSimulatorSleepRequest();
@@ -109,8 +107,7 @@ public:
   void startDeepSleep();
 
   // Simulated power-button wakes are always accepted so host boot can continue.
-  bool verifyPowerButtonWakeup(uint16_t requiredDurationMs,
-                               bool shortPressAllowed);
+  bool verifyPowerButtonWakeup(uint16_t requiredDurationMs, bool shortPressAllowed);
 
   // Check if USB is connected
   bool isUsbConnected() const;
@@ -132,4 +129,4 @@ public:
   static constexpr uint8_t BTN_POWER = 6;
 };
 
-extern HalGPIO gpio; // Singleton
+extern HalGPIO gpio;  // Singleton

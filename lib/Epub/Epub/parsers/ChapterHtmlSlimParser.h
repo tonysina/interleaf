@@ -1,5 +1,4 @@
 #pragma once
-#include "AttributeValueCap.h"
 #include <Arena.h>
 #include <HalStorage.h>
 #include <ZipFile.h>
@@ -14,6 +13,7 @@
 #include <string_view>
 #include <vector>
 
+#include "AttributeValueCap.h"
 #include "Epub/EpubRenderMode.h"
 #include "Epub/FootnoteEntry.h"
 #include "Epub/Page.h"

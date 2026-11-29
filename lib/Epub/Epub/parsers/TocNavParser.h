@@ -1,9 +1,10 @@
 #pragma once
-#include "AttributeValueCap.h"
 #include <Print.h>
 #include <expat.h>
 
 #include <string>
+
+#include "AttributeValueCap.h"
 
 class BookMetadataCache;
 

@@ -13,9 +13,9 @@ void simStackCheckStartup();
 // from the optional host-depth monitor. This checks that declaration whenever
 // the simulator creates a task; it never turns a host measurement into an
 // ESP32 stack watermark.
-void simStackCheckTaskBudget(const char *name, uint32_t requestedBytes);
-void simStackBegin(SimStackUsage *usage, const char *name, uintptr_t anchor);
+void simStackCheckTaskBudget(const char* name, uint32_t requestedBytes);
+void simStackBegin(SimStackUsage* usage, const char* name, uintptr_t anchor);
 void simStackEnd();
-uint32_t simStackMinimumFree(const SimStackUsage *usage);
+uint32_t simStackMinimumFree(const SimStackUsage* usage);
 
 uint32_t simStackCurrentMinimumFree();

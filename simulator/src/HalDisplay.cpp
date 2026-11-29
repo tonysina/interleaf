@@ -1,4 +1,5 @@
 #include "HalDisplay.h"
+
 #include "esp_heap_caps.h"
 
 // Keep the font dependency visible to PlatformIO across the renderer/HAL cycle.
@@ -17,9 +18,9 @@
 
 #include "SimulatorInput.h"
 
-static SDL_Window *window = nullptr;
-static SDL_Renderer *sdl_renderer = nullptr;
-static SDL_Texture *texture = nullptr;
+static SDL_Window* window = nullptr;
+static SDL_Renderer* sdl_renderer = nullptr;
+static SDL_Texture* texture = nullptr;
 // Render the simulator at full panel size. The previous 0.5x window was too
 // small. With 1:1 pixel mapping, the simulator can be used for testing fine
 // details.
@@ -27,23 +28,16 @@ static constexpr int SIMULATOR_WINDOW_SCALE = 1;
 // Physical bezels can cover the outermost panel pixels. Keep the framebuffer at
 // the real panel size, but crop the visible SDL viewport to mimic that.
 static constexpr int SIMULATOR_BEZEL_INSET = 2;
-static constexpr int SIMULATOR_VISIBLE_PANEL_WIDTH =
-    HalDisplay::DISPLAY_WIDTH - (SIMULATOR_BEZEL_INSET * 2);
-static constexpr int SIMULATOR_VISIBLE_PANEL_HEIGHT =
-    HalDisplay::DISPLAY_HEIGHT - (SIMULATOR_BEZEL_INSET * 2);
-static constexpr int SIMULATOR_VISIBLE_WINDOW_WIDTH =
-    SIMULATOR_VISIBLE_PANEL_WIDTH * SIMULATOR_WINDOW_SCALE;
-static constexpr int SIMULATOR_VISIBLE_WINDOW_HEIGHT =
-    SIMULATOR_VISIBLE_PANEL_HEIGHT * SIMULATOR_WINDOW_SCALE;
-static_assert(SIMULATOR_VISIBLE_PANEL_WIDTH > 0,
-              "Simulator bezel inset is too large for display width");
-static_assert(SIMULATOR_VISIBLE_PANEL_HEIGHT > 0,
-              "Simulator bezel inset is too large for display height");
+static constexpr int SIMULATOR_VISIBLE_PANEL_WIDTH = HalDisplay::DISPLAY_WIDTH - (SIMULATOR_BEZEL_INSET * 2);
+static constexpr int SIMULATOR_VISIBLE_PANEL_HEIGHT = HalDisplay::DISPLAY_HEIGHT - (SIMULATOR_BEZEL_INSET * 2);
+static constexpr int SIMULATOR_VISIBLE_WINDOW_WIDTH = SIMULATOR_VISIBLE_PANEL_WIDTH * SIMULATOR_WINDOW_SCALE;
+static constexpr int SIMULATOR_VISIBLE_WINDOW_HEIGHT = SIMULATOR_VISIBLE_PANEL_HEIGHT * SIMULATOR_WINDOW_SCALE;
+static_assert(SIMULATOR_VISIBLE_PANEL_WIDTH > 0, "Simulator bezel inset is too large for display width");
+static_assert(SIMULATOR_VISIBLE_PANEL_HEIGHT > 0, "Simulator bezel inset is too large for display height");
 
 // Pixel buffer written by the render task, read by the main thread for
 // SDL_RenderPresent. On macOS, SDL calls must happen on the main thread.
-static uint32_t
-    pixelBuf[HalDisplay::DISPLAY_WIDTH * HalDisplay::DISPLAY_HEIGHT];
+static uint32_t pixelBuf[HalDisplay::DISPLAY_WIDTH * HalDisplay::DISPLAY_HEIGHT];
 static std::atomic<bool> pendingPresent{false};
 // Written by HalGPIO::update() (which owns SDL event polling); read by
 // shouldQuit().
@@ -52,8 +46,7 @@ std::atomic<bool> quitRequested{false};
 static int currentWindowWidth = 0;
 static int currentWindowHeight = 0;
 
-void simulatorWindowPointToPanelNormalized(const int windowX, const int windowY,
-                                           float &nx, float &ny) {
+void simulatorWindowPointToPanelNormalized(const int windowX, const int windowY, float& nx, float& ny) {
   extern GfxRenderer renderer;
   const int logicalX = windowX + SIMULATOR_BEZEL_INSET;
   const int logicalY = windowY + SIMULATOR_BEZEL_INSET;
@@ -61,29 +54,27 @@ void simulatorWindowPointToPanelNormalized(const int windowX, const int windowY,
   int panelY = 0;
 
   switch (renderer.getOrientation()) {
-  case GfxRenderer::Portrait:
-    panelX = logicalY;
-    panelY = HalDisplay::DISPLAY_HEIGHT - 1 - logicalX;
-    break;
-  case GfxRenderer::PortraitInverted:
-    panelX = HalDisplay::DISPLAY_WIDTH - 1 - logicalY;
-    panelY = logicalX;
-    break;
-  case GfxRenderer::LandscapeClockwise:
-    panelX = HalDisplay::DISPLAY_WIDTH - 1 - logicalX;
-    panelY = HalDisplay::DISPLAY_HEIGHT - 1 - logicalY;
-    break;
-  case GfxRenderer::LandscapeCounterClockwise:
-  default:
-    panelX = logicalX;
-    panelY = logicalY;
-    break;
+    case GfxRenderer::Portrait:
+      panelX = logicalY;
+      panelY = HalDisplay::DISPLAY_HEIGHT - 1 - logicalX;
+      break;
+    case GfxRenderer::PortraitInverted:
+      panelX = HalDisplay::DISPLAY_WIDTH - 1 - logicalY;
+      panelY = logicalX;
+      break;
+    case GfxRenderer::LandscapeClockwise:
+      panelX = HalDisplay::DISPLAY_WIDTH - 1 - logicalX;
+      panelY = HalDisplay::DISPLAY_HEIGHT - 1 - logicalY;
+      break;
+    case GfxRenderer::LandscapeCounterClockwise:
+    default:
+      panelX = logicalX;
+      panelY = logicalY;
+      break;
   }
 
-  panelX =
-      std::clamp(panelX, 0, static_cast<int>(HalDisplay::DISPLAY_WIDTH) - 1);
-  panelY =
-      std::clamp(panelY, 0, static_cast<int>(HalDisplay::DISPLAY_HEIGHT) - 1);
+  panelX = std::clamp(panelX, 0, static_cast<int>(HalDisplay::DISPLAY_WIDTH) - 1);
+  panelY = std::clamp(panelY, 0, static_cast<int>(HalDisplay::DISPLAY_HEIGHT) - 1);
   nx = static_cast<float>(panelX) / (HalDisplay::DISPLAY_WIDTH - 1);
   ny = static_cast<float>(panelY) / (HalDisplay::DISPLAY_HEIGHT - 1);
 }
@@ -118,28 +109,22 @@ std::vector<ScreenshotEvent> screenshotEvents;
 bool screenshotEventsInitialized = false;
 
 void initializeScreenshotEvents() {
-  if (screenshotEventsInitialized)
-    return;
+  if (screenshotEventsInitialized) return;
   screenshotEventsInitialized = true;
 
-  const char *schedule = std::getenv("CROSSPOINT_SIM_SCREENSHOTS");
-  if (!schedule || schedule[0] == '\0')
-    return;
+  const char* schedule = std::getenv("CROSSPOINT_SIM_SCREENSHOTS");
+  if (!schedule || schedule[0] == '\0') return;
 
   const std::string spec(schedule);
   size_t start = 0;
   while (start < spec.size()) {
     const size_t end = spec.find(';', start);
-    const std::string item = spec.substr(
-        start, end == std::string::npos ? std::string::npos : end - start);
+    const std::string item = spec.substr(start, end == std::string::npos ? std::string::npos : end - start);
     const size_t colon = item.find(':');
     if (colon != std::string::npos && colon + 1 < item.size()) {
-      screenshotEvents.push_back(
-          {std::strtoul(item.substr(0, colon).c_str(), nullptr, 10),
-           item.substr(colon + 1)});
+      screenshotEvents.push_back({std::strtoul(item.substr(0, colon).c_str(), nullptr, 10), item.substr(colon + 1)});
     }
-    if (end == std::string::npos)
-      break;
+    if (end == std::string::npos) break;
     start = end + 1;
   }
 }
@@ -147,44 +132,37 @@ void initializeScreenshotEvents() {
 bool hasDueScreenshot() {
   initializeScreenshotEvents();
   const unsigned long now = millis();
-  for (const auto &event : screenshotEvents) {
-    if (!event.handled && event.atMs <= now)
-      return true;
+  for (const auto& event : screenshotEvents) {
+    if (!event.handled && event.atMs <= now) return true;
   }
   return false;
 }
 
-bool saveRendererBmp(const std::string &path) {
+bool saveRendererBmp(const std::string& path) {
   int width = 0;
   int height = 0;
-  if (SDL_GetRendererOutputSize(sdl_renderer, &width, &height) != 0 ||
-      width <= 0 || height <= 0) {
-    std::cerr << "[SIM] Cannot determine screenshot size: " << SDL_GetError()
-              << std::endl;
+  if (SDL_GetRendererOutputSize(sdl_renderer, &width, &height) != 0 || width <= 0 || height <= 0) {
+    std::cerr << "[SIM] Cannot determine screenshot size: " << SDL_GetError() << std::endl;
     return false;
   }
 
   std::vector<uint32_t> pixels(static_cast<size_t>(width) * height);
-  if (SDL_RenderReadPixels(sdl_renderer, nullptr, SDL_PIXELFORMAT_ARGB8888,
-                           pixels.data(), width * sizeof(uint32_t)) != 0) {
-    std::cerr << "[SIM] Cannot read screenshot pixels: " << SDL_GetError()
-              << std::endl;
+  if (SDL_RenderReadPixels(sdl_renderer, nullptr, SDL_PIXELFORMAT_ARGB8888, pixels.data(), width * sizeof(uint32_t)) !=
+      0) {
+    std::cerr << "[SIM] Cannot read screenshot pixels: " << SDL_GetError() << std::endl;
     return false;
   }
 
-  SDL_Surface *surface = SDL_CreateRGBSurfaceWithFormatFrom(
-      pixels.data(), width, height, 32, width * sizeof(uint32_t),
-      SDL_PIXELFORMAT_ARGB8888);
+  SDL_Surface* surface = SDL_CreateRGBSurfaceWithFormatFrom(pixels.data(), width, height, 32, width * sizeof(uint32_t),
+                                                            SDL_PIXELFORMAT_ARGB8888);
   if (!surface) {
-    std::cerr << "[SIM] Cannot create screenshot surface: " << SDL_GetError()
-              << std::endl;
+    std::cerr << "[SIM] Cannot create screenshot surface: " << SDL_GetError() << std::endl;
     return false;
   }
 
   const bool saved = SDL_SaveBMP(surface, path.c_str()) == 0;
   if (!saved) {
-    std::cerr << "[SIM] Cannot save screenshot " << path << ": "
-              << SDL_GetError() << std::endl;
+    std::cerr << "[SIM] Cannot save screenshot " << path << ": " << SDL_GetError() << std::endl;
   } else {
     std::cerr << "[SIM] Saved screenshot: " << path << std::endl;
   }
@@ -194,32 +172,29 @@ bool saveRendererBmp(const std::string &path) {
 
 void captureDueScreenshots() {
   const unsigned long now = millis();
-  for (auto &event : screenshotEvents) {
-    if (event.handled || event.atMs > now)
-      continue;
+  for (auto& event : screenshotEvents) {
+    if (event.handled || event.atMs > now) continue;
     event.handled = true;
     saveRendererBmp(event.path);
   }
 }
 
 uint32_t argbGray(uint8_t level) {
-  return 0xFF000000u | (static_cast<uint32_t>(level) << 16) |
-         (static_cast<uint32_t>(level) << 8) | level;
+  return 0xFF000000u | (static_cast<uint32_t>(level) << 16) | (static_cast<uint32_t>(level) << 8) | level;
 }
 
-bool getBit(const uint8_t *buffer, int x, int y) {
+bool getBit(const uint8_t* buffer, int x, int y) {
   const int byteIdx = (y * HalDisplay::DISPLAY_WIDTH + x) / 8;
   const int bitIdx = 7 - (x % 8);
   return (buffer[byteIdx] & (1 << bitIdx)) != 0;
 }
 
-void renderBwPixels(const uint8_t *fb) {
+void renderBwPixels(const uint8_t* fb) {
   const bool invert = display.isInverted();
   for (int y = 0; y < HalDisplay::DISPLAY_HEIGHT; y++) {
     for (int x = 0; x < HalDisplay::DISPLAY_WIDTH; x++) {
       const bool white = getBit(fb, x, y);
-      pixelBuf[y * HalDisplay::DISPLAY_WIDTH + x] =
-          (white != invert) ? 0xFFFFFFFFu : 0xFF000000u;
+      pixelBuf[y * HalDisplay::DISPLAY_WIDTH + x] = (white != invert) ? 0xFFFFFFFFu : 0xFF000000u;
     }
   }
   pendingPresent.store(true);
@@ -232,14 +207,13 @@ void clearGrayscalePlanes() {
   grayscalePreviewState.msbValid = false;
 }
 
-void snapshotBwBase(const uint8_t *fb) {
+void snapshotBwBase(const uint8_t* fb) {
   memcpy(grayscalePreviewState.bwBase.data(), fb, HalDisplay::BUFFER_SIZE);
   grayscalePreviewState.bwBaseValid = true;
   clearGrayscalePlanes();
 }
 
-void copyPlane(std::array<uint8_t, HalDisplay::BUFFER_SIZE> &dst,
-               const uint8_t *src, bool &valid) {
+void copyPlane(std::array<uint8_t, HalDisplay::BUFFER_SIZE>& dst, const uint8_t* src, bool& valid) {
   if (!src) {
     valid = false;
     dst.fill(0);
@@ -250,18 +224,13 @@ void copyPlane(std::array<uint8_t, HalDisplay::BUFFER_SIZE> &dst,
 }
 
 void composeGrayscalePreview() {
-  const uint8_t *bwBase = grayscalePreviewState.bwBaseValid
-                              ? grayscalePreviewState.bwBase.data()
-                              : display.getFrameBuffer();
+  const uint8_t* bwBase =
+      grayscalePreviewState.bwBaseValid ? grayscalePreviewState.bwBase.data() : display.getFrameBuffer();
   for (int y = 0; y < HalDisplay::DISPLAY_HEIGHT; y++) {
     for (int x = 0; x < HalDisplay::DISPLAY_WIDTH; x++) {
       const bool baseWhite = getBit(bwBase, x, y);
-      const bool lsbActive =
-          grayscalePreviewState.lsbValid &&
-          getBit(grayscalePreviewState.lsbPlane.data(), x, y);
-      const bool msbActive =
-          grayscalePreviewState.msbValid &&
-          getBit(grayscalePreviewState.msbPlane.data(), x, y);
+      const bool lsbActive = grayscalePreviewState.lsbValid && getBit(grayscalePreviewState.lsbPlane.data(), x, y);
+      const bool msbActive = grayscalePreviewState.msbValid && getBit(grayscalePreviewState.msbPlane.data(), x, y);
 
       uint8_t level = kGrayWhite;
       if (!baseWhite) {
@@ -274,39 +243,32 @@ void composeGrayscalePreview() {
         }
       }
 
-      if (display.isInverted())
-        level = static_cast<uint8_t>(255 - level);
+      if (display.isInverted()) level = static_cast<uint8_t>(255 - level);
       pixelBuf[y * HalDisplay::DISPLAY_WIDTH + x] = argbGray(level);
     }
   }
   pendingPresent.store(true);
 }
 
-} // namespace
+}  // namespace
 
 static bool isPortraitOrientation(GfxRenderer::Orientation orientation) {
-  return orientation == GfxRenderer::Portrait ||
-         orientation == GfxRenderer::PortraitInverted;
+  return orientation == GfxRenderer::Portrait || orientation == GfxRenderer::PortraitInverted;
 }
 
-static void getLogicalWindowSize(GfxRenderer::Orientation orientation,
-                                 int *width, int *height) {
+static void getLogicalWindowSize(GfxRenderer::Orientation orientation, int* width, int* height) {
   const bool isPortrait = isPortraitOrientation(orientation);
-  *width = isPortrait ? SIMULATOR_VISIBLE_WINDOW_HEIGHT
-                      : SIMULATOR_VISIBLE_WINDOW_WIDTH;
-  *height = isPortrait ? SIMULATOR_VISIBLE_WINDOW_WIDTH
-                       : SIMULATOR_VISIBLE_WINDOW_HEIGHT;
+  *width = isPortrait ? SIMULATOR_VISIBLE_WINDOW_HEIGHT : SIMULATOR_VISIBLE_WINDOW_WIDTH;
+  *height = isPortrait ? SIMULATOR_VISIBLE_WINDOW_WIDTH : SIMULATOR_VISIBLE_WINDOW_HEIGHT;
 }
 
 static void applyWindowGeometryIfNeeded(GfxRenderer::Orientation orientation) {
-  if (!window || !sdl_renderer)
-    return;
+  if (!window || !sdl_renderer) return;
 
   int winW = 0;
   int winH = 0;
   getLogicalWindowSize(orientation, &winW, &winH);
-  if (winW == currentWindowWidth && winH == currentWindowHeight)
-    return;
+  if (winW == currentWindowWidth && winH == currentWindowHeight) return;
 
   SDL_SetWindowSize(window, winW, winH);
   SDL_RenderSetLogicalSize(sdl_renderer, winW, winH);
@@ -317,17 +279,15 @@ static void applyWindowGeometryIfNeeded(GfxRenderer::Orientation orientation) {
 HalDisplay::HalDisplay() {}
 HalDisplay::~HalDisplay() {}
 
-static constexpr const char *WINDOW_TITLE = "Simulator - XTEINK X3";
+static constexpr const char* WINDOW_TITLE = "Simulator - XTEINK X3";
 
 void HalDisplay::begin() {
   // The device mallocs its frame buffer here (FreeInkDisplay::allocFrameBufferStorage,
   // single-buffer mode); the simulator keeps it static, so charge the device pool once.
-  static void *const frameBufferCharge =
-      heap_caps_malloc(BUFFER_SIZE, MALLOC_CAP_INTERNAL);
+  static void* const frameBufferCharge = heap_caps_malloc(BUFFER_SIZE, MALLOC_CAP_INTERNAL);
   (void)frameBufferCharge;
   if (SDL_Init(SDL_INIT_VIDEO) < 0) {
-    std::cerr << "SDL could not initialize! SDL_Error: " << SDL_GetError()
-              << std::endl;
+    std::cerr << "SDL could not initialize! SDL_Error: " << SDL_GetError() << std::endl;
     return;
   }
 
@@ -338,8 +298,7 @@ void HalDisplay::begin() {
 
   // SDL_WINDOW_ALLOW_HIGHDPI lets the renderer use full Retina/HiDPI pixels on
   // macOS so we get crisp 1:1 rendering instead of a blurry upscale.
-  window = SDL_CreateWindow(WINDOW_TITLE, SDL_WINDOWPOS_UNDEFINED,
-                            SDL_WINDOWPOS_UNDEFINED, winW, winH,
+  window = SDL_CreateWindow(WINDOW_TITLE, SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED, winW, winH,
                             SDL_WINDOW_SHOWN | SDL_WINDOW_ALLOW_HIGHDPI);
   sdl_renderer = SDL_CreateRenderer(window, -1, SDL_RENDERER_ACCELERATED);
 
@@ -352,49 +311,40 @@ void HalDisplay::begin() {
   // Linear filtering: Bayer-dithered pixels average to correct gray at scaled
   // sizes rather than showing harsh black/white patterns.
   SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "1");
-  texture = SDL_CreateTexture(sdl_renderer, SDL_PIXELFORMAT_ARGB8888,
-                              SDL_TEXTUREACCESS_STREAMING, DISPLAY_WIDTH,
+  texture = SDL_CreateTexture(sdl_renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, DISPLAY_WIDTH,
                               DISPLAY_HEIGHT);
 }
 
 void HalDisplay::begin(bool /*seamless*/) { begin(); }
 
-void HalDisplay::clearScreen(uint8_t color) const {
-  memset(getFrameBuffer(), color, BUFFER_SIZE);
-}
+void HalDisplay::clearScreen(uint8_t color) const { memset(getFrameBuffer(), color, BUFFER_SIZE); }
 
-void HalDisplay::drawImage(const uint8_t *imageData, uint16_t x, uint16_t y,
-                           uint16_t w, uint16_t h, bool) const {
-  uint8_t *fb = getFrameBuffer();
+void HalDisplay::drawImage(const uint8_t* imageData, uint16_t x, uint16_t y, uint16_t w, uint16_t h, bool) const {
+  uint8_t* fb = getFrameBuffer();
   const uint16_t imageWidthBytes = w / 8;
   for (uint16_t row = 0; row < h; row++) {
     const uint16_t destY = y + row;
-    if (destY >= DISPLAY_HEIGHT)
-      break;
+    if (destY >= DISPLAY_HEIGHT) break;
     const uint16_t destOffset = destY * DISPLAY_WIDTH_BYTES + (x / 8);
     const uint16_t srcOffset = row * imageWidthBytes;
     for (uint16_t col = 0; col < imageWidthBytes; col++) {
-      if ((x / 8 + col) >= DISPLAY_WIDTH_BYTES)
-        break;
+      if ((x / 8 + col) >= DISPLAY_WIDTH_BYTES) break;
       fb[destOffset + col] = imageData[srcOffset + col];
     }
   }
 }
 
-void HalDisplay::drawImageTransparent(const uint8_t *imageData, uint16_t x,
-                                      uint16_t y, uint16_t w, uint16_t h,
+void HalDisplay::drawImageTransparent(const uint8_t* imageData, uint16_t x, uint16_t y, uint16_t w, uint16_t h,
                                       bool) const {
-  uint8_t *fb = getFrameBuffer();
+  uint8_t* fb = getFrameBuffer();
   const uint16_t imageWidthBytes = w / 8;
   for (uint16_t row = 0; row < h; row++) {
     const uint16_t destY = y + row;
-    if (destY >= DISPLAY_HEIGHT)
-      break;
+    if (destY >= DISPLAY_HEIGHT) break;
     const uint16_t destOffset = destY * DISPLAY_WIDTH_BYTES + (x / 8);
     const uint16_t srcOffset = row * imageWidthBytes;
     for (uint16_t col = 0; col < imageWidthBytes; col++) {
-      if ((x / 8 + col) >= DISPLAY_WIDTH_BYTES)
-        break;
+      if ((x / 8 + col) >= DISPLAY_WIDTH_BYTES) break;
       fb[destOffset + col] &= imageData[srcOffset + col];
     }
   }
@@ -409,9 +359,7 @@ bool HalDisplay::toggleInverted() {
 
 bool HalDisplay::isInverted() const { return inverted; }
 
-void HalDisplay::displayBuffer(RefreshMode mode, bool turnOffScreen) {
-  refreshDisplay(mode, turnOffScreen);
-}
+void HalDisplay::displayBuffer(RefreshMode mode, bool turnOffScreen) { refreshDisplay(mode, turnOffScreen); }
 
 void HalDisplay::displayBufferAsync(RefreshMode mode) {
   // SDL presentation is already handed off to the main thread. The framebuffer
@@ -425,14 +373,12 @@ bool HalDisplay::supportsAsyncRefresh() const { return false; }
 
 bool HalDisplay::supportsAsyncGrayscaleBase() const { return false; }
 
-void HalDisplay::displayWindow(int, int, int, int) {
-  refreshDisplay(RefreshMode::FAST_REFRESH, false);
-}
+void HalDisplay::displayWindow(int, int, int, int) { refreshDisplay(RefreshMode::FAST_REFRESH, false); }
 
 // Called from the render task (background thread): convert framebuffer to
 // pixels and flag for present.
 void HalDisplay::refreshDisplay(RefreshMode /*mode*/, bool /*turnOffScreen*/) {
-  const uint8_t *fb = getFrameBuffer();
+  const uint8_t* fb = getFrameBuffer();
   snapshotBwBase(fb);
   renderBwPixels(fb);
 }
@@ -440,26 +386,21 @@ void HalDisplay::refreshDisplay(RefreshMode /*mode*/, bool /*turnOffScreen*/) {
 // Called from the main thread (simulator_main.cpp) to push pixels to SDL.
 void HalDisplay::presentIfNeeded() {
   const bool screenshotDue = hasDueScreenshot();
-  if (!pendingPresent.load() && !screenshotDue)
-    return;
+  if (!pendingPresent.load() && !screenshotDue) return;
   pendingPresent.store(false);
 
-  if (!texture || !sdl_renderer)
-    return;
+  if (!texture || !sdl_renderer) return;
 
   extern GfxRenderer renderer;
   const GfxRenderer::Orientation orientation = renderer.getOrientation();
   applyWindowGeometryIfNeeded(orientation);
 
-  SDL_UpdateTexture(texture, nullptr, pixelBuf,
-                    DISPLAY_WIDTH * sizeof(uint32_t));
+  SDL_UpdateTexture(texture, nullptr, pixelBuf, DISPLAY_WIDTH * sizeof(uint32_t));
   SDL_RenderClear(sdl_renderer);
 
-  const SDL_Rect src = {SIMULATOR_BEZEL_INSET, SIMULATOR_BEZEL_INSET,
-                        SIMULATOR_VISIBLE_PANEL_WIDTH,
+  const SDL_Rect src = {SIMULATOR_BEZEL_INSET, SIMULATOR_BEZEL_INSET, SIMULATOR_VISIBLE_PANEL_WIDTH,
                         SIMULATOR_VISIBLE_PANEL_HEIGHT};
-  const SDL_Rect landscapeDst = {0, 0, SIMULATOR_VISIBLE_WINDOW_WIDTH,
-                                 SIMULATOR_VISIBLE_WINDOW_HEIGHT};
+  const SDL_Rect landscapeDst = {0, 0, SIMULATOR_VISIBLE_WINDOW_WIDTH, SIMULATOR_VISIBLE_WINDOW_HEIGHT};
 
   // For portrait modes the landscape panel texture must be rotated to fill the
   // portrait window. SDL_RenderCopyEx rotates around the centre of dst, so dst
@@ -470,34 +411,29 @@ void HalDisplay::presentIfNeeded() {
   // buffer, so we rotate +90° CW here to undo it. PortraitInverted stores
   // content rotated 90° CW → undo with -90°.
   switch (orientation) {
-  case GfxRenderer::Portrait: {
-    // dst centre = window centre, landscape-sized panel texture.
-    SDL_Rect dst = {
-        (SIMULATOR_VISIBLE_WINDOW_HEIGHT - SIMULATOR_VISIBLE_WINDOW_WIDTH) / 2,
-        (SIMULATOR_VISIBLE_WINDOW_WIDTH - SIMULATOR_VISIBLE_WINDOW_HEIGHT) / 2,
-        SIMULATOR_VISIBLE_WINDOW_WIDTH, SIMULATOR_VISIBLE_WINDOW_HEIGHT};
-    SDL_RenderCopyEx(sdl_renderer, texture, &src, &dst, 90.0, nullptr,
-                     SDL_FLIP_NONE);
-    break;
-  }
-  case GfxRenderer::PortraitInverted: {
-    SDL_Rect dst = {
-        (SIMULATOR_VISIBLE_WINDOW_HEIGHT - SIMULATOR_VISIBLE_WINDOW_WIDTH) / 2,
-        (SIMULATOR_VISIBLE_WINDOW_WIDTH - SIMULATOR_VISIBLE_WINDOW_HEIGHT) / 2,
-        SIMULATOR_VISIBLE_WINDOW_WIDTH, SIMULATOR_VISIBLE_WINDOW_HEIGHT};
-    SDL_RenderCopyEx(sdl_renderer, texture, &src, &dst, -90.0, nullptr,
-                     SDL_FLIP_NONE);
-    break;
-  }
-  case GfxRenderer::LandscapeClockwise: {
-    SDL_RenderCopyEx(sdl_renderer, texture, &src, &landscapeDst, 180.0, nullptr,
-                     SDL_FLIP_NONE);
-    break;
-  }
-  default: {
-    SDL_RenderCopy(sdl_renderer, texture, &src, &landscapeDst);
-    break;
-  }
+    case GfxRenderer::Portrait: {
+      // dst centre = window centre, landscape-sized panel texture.
+      SDL_Rect dst = {(SIMULATOR_VISIBLE_WINDOW_HEIGHT - SIMULATOR_VISIBLE_WINDOW_WIDTH) / 2,
+                      (SIMULATOR_VISIBLE_WINDOW_WIDTH - SIMULATOR_VISIBLE_WINDOW_HEIGHT) / 2,
+                      SIMULATOR_VISIBLE_WINDOW_WIDTH, SIMULATOR_VISIBLE_WINDOW_HEIGHT};
+      SDL_RenderCopyEx(sdl_renderer, texture, &src, &dst, 90.0, nullptr, SDL_FLIP_NONE);
+      break;
+    }
+    case GfxRenderer::PortraitInverted: {
+      SDL_Rect dst = {(SIMULATOR_VISIBLE_WINDOW_HEIGHT - SIMULATOR_VISIBLE_WINDOW_WIDTH) / 2,
+                      (SIMULATOR_VISIBLE_WINDOW_WIDTH - SIMULATOR_VISIBLE_WINDOW_HEIGHT) / 2,
+                      SIMULATOR_VISIBLE_WINDOW_WIDTH, SIMULATOR_VISIBLE_WINDOW_HEIGHT};
+      SDL_RenderCopyEx(sdl_renderer, texture, &src, &dst, -90.0, nullptr, SDL_FLIP_NONE);
+      break;
+    }
+    case GfxRenderer::LandscapeClockwise: {
+      SDL_RenderCopyEx(sdl_renderer, texture, &src, &landscapeDst, 180.0, nullptr, SDL_FLIP_NONE);
+      break;
+    }
+    default: {
+      SDL_RenderCopy(sdl_renderer, texture, &src, &landscapeDst);
+      break;
+    }
   }
 
   if (screenshotDue) {
@@ -510,14 +446,14 @@ bool HalDisplay::shouldQuit() const { return quitRequested.load(); }
 
 void HalDisplay::deepSleep() { presentIfNeeded(); }
 
-uint8_t *HalDisplay::getFrameBuffer() const {
+uint8_t* HalDisplay::getFrameBuffer() const {
   if (frameBufferLent) {
     return nullptr;
   }
   return frameBufferStorage.data();
 }
 
-uint8_t *HalDisplay::lendFrameBufferStorage(uint32_t *sizeOut) {
+uint8_t* HalDisplay::lendFrameBufferStorage(uint32_t* sizeOut) {
   if (sizeOut) {
     *sizeOut = frameBufferLent ? 0 : BUFFER_SIZE;
   }
@@ -536,27 +472,22 @@ void HalDisplay::returnFrameBufferStorage() {
   frameBufferLent = false;
 }
 
-void HalDisplay::copyGrayscaleBuffers(const uint8_t *lsbBuffer,
-                                      const uint8_t *msbBuffer) {
+void HalDisplay::copyGrayscaleBuffers(const uint8_t* lsbBuffer, const uint8_t* msbBuffer) {
   copyGrayscaleLsbBuffers(lsbBuffer);
   copyGrayscaleMsbBuffers(msbBuffer);
 }
-void HalDisplay::displayGrayscaleBase(RefreshMode fallback,
-                                      bool turnOffScreen) {
+void HalDisplay::displayGrayscaleBase(RefreshMode fallback, bool turnOffScreen) {
   displayBuffer(fallback, turnOffScreen);
 }
 void HalDisplay::preconditionGrayscale() {}
-void HalDisplay::preconditionGrayscale(uint16_t, uint16_t, uint16_t, uint16_t) {
+void HalDisplay::preconditionGrayscale(uint16_t, uint16_t, uint16_t, uint16_t) {}
+void HalDisplay::copyGrayscaleLsbBuffers(const uint8_t* lsbBuffer) {
+  copyPlane(grayscalePreviewState.lsbPlane, lsbBuffer, grayscalePreviewState.lsbValid);
 }
-void HalDisplay::copyGrayscaleLsbBuffers(const uint8_t *lsbBuffer) {
-  copyPlane(grayscalePreviewState.lsbPlane, lsbBuffer,
-            grayscalePreviewState.lsbValid);
+void HalDisplay::copyGrayscaleMsbBuffers(const uint8_t* msbBuffer) {
+  copyPlane(grayscalePreviewState.msbPlane, msbBuffer, grayscalePreviewState.msbValid);
 }
-void HalDisplay::copyGrayscaleMsbBuffers(const uint8_t *msbBuffer) {
-  copyPlane(grayscalePreviewState.msbPlane, msbBuffer,
-            grayscalePreviewState.msbValid);
-}
-void HalDisplay::cleanupGrayscaleBuffers(const uint8_t *bwBuffer) {
+void HalDisplay::cleanupGrayscaleBuffers(const uint8_t* bwBuffer) {
   if (bwBuffer) {
     snapshotBwBase(bwBuffer);
   } else {
@@ -565,24 +496,18 @@ void HalDisplay::cleanupGrayscaleBuffers(const uint8_t *bwBuffer) {
     clearGrayscalePlanes();
   }
 }
-void HalDisplay::displayGrayBuffer(bool, const unsigned char *, bool) {
-  composeGrayscalePreview();
-}
+void HalDisplay::displayGrayBuffer(bool, const unsigned char*, bool) { composeGrayscalePreview(); }
 void HalDisplay::displayFactoryGrayBuffer(bool) { composeGrayscalePreview(); }
 
-void HalDisplay::writeGrayscalePlaneStrip(bool lsbPlane, const uint8_t *rows,
-                                          uint16_t yStart, uint16_t numRows) {
+void HalDisplay::writeGrayscalePlaneStrip(bool lsbPlane, const uint8_t* rows, uint16_t yStart, uint16_t numRows) {
   if (!rows || numRows == 0 || yStart >= DISPLAY_HEIGHT) {
     return;
   }
 
-  const uint16_t rowsToCopy =
-      (yStart + numRows > DISPLAY_HEIGHT) ? (DISPLAY_HEIGHT - yStart) : numRows;
+  const uint16_t rowsToCopy = (yStart + numRows > DISPLAY_HEIGHT) ? (DISPLAY_HEIGHT - yStart) : numRows;
   const size_t offset = static_cast<size_t>(yStart) * DISPLAY_WIDTH_BYTES;
-  const size_t byteCount =
-      static_cast<size_t>(rowsToCopy) * DISPLAY_WIDTH_BYTES;
-  auto &plane = lsbPlane ? grayscalePreviewState.lsbPlane
-                         : grayscalePreviewState.msbPlane;
+  const size_t byteCount = static_cast<size_t>(rowsToCopy) * DISPLAY_WIDTH_BYTES;
+  auto& plane = lsbPlane ? grayscalePreviewState.lsbPlane : grayscalePreviewState.msbPlane;
   memcpy(plane.data() + offset, rows, byteCount);
   if (lsbPlane) {
     grayscalePreviewState.lsbValid = true;
@@ -594,9 +519,7 @@ bool HalDisplay::supportsStripGrayscale() const { return true; }
 
 uint16_t HalDisplay::getDisplayWidth() const { return DISPLAY_WIDTH; }
 uint16_t HalDisplay::getDisplayHeight() const { return DISPLAY_HEIGHT; }
-uint16_t HalDisplay::getDisplayWidthBytes() const {
-  return DISPLAY_WIDTH_BYTES;
-}
+uint16_t HalDisplay::getDisplayWidthBytes() const { return DISPLAY_WIDTH_BYTES; }
 uint32_t HalDisplay::getBufferSize() const { return BUFFER_SIZE; }
 
 HalDisplay display;

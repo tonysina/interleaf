@@ -5,8 +5,7 @@
 
 namespace simulator_image {
 
-bool decodeImageBytes(const uint8_t *data, size_t size, int requestedChannels,
-                      DecodedImage &out) {
+bool decodeImageBytes(const uint8_t* data, size_t size, int requestedChannels, DecodedImage& out) {
   out = DecodedImage{};
   if (!data || size == 0 || requestedChannels <= 0) {
     return false;
@@ -15,9 +14,8 @@ bool decodeImageBytes(const uint8_t *data, size_t size, int requestedChannels,
   int width = 0;
   int height = 0;
   int sourceChannels = 0;
-  stbi_uc *decoded =
-      stbi_load_from_memory(data, static_cast<int>(size), &width, &height,
-                            &sourceChannels, requestedChannels);
+  stbi_uc* decoded =
+      stbi_load_from_memory(data, static_cast<int>(size), &width, &height, &sourceChannels, requestedChannels);
   if (!decoded || width <= 0 || height <= 0) {
     if (decoded) {
       stbi_image_free(decoded);
@@ -26,8 +24,7 @@ bool decodeImageBytes(const uint8_t *data, size_t size, int requestedChannels,
   }
 
   const size_t byteCount =
-      static_cast<size_t>(width) * static_cast<size_t>(height) *
-      static_cast<size_t>(requestedChannels);
+      static_cast<size_t>(width) * static_cast<size_t>(height) * static_cast<size_t>(requestedChannels);
   out.width = width;
   out.height = height;
   out.channels = requestedChannels;
@@ -37,6 +34,6 @@ bool decodeImageBytes(const uint8_t *data, size_t size, int requestedChannels,
   return true;
 }
 
-const char *lastDecodeError() { return stbi_failure_reason(); }
+const char* lastDecodeError() { return stbi_failure_reason(); }
 
-} // namespace simulator_image
+}  // namespace simulator_image

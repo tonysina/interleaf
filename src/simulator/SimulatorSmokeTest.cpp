@@ -1396,9 +1396,7 @@ struct StatusBarFeatureSmokeTest {
     SETTINGS.bottomReaderStatusBar.batteryStyle = readerBottomBattery;
     return true;
   }
-  static bool tapRouting() {
-    return true;
-  }
+  static bool tapRouting() { return true; }
   static bool txt(RenderLock& lock, const Capture& capture) {
     const char* path = "/books/status-feature.txt";
     auto file = Storage.open(path, O_WRONLY | O_CREAT | O_TRUNC);
@@ -3463,8 +3461,7 @@ class SimulatorSmokeTest {
     LOG_INF("SMOKE", "Gesture shortcut migration, catalogs, gates, front releases and lock checks passed");
   }
 
-  static void verifyMixedPageGestures() {
-  }
+  static void verifyMixedPageGestures() {}
 
   static void verifyStatusBarSettings() {
     JsonDocument original;
@@ -3901,8 +3898,8 @@ class SimulatorSmokeTest {
           drawer.loop();
         };
         const auto initialTab = drawer.simulatorState().tab;
-          tapDrawer(SETTINGS.frontButtonConfirm);
-          if (drawer.simulatorState().tab == initialTab) fail("Confirm can no longer navigate reader tabs");
+        tapDrawer(SETTINGS.frontButtonConfirm);
+        if (drawer.simulatorState().tab == initialTab) fail("Confirm can no longer navigate reader tabs");
         const auto tab = drawer.simulatorState().tab;
         if (input.hasTouchHardware()) {
           tapDrawer(frontNext);
@@ -7304,9 +7301,7 @@ class SimulatorSmokeTest {
     LOG_INF("SMOKE", "Bitmap size snapping, page cache and selection passed");
   }
 
-  void tickFileBrowserSyncReturn() {
-    fail("Browser sync return smoke requires a touch device");
-  }
+  void tickFileBrowserSyncReturn() { fail("Browser sync return smoke requires a touch device"); }
 
   void tickFilenameFont() {
 #if CROSSINK_SCALABLE_FONTS
@@ -11111,7 +11106,6 @@ class SimulatorSmokeTest {
     return {ScriptActionType::AssertActivity, MappedInputManager::Button::Back, name, 0, 0, 0};
   }
 
-
   void addTap(MappedInputManager::Button button) {
     inputScript.push_back(press(button));
     inputScript.push_back(release(button));
@@ -11122,13 +11116,9 @@ class SimulatorSmokeTest {
 
   unsigned statusBarReaderPass = 0;
 
-  void buildReaderTopDrawerScript() {
-    fail("Reader drawers require a touch simulator");
-  }
+  void buildReaderTopDrawerScript() { fail("Reader drawers require a touch simulator"); }
 
-  void buildHomeSwipeScript() {
-    fail("Home swipe checks require a touch simulator");
-  }
+  void buildHomeSwipeScript() { fail("Home swipe checks require a touch simulator"); }
 
   void buildReaderInputScript() {
     inputScript.clear();
@@ -11374,7 +11364,6 @@ class SimulatorSmokeTest {
 
     LOG_INF("SMOKE", "Running reader input script with %d page turn(s)", turns);
   }
-
 
   void runReaderInputScript() {
     if (scriptIndex >= inputScript.size()) {

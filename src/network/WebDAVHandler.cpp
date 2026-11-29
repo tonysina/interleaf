@@ -727,7 +727,8 @@ void WebDAVHandler::handleMove(WebServer& s) {
     s.send(201);
     return;
   }
-  // shortcut: books inside a moved directory keep their state under the old paths; walk the tree if folder moves matter.
+  // shortcut: books inside a moved directory keep their state under the old paths; walk the tree if folder moves
+  // matter.
   const bool success = dstExists ? FilePublication::publish(srcPath.c_str(), dstPath.c_str(), true, false)
                                  : bookkey::moveFile(srcPath.c_str(), dstPath.c_str());
 

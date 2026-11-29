@@ -12,14 +12,11 @@ uint32_t qrcode_getBufferSize(uint8_t version) {
   return ((uint32_t)size * size + 7) / 8 + 1;
 }
 
-int8_t qrcode_initText(QRCode *qrcode, uint8_t * /*modules*/, uint8_t version,
-                       QrCodeEcc /*ecc*/, const char * /*data*/) {
+int8_t qrcode_initText(QRCode* qrcode, uint8_t* /*modules*/, uint8_t version, QrCodeEcc /*ecc*/, const char* /*data*/) {
   if (qrcode) {
     qrcode->size = version * 4 + 17;
   }
   return 0;
 }
 
-int qrcode_getModule(QRCode * /*qrcode*/, uint8_t /*x*/, uint8_t /*y*/) {
-  return 0;
-}
+int qrcode_getModule(QRCode* /*qrcode*/, uint8_t /*x*/, uint8_t /*y*/) { return 0; }

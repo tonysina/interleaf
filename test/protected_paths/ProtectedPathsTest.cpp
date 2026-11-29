@@ -38,7 +38,6 @@ TEST(ProtectedPaths, EverythingElseStaysReachable) {
   EXPECT_FALSE(isSensitivePath("/Books/wifi.json"));
 }
 
-
 TEST(ProtectedPaths, LegacyStoresAndDirectoryMutationsStayProtected) {
   EXPECT_TRUE(isSensitivePath("/.crosspoint/wifi.bin.bak"));
   EXPECT_FALSE(isSensitivePath("/.crosspoint"));  // still browse other hidden files

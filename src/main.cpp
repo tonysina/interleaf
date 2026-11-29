@@ -1627,11 +1627,9 @@ void setup() {
   allowSleepAt = millis() + 2000;
 }
 
-
 // Adapted from Justin Mitchell, CrossPoint #4494. The A4 driver keeps panel
 // power on for 500 ms after a completed refresh, regardless of input activity.
-static void idleDisplayWhileAwake() {
-}
+static void idleDisplayWhileAwake() {}
 
 void loop() {
   static unsigned long maxLoopDuration = 0;

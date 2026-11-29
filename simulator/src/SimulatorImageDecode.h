@@ -14,8 +14,7 @@ struct DecodedImage {
   std::vector<uint8_t> pixels;
 };
 
-bool decodeImageBytes(const uint8_t *data, size_t size, int requestedChannels,
-                      DecodedImage &out);
-const char *lastDecodeError();
+bool decodeImageBytes(const uint8_t* data, size_t size, int requestedChannels, DecodedImage& out);
+const char* lastDecodeError();
 
-} // namespace simulator_image
+}  // namespace simulator_image

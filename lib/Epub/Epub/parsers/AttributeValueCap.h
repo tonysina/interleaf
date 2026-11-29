@@ -24,8 +24,10 @@ class AttributeValueCap {
           if (c == '<') state_ = State::Tag;
           break;
         case State::Tag:
-          if (c == '>') state_ = State::Text;
-          else if (c == '=') state_ = State::AfterEquals;
+          if (c == '>')
+            state_ = State::Text;
+          else if (c == '=')
+            state_ = State::AfterEquals;
           break;
         case State::AfterEquals:
           if (c == '"' || c == '\'') {

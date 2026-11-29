@@ -15,7 +15,6 @@ namespace bookkey {
 constexpr size_t KEY_LEN = 16;
 constexpr size_t MAX_KEY_LEN = 32;
 
-
 // Physical rename to an unoccupied path, carrying an EPUB's wrapped key.
 bool moveFile(const std::string& from, const std::string& to);
 bool hasSidecar(const std::string& bookPath);

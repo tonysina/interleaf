@@ -87,8 +87,7 @@ void UITheme::reload() {
 
 bool UITheme::supportsCoverGrid() {
 #if defined(SIMULATOR)
-  return
-      false;
+  return false;
 #else
   return psramHeapAvailable();
 #endif
@@ -410,7 +409,6 @@ Rect UITheme::getHeaderRect(const GfxRenderer& renderer, const int height, const
 }
 
 int UITheme::getTopStatusBarInset(const GfxRenderer& renderer) {
-
   return HalScreenCalibration::panelLayout().statusBarOffsetY;
 }
 

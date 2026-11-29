@@ -16,7 +16,7 @@ struct mbedtls_sha256_context {
 
 namespace sim_sha256 {
 inline uint32_t rotr(uint32_t x, int n) { return (x >> n) | (x << (32 - n)); }
-inline void compress(mbedtls_sha256_context *ctx, const uint8_t *data) {
+inline void compress(mbedtls_sha256_context* ctx, const uint8_t* data) {
   static constexpr uint32_t k[64] = {
       0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
       0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
@@ -60,7 +60,7 @@ inline void compress(mbedtls_sha256_context *ctx, const uint8_t *data) {
 }
 }  // namespace sim_sha256
 
-inline int mbedtls_sha256_starts(mbedtls_sha256_context *ctx, int) {
+inline int mbedtls_sha256_starts(mbedtls_sha256_context* ctx, int) {
   if (!ctx) return -1;
   static constexpr uint32_t initial[8] = {0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
                                           0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19};
@@ -70,11 +70,11 @@ inline int mbedtls_sha256_starts(mbedtls_sha256_context *ctx, int) {
   return 0;
 }
 
-inline void mbedtls_sha256_init(mbedtls_sha256_context *ctx) {
+inline void mbedtls_sha256_init(mbedtls_sha256_context* ctx) {
   if (ctx) mbedtls_sha256_starts(ctx, 0);
 }
 
-inline int mbedtls_sha256_update(mbedtls_sha256_context *ctx, const unsigned char *input, size_t ilen) {
+inline int mbedtls_sha256_update(mbedtls_sha256_context* ctx, const unsigned char* input, size_t ilen) {
   if (!ctx || (!input && ilen)) return -1;
   ctx->length += ilen;
   while (ilen) {
@@ -92,7 +92,7 @@ inline int mbedtls_sha256_update(mbedtls_sha256_context *ctx, const unsigned cha
   return 0;
 }
 
-inline int mbedtls_sha256_finish(mbedtls_sha256_context *ctx, unsigned char output[32]) {
+inline int mbedtls_sha256_finish(mbedtls_sha256_context* ctx, unsigned char output[32]) {
   if (!ctx || !output) return -1;
   const uint64_t bits = ctx->length * 8;
   const uint8_t pad = 0x80;
@@ -111,7 +111,7 @@ inline int mbedtls_sha256_finish(mbedtls_sha256_context *ctx, unsigned char outp
   return 0;
 }
 
-inline int mbedtls_sha256(const unsigned char *input, size_t ilen, unsigned char output[32], int is224) {
+inline int mbedtls_sha256(const unsigned char* input, size_t ilen, unsigned char output[32], int is224) {
   if (is224 || !output || (!input && ilen)) return -1;
   mbedtls_sha256_context ctx;
   if (mbedtls_sha256_starts(&ctx, 0) != 0) return -1;
@@ -119,4 +119,4 @@ inline int mbedtls_sha256(const unsigned char *input, size_t ilen, unsigned char
   return mbedtls_sha256_finish(&ctx, output);
 }
 
-inline void mbedtls_sha256_free(mbedtls_sha256_context *) {}
+inline void mbedtls_sha256_free(mbedtls_sha256_context*) {}

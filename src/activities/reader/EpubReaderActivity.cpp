@@ -109,8 +109,7 @@ namespace {
 // The caller owns RenderLock. The main-loop idle hook cannot acquire it while
 // a foreground reader build is running (CrossPoint #4524). Call only between
 // parser/build steps, after their storage locks have been released.
-void idleReaderDisplayDuringBuild() {
-}
+void idleReaderDisplayDuringBuild() {}
 
 constexpr unsigned long TOUCH_DICTIONARY_LOOKUP_HOLD_MS = 1000;
 // pagesPerRefresh now comes from SETTINGS.getRefreshFrequency()
@@ -172,10 +171,7 @@ constexpr uint8_t PUBLISHER_PAGE_NUMBER_LEFT_MARGIN_MIN = 15;
 constexpr int PUBLISHER_PAGE_NUMBER_X = 5;
 constexpr uint16_t CLIP_ADVANCE_CODEPOINT_CAPACITY = 256;
 
-int publisherPageNumberX(const GfxRenderer& renderer) {
-
-  return PUBLISHER_PAGE_NUMBER_X;
-}
+int publisherPageNumberX(const GfxRenderer& renderer) { return PUBLISHER_PAGE_NUMBER_X; }
 
 struct ClipAdvanceCollector {
   static constexpr uint8_t STYLE_COUNT = 4;

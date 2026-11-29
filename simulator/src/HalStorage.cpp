@@ -21,14 +21,14 @@ HalStorage::HalStorage() {}
 
 namespace {
 std::string configuredStorageRoot() {
-  const char *root = std::getenv("CROSSPOINT_SIM_SD");
+  const char* root = std::getenv("CROSSPOINT_SIM_SD");
   if (!root || !*root) {
     root = std::getenv("CROSSPOINT_EMU_SD");
   }
   return (root && *root) ? std::string(root) : std::string("./fs_");
 }
 
-bool containsUnsafeSegment(const std::string &path) {
+bool containsUnsafeSegment(const std::string& path) {
   std::stringstream stream(path);
   std::string segment;
   while (std::getline(stream, segment, '/')) {
@@ -39,14 +39,13 @@ bool containsUnsafeSegment(const std::string &path) {
   return false;
 }
 
-std::string resolveStoragePath(const char *path) {
+std::string resolveStoragePath(const char* path) {
   std::string logical = path ? std::string(path) : std::string("/");
   if (logical.empty()) {
     logical = "/";
   }
   if (containsUnsafeSegment(logical)) {
-    fprintf(stderr, "[SIM] rejected unsafe storage path: %s\n",
-            logical.c_str());
+    fprintf(stderr, "[SIM] rejected unsafe storage path: %s\n", logical.c_str());
     return {};
   }
   while (!logical.empty() && logical.front() == '/') {
@@ -63,7 +62,7 @@ std::string resolveStoragePath(const char *path) {
   return root + "/" + logical;
 }
 
-bool ensureParentDirectories(const std::string &full) {
+bool ensureParentDirectories(const std::string& full) {
   const size_t slash = full.find_last_of('/');
   if (slash == std::string::npos) {
     return true;
@@ -82,25 +81,19 @@ bool ensureParentDirectories(const std::string &full) {
 
 uint32_t packedFatTime(time_t timestamp) {
   struct tm local{};
-  if (!localtime_r(&timestamp, &local) || local.tm_year < 80 ||
-      local.tm_year > 207)
-    return 0;
-  const uint32_t date = static_cast<uint32_t>(
-      ((local.tm_year - 80) << 9) | ((local.tm_mon + 1) << 5) | local.tm_mday);
-  const uint32_t time = static_cast<uint32_t>(
-      (local.tm_hour << 11) | (local.tm_min << 5) | (local.tm_sec / 2));
+  if (!localtime_r(&timestamp, &local) || local.tm_year < 80 || local.tm_year > 207) return 0;
+  const uint32_t date = static_cast<uint32_t>(((local.tm_year - 80) << 9) | ((local.tm_mon + 1) << 5) | local.tm_mday);
+  const uint32_t time = static_cast<uint32_t>((local.tm_hour << 11) | (local.tm_min << 5) | (local.tm_sec / 2));
   return (date << 16) | time;
 }
 
-bool storageStats(struct statvfs &stats) {
+bool storageStats(struct statvfs& stats) {
   const std::string root = configuredStorageRoot();
-  if (statvfs(root.c_str(), &stats) == 0)
-    return true;
-  fprintf(stderr, "[SIM] storage capacity failed: %s (%s)\n", root.c_str(),
-          strerror(errno));
+  if (statvfs(root.c_str(), &stats) == 0) return true;
+  fprintf(stderr, "[SIM] storage capacity failed: %s (%s)\n", root.c_str(), strerror(errno));
   return false;
 }
-} // namespace
+}  // namespace
 
 bool HalStorage::begin() {
   const std::string root = configuredStorageRoot();
@@ -120,35 +113,31 @@ uint64_t HalStorage::totalBytes() const {
 uint64_t HalStorage::usedBytes() {
   struct statvfs stats{};
   // Count reserved blocks as used so download checks reflect writable space.
-  return storageStats(stats)
-             ? uint64_t(stats.f_blocks -
-                        std::min(stats.f_blocks, stats.f_bavail)) *
-                   stats.f_frsize
-             : UINT64_MAX; // Fail closed if the preceding total query succeeded.
+  return storageStats(stats) ? uint64_t(stats.f_blocks - std::min(stats.f_blocks, stats.f_bavail)) * stats.f_frsize
+                             : UINT64_MAX;  // Fail closed if the preceding total query succeeded.
 }
 
 class HalFile::Impl {
-public:
+ public:
   int fd = -1;
   std::string path;
-  DIR *dir = nullptr;
+  DIR* dir = nullptr;
   size_t directoryPosition = 0;
   bool iterationFailed = false;
 
-  bool open(const char *p, int flags) {
+  bool open(const char* p, int flags) {
     path = p;
     // The simulator's FsApiConstants.h just includes <fcntl.h> and typedef int
     // oflag_t, so all O_* constants are already native POSIX values — pass them
     // straight through.
     fd = ::open(path.c_str(), flags, 0666);
     if (fd < 0) {
-      fprintf(stderr, "[SIM] open failed: %s (flags=0x%x errno=%d %s)\n",
-              path.c_str(), flags, errno, strerror(errno));
+      fprintf(stderr, "[SIM] open failed: %s (flags=0x%x errno=%d %s)\n", path.c_str(), flags, errno, strerror(errno));
     }
     return fd >= 0;
   }
 
-  bool openAsDir(const char *p) {
+  bool openAsDir(const char* p) {
     path = p;
     dir = opendir(p);
     return dir != nullptr;
@@ -165,8 +154,8 @@ HalFile::~HalFile() {
     impl->fd = -1;
   }
 }
-HalFile::HalFile(HalFile &&other) : impl(std::move(other.impl)) {}
-HalFile &HalFile::operator=(HalFile &&other) {
+HalFile::HalFile(HalFile&& other) : impl(std::move(other.impl)) {}
+HalFile& HalFile::operator=(HalFile&& other) {
   if (this != &other) {
     if (impl && impl->fd >= 0) {
       ::close(impl->fd);
@@ -178,28 +167,23 @@ HalFile &HalFile::operator=(HalFile &&other) {
 }
 
 void HalFile::flush() {
-  if (impl && impl->fd >= 0)
-    fsync(impl->fd);
+  if (impl && impl->fd >= 0) fsync(impl->fd);
 }
 bool HalFile::sync() {
-  if (!impl || impl->fd < 0)
-    return false;
+  if (!impl || impl->fd < 0) return false;
   return fsync(impl->fd) == 0;
 }
-size_t HalFile::getName(char *name, size_t len) {
-  if (!impl || impl->path.empty())
-    return 0;
+size_t HalFile::getName(char* name, size_t len) {
+  if (!impl || impl->path.empty()) return 0;
   size_t slash = impl->path.rfind('/');
-  std::string fname =
-      (slash == std::string::npos) ? impl->path : impl->path.substr(slash + 1);
+  std::string fname = (slash == std::string::npos) ? impl->path : impl->path.substr(slash + 1);
   size_t n = std::min(fname.size(), len - 1);
   memcpy(name, fname.c_str(), n);
   name[n] = '\0';
   return n;
 }
 size_t HalFile::size() {
-  if (!impl || impl->fd < 0)
-    return 0;
+  if (!impl || impl->fd < 0) return 0;
   off_t cur = lseek(impl->fd, 0, SEEK_CUR);
   off_t end = lseek(impl->fd, 0, SEEK_END);
   lseek(impl->fd, cur, SEEK_SET);
@@ -208,12 +192,10 @@ size_t HalFile::size() {
 size_t HalFile::fileSize() { return size(); }
 uint64_t HalFile::fileSize64() { return size(); }
 uint32_t HalFile::creationTime() {
-  if (!impl || impl->fd < 0)
-    return 0;
+  if (!impl || impl->fd < 0) return 0;
 #if defined(__APPLE__)
   struct stat metadata{};
-  if (fstat(impl->fd, &metadata) != 0)
-    return 0;
+  if (fstat(impl->fd, &metadata) != 0) return 0;
   return packedFatTime(metadata.st_birthtimespec.tv_sec);
 #else
   // POSIX does not expose file birth time portably. Let Library use its
@@ -222,30 +204,24 @@ uint32_t HalFile::creationTime() {
 #endif
 }
 uint32_t HalFile::modificationTime() {
-  if (!impl || impl->fd < 0)
-    return 0;
+  if (!impl || impl->fd < 0) return 0;
   struct stat metadata{};
-  if (fstat(impl->fd, &metadata) != 0)
-    return 0;
+  if (fstat(impl->fd, &metadata) != 0) return 0;
   // Match HalFile's packed FAT date/time, including its two-second precision.
   return packedFatTime(metadata.st_mtime);
 }
 
 bool HalFile::seek(size_t pos) {
-  if (!impl || impl->fd < 0)
-    return false;
+  if (!impl || impl->fd < 0) return false;
   return lseek(impl->fd, (off_t)pos, SEEK_SET) >= 0;
 }
 bool HalFile::seek64(uint64_t pos) {
-  if (!impl || impl->fd < 0)
-    return false;
-  if (pos > static_cast<uint64_t>(std::numeric_limits<off_t>::max()))
-    return false;
+  if (!impl || impl->fd < 0) return false;
+  if (pos > static_cast<uint64_t>(std::numeric_limits<off_t>::max())) return false;
   return lseek(impl->fd, static_cast<off_t>(pos), SEEK_SET) >= 0;
 }
 bool HalFile::seekCur(int64_t offset) {
-  if (!impl || impl->fd < 0)
-    return false;
+  if (!impl || impl->fd < 0) return false;
   return lseek(impl->fd, (off_t)offset, SEEK_CUR) >= 0;
 }
 bool HalFile::seekSet(size_t offset) {
@@ -255,59 +231,48 @@ bool HalFile::seekSet(size_t offset) {
     // on macOS as well as Linux. Hardware uses SdFat's native directory offset.
     rewindDirectory();
     while (impl->directoryPosition < offset) {
-      if (!readdir(impl->dir))
-        return false;
+      if (!readdir(impl->dir)) return false;
       ++impl->directoryPosition;
     }
     return true;
   }
-  if (!impl || impl->fd < 0)
-    return false;
+  if (!impl || impl->fd < 0) return false;
   return lseek(impl->fd, (off_t)offset, SEEK_SET) >= 0;
 }
 int HalFile::available() const {
-  if (!impl || impl->fd < 0)
-    return 0;
+  if (!impl || impl->fd < 0) return 0;
   off_t cur = lseek(impl->fd, 0, SEEK_CUR);
   off_t end = lseek(impl->fd, 0, SEEK_END);
   lseek(impl->fd, cur, SEEK_SET);
   return (int)(end - cur);
 }
 size_t HalFile::position() const {
-  if (impl && impl->dir)
-    return impl->directoryPosition;
-  if (!impl || impl->fd < 0)
-    return 0;
+  if (impl && impl->dir) return impl->directoryPosition;
+  if (!impl || impl->fd < 0) return 0;
   off_t pos = lseek(impl->fd, 0, SEEK_CUR);
   return pos < 0 ? 0 : (size_t)pos;
 }
-int HalFile::read(void *buf, size_t count) {
-  if (!impl || impl->fd < 0)
-    return -1;
+int HalFile::read(void* buf, size_t count) {
+  if (!impl || impl->fd < 0) return -1;
   ssize_t n = ::read(impl->fd, buf, count);
   return (int)n;
 }
 int HalFile::read() {
-  if (!impl || impl->fd < 0)
-    return -1;
+  if (!impl || impl->fd < 0) return -1;
   uint8_t c;
   return (::read(impl->fd, &c, 1) == 1) ? c : -1;
 }
-size_t HalFile::write(const void *buf, size_t count) {
-  if (!impl || impl->fd < 0)
-    return 0;
+size_t HalFile::write(const void* buf, size_t count) {
+  if (!impl || impl->fd < 0) return 0;
   ssize_t n = ::write(impl->fd, buf, count);
   return n < 0 ? 0 : (size_t)n;
 }
-size_t HalFile::write(const uint8_t *buf, size_t count) {
-  return write(static_cast<const void *>(buf), count);
-}
+size_t HalFile::write(const uint8_t* buf, size_t count) { return write(static_cast<const void*>(buf), count); }
 size_t HalFile::write(uint8_t b) {
-  if (!impl || impl->fd < 0)
-    return 0;
+  if (!impl || impl->fd < 0) return 0;
   return (::write(impl->fd, &b, 1) == 1) ? 1 : 0;
 }
-bool HalFile::rename(const char *newPath) {
+bool HalFile::rename(const char* newPath) {
   if (!impl || impl->path.empty()) {
     return false;
   }
@@ -321,16 +286,14 @@ bool HalFile::rename(const char *newPath) {
 }
 bool HalFile::isDirectory() const { return impl && impl->isDir(); }
 void HalFile::rewindDirectory() {
-  if (impl)
-    impl->iterationFailed = false;
+  if (impl) impl->iterationFailed = false;
   if (impl && impl->dir) {
     rewinddir(impl->dir);
     impl->directoryPosition = 0;
   }
 }
 bool HalFile::close() {
-  if (!impl)
-    return true;
+  if (!impl) return true;
   impl->iterationFailed = false;
   if (impl->dir) {
     closedir(impl->dir);
@@ -343,36 +306,31 @@ bool HalFile::close() {
   return true;
 }
 HalFile HalFile::openNextFile() {
-  if (impl)
-    impl->iterationFailed = false;
-  if (!impl || !impl->dir)
-    return HalFile();
+  if (impl) impl->iterationFailed = false;
+  if (!impl || !impl->dir) return HalFile();
   while (true) {
     errno = 0;
-    struct dirent *entry = readdir(impl->dir);
+    struct dirent* entry = readdir(impl->dir);
     if (!entry) {
       if (errno != 0) {
         impl->iterationFailed = true;
-        fprintf(stderr, "[SIM] directory iteration failed: %s (%s)\n",
-                impl->path.c_str(), strerror(errno));
+        fprintf(stderr, "[SIM] directory iteration failed: %s (%s)\n", impl->path.c_str(), strerror(errno));
       }
       return HalFile();
     }
     ++impl->directoryPosition;
     if (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0)
-      continue; // raw iteration includes hidden files, just like SdFat
+      continue;  // raw iteration includes hidden files, just like SdFat
 
     std::string childFsPath = impl->path;
-    if (childFsPath.back() != '/')
-      childFsPath += '/';
+    if (childFsPath.back() != '/') childFsPath += '/';
     childFsPath += entry->d_name;
 
     HalFile child;
     struct stat st;
     if (stat(childFsPath.c_str(), &st) != 0) {
       impl->iterationFailed = true;
-      fprintf(stderr, "[SIM] directory entry failed: %s (%s)\n",
-              childFsPath.c_str(), strerror(errno));
+      fprintf(stderr, "[SIM] directory entry failed: %s (%s)\n", childFsPath.c_str(), strerror(errno));
       return HalFile();
     }
 
@@ -383,21 +341,19 @@ HalFile HalFile::openNextFile() {
     }
     if (!child) {
       impl->iterationFailed = true;
-      fprintf(stderr, "[SIM] directory entry open failed: %s (%s)\n",
-              childFsPath.c_str(), strerror(errno));
+      fprintf(stderr, "[SIM] directory entry open failed: %s (%s)\n", childFsPath.c_str(), strerror(errno));
     }
     return child;
   }
 }
 bool HalFile::iterationFailed() const { return impl && impl->iterationFailed; }
 bool HalFile::isOpen() const {
-  if (!impl)
-    return false;
+  if (!impl) return false;
   return impl->isOpen();
 }
 HalFile::operator bool() const { return isOpen(); }
 
-HalFile HalStorage::open(const char *path, const oflag_t oflag) {
+HalFile HalStorage::open(const char* path, const oflag_t oflag) {
   std::string full = resolveStoragePath(path);
   HalFile f;
   if (full.empty()) {
@@ -414,7 +370,7 @@ HalFile HalStorage::open(const char *path, const oflag_t oflag) {
   }
   return f;
 }
-bool HalStorage::mkdir(const char *path, const bool /*pFlag*/) {
+bool HalStorage::mkdir(const char* path, const bool /*pFlag*/) {
   std::string full = resolveStoragePath(path);
   if (full.empty()) {
     return false;
@@ -423,12 +379,12 @@ bool HalStorage::mkdir(const char *path, const bool /*pFlag*/) {
   for (size_t i = 1; i < full.size(); ++i) {
     if (full[i] == '/') {
       ::mkdir(full.substr(0, i).c_str(),
-              0777); // ignore errors (may already exist)
+              0777);  // ignore errors (may already exist)
     }
   }
   return ::mkdir(full.c_str(), 0777) == 0 || errno == EEXIST;
 }
-bool HalStorage::exists(const char *path) {
+bool HalStorage::exists(const char* path) {
   std::string full = resolveStoragePath(path);
   if (full.empty()) {
     return false;
@@ -436,14 +392,14 @@ bool HalStorage::exists(const char *path) {
   struct stat buffer;
   return (stat(full.c_str(), &buffer) == 0);
 }
-bool HalStorage::remove(const char *path) {
+bool HalStorage::remove(const char* path) {
   std::string full = resolveStoragePath(path);
   if (full.empty()) {
     return false;
   }
   return ::remove(full.c_str()) == 0;
 }
-bool HalStorage::rename(const char *oldPath, const char *newPath) {
+bool HalStorage::rename(const char* oldPath, const char* newPath) {
   std::string o = resolveStoragePath(oldPath);
   std::string n = resolveStoragePath(newPath);
   if (o.empty() || n.empty()) {
@@ -452,15 +408,13 @@ bool HalStorage::rename(const char *oldPath, const char *newPath) {
   ensureParentDirectories(n);
   return ::rename(o.c_str(), n.c_str()) == 0;
 }
-static bool removeDirRecursive(const std::string &full) {
-  DIR *d = opendir(full.c_str());
-  if (!d)
-    return ::remove(full.c_str()) == 0;
+static bool removeDirRecursive(const std::string& full) {
+  DIR* d = opendir(full.c_str());
+  if (!d) return ::remove(full.c_str()) == 0;
   bool ok = true;
-  struct dirent *entry;
+  struct dirent* entry;
   while ((entry = readdir(d)) != nullptr) {
-    if (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0)
-      continue;
+    if (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0) continue;
     const std::string child = full + "/" + entry->d_name;
     struct stat st;
     // Do not follow a host symlink out of the simulated SD root.
@@ -468,26 +422,24 @@ static bool removeDirRecursive(const std::string &full) {
       ok = false;
       break;
     }
-    const bool removed = S_ISDIR(st.st_mode) ? removeDirRecursive(child)
-                                             : ::remove(child.c_str()) == 0;
+    const bool removed = S_ISDIR(st.st_mode) ? removeDirRecursive(child) : ::remove(child.c_str()) == 0;
     if (!removed) {
       ok = false;
       break;
     }
   }
-  if (closedir(d) != 0)
-    ok = false;
+  if (closedir(d) != 0) ok = false;
   return ok && ::rmdir(full.c_str()) == 0;
 }
 
-bool HalStorage::rmdir(const char *path) {
+bool HalStorage::rmdir(const char* path) {
   std::string full = resolveStoragePath(path);
   if (full.empty()) {
     return false;
   }
   return removeDirRecursive(full);
 }
-bool HalStorage::removeDir(const char *path) {
+bool HalStorage::removeDir(const char* path) {
   std::string full = resolveStoragePath(path);
   if (full.empty()) {
     return false;
@@ -495,115 +447,96 @@ bool HalStorage::removeDir(const char *path) {
   return removeDirRecursive(full);
 }
 
-String HalStorage::readFile(const char *path) {
+String HalStorage::readFile(const char* path) {
   HalFile f = open(path, O_RDONLY);
-  if (!f)
-    return String("");
+  if (!f) return String("");
   size_t s = f.size();
   std::string content(s, '\0');
-  f.read((void *)content.data(), s);
+  f.read((void*)content.data(), s);
   return String(content);
 }
-bool HalStorage::readFileToStream(const char *path, Print &out,
-                                  size_t chunkSize) {
+bool HalStorage::readFileToStream(const char* path, Print& out, size_t chunkSize) {
   HalFile f = open(path, O_RDONLY);
-  if (!f)
-    return false;
+  if (!f) return false;
   std::vector<char> buf(chunkSize);
   int n;
   while ((n = f.read(buf.data(), chunkSize)) > 0) {
-    out.write(reinterpret_cast<const uint8_t *>(buf.data()), n);
+    out.write(reinterpret_cast<const uint8_t*>(buf.data()), n);
   }
   return true;
 }
-size_t HalStorage::readFileToBuffer(const char *path, char *buffer,
-                                    size_t bufferSize, size_t maxBytes) {
+size_t HalStorage::readFileToBuffer(const char* path, char* buffer, size_t bufferSize, size_t maxBytes) {
   HalFile f = open(path, O_RDONLY);
-  if (!f)
-    return 0;
+  if (!f) return 0;
   size_t toRead = bufferSize - 1;
-  if (maxBytes > 0 && maxBytes < toRead)
-    toRead = maxBytes;
+  if (maxBytes > 0 && maxBytes < toRead) toRead = maxBytes;
   int n = f.read(buffer, toRead);
-  if (n < 0)
-    n = 0;
+  if (n < 0) n = 0;
   buffer[n] = '\0';
   return n;
 }
-bool HalStorage::writeFile(const char *path, const String &content) {
+bool HalStorage::writeFile(const char* path, const String& content) {
   HalFile f = open(path, O_WRONLY | O_CREAT | O_TRUNC);
-  if (!f)
-    return false;
+  if (!f) return false;
   f.write(content.c_str(), content.length());
   return true;
 }
-bool HalStorage::ensureDirectoryExists(const char *path) { return mkdir(path); }
+bool HalStorage::ensureDirectoryExists(const char* path) { return mkdir(path); }
 
-void HalStorage::installDateTimeCallback(
-    const uint8_t *utcOffsetQuarterHoursBiased) {
+void HalStorage::installDateTimeCallback(const uint8_t* utcOffsetQuarterHoursBiased) {
   (void)utcOffsetQuarterHoursBiased;
 }
 
-bool HalStorage::openFileForRead(const char *moduleName, const char *path,
-                                 HalFile &file) {
+bool HalStorage::openFileForRead(const char* moduleName, const char* path, HalFile& file) {
   file = open(path, O_RDONLY);
   return file.isOpen();
 }
-bool HalStorage::openFileForRead(const char *moduleName,
-                                 const std::string &path, HalFile &file) {
+bool HalStorage::openFileForRead(const char* moduleName, const std::string& path, HalFile& file) {
   return openFileForRead(moduleName, path.c_str(), file);
 }
-bool HalStorage::openFileForRead(const char *moduleName, const String &path,
-                                 HalFile &file) {
+bool HalStorage::openFileForRead(const char* moduleName, const String& path, HalFile& file) {
   return openFileForRead(moduleName, path.c_str(), file);
 }
-bool HalStorage::openFileForWrite(const char *moduleName, const char *path,
-                                  HalFile &file) {
+bool HalStorage::openFileForWrite(const char* moduleName, const char* path, HalFile& file) {
   file = open(path, O_RDWR | O_CREAT | O_TRUNC);
   return file.isOpen();
 }
-bool HalStorage::openFileForWrite(const char *moduleName,
-                                  const std::string &path, HalFile &file) {
+bool HalStorage::openFileForWrite(const char* moduleName, const std::string& path, HalFile& file) {
   return openFileForWrite(moduleName, path.c_str(), file);
 }
-bool HalStorage::openFileForWrite(const char *moduleName, const String &path,
-                                  HalFile &file) {
+bool HalStorage::openFileForWrite(const char* moduleName, const String& path, HalFile& file) {
   return openFileForWrite(moduleName, path.c_str(), file);
 }
 
-std::vector<String> HalStorage::listFiles(const char *path, int maxFiles) {
+std::vector<String> HalStorage::listFiles(const char* path, int maxFiles) {
   std::vector<String> result;
   std::string full = resolveStoragePath(path);
   if (full.empty()) {
     return result;
   }
-  DIR *dir = opendir(full.c_str());
-  if (!dir)
-    return result;
-  struct dirent *entry;
+  DIR* dir = opendir(full.c_str());
+  if (!dir) return result;
+  struct dirent* entry;
   while ((entry = readdir(dir)) != nullptr && (int)result.size() < maxFiles) {
     if (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0)
-      continue; // raw iteration includes hidden files, just like SdFat
+      continue;  // raw iteration includes hidden files, just like SdFat
     result.push_back(String(entry->d_name));
   }
   closedir(dir);
   return result;
 }
 
-bool HalStorage::readFileToString(const char *module, const std::string &path,
-                                  size_t cap, std::string &out) {
+bool HalStorage::readFileToString(const char* module, const std::string& path, size_t cap, std::string& out) {
   out.clear();
   HalFile file;
-  if (!openFileForRead(module, path, file))
-    return false;
+  if (!openFileForRead(module, path, file)) return false;
   const auto size = file.size();
   if (size > cap || file.isDirectory()) {
     file.close();
     return false;
   }
   out.resize(size);
-  const bool readOk =
-      size == 0 || file.read(out.data(), size) == static_cast<int>(size);
+  const bool readOk = size == 0 || file.read(out.data(), size) == static_cast<int>(size);
   const bool closeOk = file.close();
   if (!readOk || !closeOk) {
     out.clear();

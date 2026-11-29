@@ -1,6 +1,5 @@
 #include "BaseTheme.h"
 
-
 #include <FreeInkUIGfxRenderer.h>
 #include <GfxRenderer.h>
 #include <HalClock.h>

@@ -33,7 +33,7 @@ enum class Board { XteinkX3 };
 
 struct BoardProfile {
   Board board;
-  const char *name;
+  const char* name;
 };
 
 inline constexpr BoardProfile ACTIVE{Board::XteinkX3, "xteink_x3"};
@@ -42,11 +42,11 @@ inline constexpr bool hasTouch() { return false; }
 inline constexpr bool hasHomeKey() { return false; }
 inline constexpr bool hasPwmFrontlight() { return false; }
 
-inline auto &serialTransport() {
+inline auto& serialTransport() {
   static HWCDC transport;
   return transport;
 }
 
 inline void holdPowerRails() {}
 
-} // namespace BoardConfig
+}  // namespace BoardConfig

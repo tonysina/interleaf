@@ -6,21 +6,16 @@
 HalClock halClock;
 
 namespace {
-constexpr const char *kMonthNames[] = {"Jan", "Feb", "Mar", "Apr",
-                                       "May", "Jun", "Jul", "Aug",
-                                       "Sep", "Oct", "Nov", "Dec"};
-constexpr char kFullMonthNames[][10] = {
-    "January", "February", "March",     "April",   "May",      "June",
-    "July",    "August",   "September", "October", "November", "December"};
-} // namespace
+constexpr const char* kMonthNames[] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun",
+                                       "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
+constexpr char kFullMonthNames[][10] = {"January", "February", "March",     "April",   "May",      "June",
+                                        "July",    "August",   "September", "October", "November", "December"};
+}  // namespace
 
-void HalClock::begin() {
-  _available = true;
-}
+void HalClock::begin() { _available = true; }
 
-bool HalClock::getTime(uint8_t &hour, uint8_t &minute) const {
-  if (!_available)
-    return false;
+bool HalClock::getTime(uint8_t& hour, uint8_t& minute) const {
+  if (!_available) return false;
 
   const std::time_t now = std::time(nullptr);
   std::tm utcTime{};
@@ -34,10 +29,8 @@ bool HalClock::getTime(uint8_t &hour, uint8_t &minute) const {
   return true;
 }
 
-bool HalClock::getDateTime(uint16_t &year, uint8_t &month, uint8_t &day,
-                           uint8_t &hour, uint8_t &minute) const {
-  if (!_available)
-    return false;
+bool HalClock::getDateTime(uint16_t& year, uint8_t& month, uint8_t& day, uint8_t& hour, uint8_t& minute) const {
+  if (!_available) return false;
 
   const std::time_t now = std::time(nullptr);
   std::tm utcTime{};
@@ -54,23 +47,16 @@ bool HalClock::getDateTime(uint16_t &year, uint8_t &month, uint8_t &day,
   return true;
 }
 
-bool HalClock::formatTime(char *buf, size_t bufSize,
-                          uint8_t utcOffsetQuarterHoursBiased,
-                          bool use12Hour) const {
-  if (bufSize < (use12Hour ? 9u : 6u))
-    return false;
+bool HalClock::formatTime(char* buf, size_t bufSize, uint8_t utcOffsetQuarterHoursBiased, bool use12Hour) const {
+  if (bufSize < (use12Hour ? 9u : 6u)) return false;
 
   uint8_t hour;
   uint8_t minute;
-  if (!getTime(hour, minute))
-    return false;
+  if (!getTime(hour, minute)) return false;
 
-  if (utcOffsetQuarterHoursBiased > 104)
-    utcOffsetQuarterHoursBiased = 104;
-  const int offsetQuarterHours =
-      static_cast<int>(utcOffsetQuarterHoursBiased) - 48;
-  int totalMinutes = static_cast<int>(hour) * 60 + static_cast<int>(minute) +
-                     offsetQuarterHours * 15;
+  if (utcOffsetQuarterHoursBiased > 104) utcOffsetQuarterHoursBiased = 104;
+  const int offsetQuarterHours = static_cast<int>(utcOffsetQuarterHoursBiased) - 48;
+  int totalMinutes = static_cast<int>(hour) * 60 + static_cast<int>(minute) + offsetQuarterHours * 15;
   totalMinutes = ((totalMinutes % 1440) + 1440) % 1440;
 
   const int hour24 = totalMinutes / 60;
@@ -78,8 +64,7 @@ bool HalClock::formatTime(char *buf, size_t bufSize,
   if (use12Hour) {
     const bool pm = hour24 >= 12;
     int hour12 = hour24 % 12;
-    if (hour12 == 0)
-      hour12 = 12;
+    if (hour12 == 0) hour12 = 12;
     std::snprintf(buf, bufSize, "%d:%02d %s", hour12, min, pm ? "PM" : "AM");
   } else {
     std::snprintf(buf, bufSize, "%02d:%02d", hour24, min);
@@ -87,20 +72,13 @@ bool HalClock::formatTime(char *buf, size_t bufSize,
   return true;
 }
 
-bool HalClock::formatDate(char *buf, size_t bufSize,
-                          uint8_t utcOffsetQuarterHoursBiased,
-                          const DateFormat dateFormat,
+bool HalClock::formatDate(char* buf, size_t bufSize, uint8_t utcOffsetQuarterHoursBiased, const DateFormat dateFormat,
                           const char numericSeparator) const {
-  if (bufSize < 13u || !_available)
-    return false;
+  if (bufSize < 13u || !_available) return false;
 
-  if (utcOffsetQuarterHoursBiased > 104)
-    utcOffsetQuarterHoursBiased = 104;
-  const int offsetQuarterHours =
-      static_cast<int>(utcOffsetQuarterHoursBiased) - 48;
-  const std::time_t now =
-      std::time(nullptr) +
-      static_cast<std::time_t>(offsetQuarterHours) * 15 * 60;
+  if (utcOffsetQuarterHoursBiased > 104) utcOffsetQuarterHoursBiased = 104;
+  const int offsetQuarterHours = static_cast<int>(utcOffsetQuarterHoursBiased) - 48;
+  const std::time_t now = std::time(nullptr) + static_cast<std::time_t>(offsetQuarterHours) * 15 * 60;
   std::tm utcTime{};
 #if defined(_WIN32)
   gmtime_s(&utcTime, &now);
@@ -110,43 +88,36 @@ bool HalClock::formatDate(char *buf, size_t bufSize,
   const unsigned int year = static_cast<unsigned int>(utcTime.tm_year + 1900);
   const unsigned int month = static_cast<unsigned int>(utcTime.tm_mon + 1);
   const unsigned int day = static_cast<unsigned int>(utcTime.tm_mday);
-  const char separator = numericSeparator == '.' || numericSeparator == '-'
-                             ? numericSeparator
-                             : '/';
+  const char separator = numericSeparator == '.' || numericSeparator == '-' ? numericSeparator : '/';
   switch (dateFormat) {
-  case DAY_MONTH_YEAR_LONG:
-    std::snprintf(buf, bufSize, "%02u %s %u", day, kMonthNames[month - 1],
-                  year);
-    break;
-  case MONTH_DAY_YEAR_NUMERIC:
-    std::snprintf(buf, bufSize, "%02u%c%02u%c%u", month, separator, day,
-                  separator, year);
-    break;
-  case DAY_MONTH_YEAR_NUMERIC:
-    std::snprintf(buf, bufSize, "%02u%c%02u%c%u", day, separator, month,
-                  separator, year);
-    break;
-  case YEAR_MONTH_DAY_NUMERIC:
-    std::snprintf(buf, bufSize, "%u%c%02u%c%02u", year, separator, month,
-                  separator, day);
-    break;
-  case MONTH_DAY_NUMERIC:
-    std::snprintf(buf, bufSize, "%02u%c%02u", month, separator, day);
-    break;
-  case DAY_MONTH_NUMERIC:
-    std::snprintf(buf, bufSize, "%02u%c%02u", day, separator, month);
-    break;
-  case MONTH_DAY_LONG:
-    std::snprintf(buf, bufSize, "%s %02u", kFullMonthNames[month - 1], day);
-    break;
-  case DAY_MONTH_LONG:
-    std::snprintf(buf, bufSize, "%02u %s", day, kFullMonthNames[month - 1]);
-    break;
-  case MONTH_DAY_YEAR_LONG:
-  default:
-    std::snprintf(buf, bufSize, "%s %02u, %u", kMonthNames[month - 1], day,
-                  year);
-    break;
+    case DAY_MONTH_YEAR_LONG:
+      std::snprintf(buf, bufSize, "%02u %s %u", day, kMonthNames[month - 1], year);
+      break;
+    case MONTH_DAY_YEAR_NUMERIC:
+      std::snprintf(buf, bufSize, "%02u%c%02u%c%u", month, separator, day, separator, year);
+      break;
+    case DAY_MONTH_YEAR_NUMERIC:
+      std::snprintf(buf, bufSize, "%02u%c%02u%c%u", day, separator, month, separator, year);
+      break;
+    case YEAR_MONTH_DAY_NUMERIC:
+      std::snprintf(buf, bufSize, "%u%c%02u%c%02u", year, separator, month, separator, day);
+      break;
+    case MONTH_DAY_NUMERIC:
+      std::snprintf(buf, bufSize, "%02u%c%02u", month, separator, day);
+      break;
+    case DAY_MONTH_NUMERIC:
+      std::snprintf(buf, bufSize, "%02u%c%02u", day, separator, month);
+      break;
+    case MONTH_DAY_LONG:
+      std::snprintf(buf, bufSize, "%s %02u", kFullMonthNames[month - 1], day);
+      break;
+    case DAY_MONTH_LONG:
+      std::snprintf(buf, bufSize, "%02u %s", day, kFullMonthNames[month - 1]);
+      break;
+    case MONTH_DAY_YEAR_LONG:
+    default:
+      std::snprintf(buf, bufSize, "%s %02u, %u", kMonthNames[month - 1], day, year);
+      break;
   }
   return true;
 }

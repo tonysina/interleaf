@@ -1,6 +1,5 @@
 #include "WebSocketsServer.h"
 
-#include "SimulatorNetworkPorts.h"
 #include <Logging.h>
 #include <arpa/inet.h>
 #include <netinet/in.h>
@@ -21,44 +20,38 @@
 #include <thread>
 #include <vector>
 
+#include "SimulatorNetworkPorts.h"
+
 namespace {
 constexpr size_t MAX_WS_PAYLOAD = 256UL * 1024UL * 1024UL;
 
-uint32_t rol32(uint32_t value, uint8_t shift) {
-  return (value << shift) | (value >> (32 - shift));
-}
+uint32_t rol32(uint32_t value, uint8_t shift) { return (value << shift) | (value >> (32 - shift)); }
 
 std::string lower(std::string value) {
-  std::transform(
-      value.begin(), value.end(), value.begin(),
-      [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+  std::transform(value.begin(), value.end(), value.begin(),
+                 [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
   return value;
 }
 
 std::string trim(std::string value) {
-  while (!value.empty() &&
-         std::isspace(static_cast<unsigned char>(value.front())))
-    value.erase(value.begin());
-  while (!value.empty() &&
-         std::isspace(static_cast<unsigned char>(value.back())))
-    value.pop_back();
+  while (!value.empty() && std::isspace(static_cast<unsigned char>(value.front()))) value.erase(value.begin());
+  while (!value.empty() && std::isspace(static_cast<unsigned char>(value.back()))) value.pop_back();
   return value;
 }
 
-bool recvAll(int fd, void *data, size_t len) {
-  auto *ptr = static_cast<uint8_t *>(data);
+bool recvAll(int fd, void* data, size_t len) {
+  auto* ptr = static_cast<uint8_t*>(data);
   while (len > 0) {
     const ssize_t got = ::recv(fd, ptr, len, 0);
-    if (got <= 0)
-      return false;
+    if (got <= 0) return false;
     ptr += got;
     len -= static_cast<size_t>(got);
   }
   return true;
 }
 
-bool sendAll(int fd, const void *data, size_t len) {
-  const auto *ptr = static_cast<const uint8_t *>(data);
+bool sendAll(int fd, const void* data, size_t len) {
+  const auto* ptr = static_cast<const uint8_t*>(data);
 #ifdef MSG_NOSIGNAL
   constexpr int sendFlags = MSG_NOSIGNAL;
 #else
@@ -66,8 +59,7 @@ bool sendAll(int fd, const void *data, size_t len) {
 #endif
   while (len > 0) {
     const ssize_t sent = ::send(fd, ptr, len, sendFlags);
-    if (sent <= 0)
-      return false;
+    if (sent <= 0) return false;
     ptr += sent;
     len -= static_cast<size_t>(sent);
   }
@@ -85,14 +77,12 @@ void setSocketTimeouts(int fd) {
 #endif
 }
 
-std::array<uint8_t, 20> sha1Digest(const std::string &input) {
+std::array<uint8_t, 20> sha1Digest(const std::string& input) {
   std::vector<uint8_t> message(input.begin(), input.end());
   const uint64_t bitLength = static_cast<uint64_t>(message.size()) * 8ULL;
   message.push_back(0x80);
-  while ((message.size() % 64) != 56)
-    message.push_back(0);
-  for (int i = 7; i >= 0; --i)
-    message.push_back(static_cast<uint8_t>((bitLength >> (i * 8)) & 0xff));
+  while ((message.size() % 64) != 56) message.push_back(0);
+  for (int i = 7; i >= 0; --i) message.push_back(static_cast<uint8_t>((bitLength >> (i * 8)) & 0xff));
 
   uint32_t h0 = 0x67452301;
   uint32_t h1 = 0xefcdab89;
@@ -104,13 +94,10 @@ std::array<uint8_t, 20> sha1Digest(const std::string &input) {
     uint32_t w[80] = {};
     for (int i = 0; i < 16; ++i) {
       const size_t idx = offset + static_cast<size_t>(i) * 4;
-      w[i] = (static_cast<uint32_t>(message[idx]) << 24) |
-             (static_cast<uint32_t>(message[idx + 1]) << 16) |
-             (static_cast<uint32_t>(message[idx + 2]) << 8) |
-             static_cast<uint32_t>(message[idx + 3]);
+      w[i] = (static_cast<uint32_t>(message[idx]) << 24) | (static_cast<uint32_t>(message[idx + 1]) << 16) |
+             (static_cast<uint32_t>(message[idx + 2]) << 8) | static_cast<uint32_t>(message[idx + 3]);
     }
-    for (int i = 16; i < 80; ++i)
-      w[i] = rol32(w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16], 1);
+    for (int i = 16; i < 80; ++i) w[i] = rol32(w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16], 1);
 
     uint32_t a = h0;
     uint32_t b = h1;
@@ -158,9 +145,8 @@ std::array<uint8_t, 20> sha1Digest(const std::string &input) {
   return digest;
 }
 
-std::string base64Encode(const uint8_t *data, size_t size) {
-  static constexpr char alphabet[] =
-      "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+std::string base64Encode(const uint8_t* data, size_t size) {
+  static constexpr char alphabet[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
   std::string out;
   out.reserve(((size + 2) / 3) * 4);
   for (size_t i = 0; i < size; i += 3) {
@@ -176,13 +162,13 @@ std::string base64Encode(const uint8_t *data, size_t size) {
   return out;
 }
 
-std::string websocketAcceptValue(const std::string &key) {
+std::string websocketAcceptValue(const std::string& key) {
   static constexpr char GUID[] = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
   const auto digest = sha1Digest(key + GUID);
   return base64Encode(digest.data(), digest.size());
 }
 
-bool sendWsTextFrame(int fd, const std::string &message) {
+bool sendWsTextFrame(int fd, const std::string& message) {
   std::vector<uint8_t> frame;
   frame.reserve(message.size() + 10);
   frame.push_back(0x81);
@@ -194,14 +180,13 @@ bool sendWsTextFrame(int fd, const std::string &message) {
     frame.push_back(static_cast<uint8_t>(message.size() & 0xff));
   } else {
     frame.push_back(127);
-    for (int i = 7; i >= 0; --i)
-      frame.push_back(static_cast<uint8_t>((message.size() >> (i * 8)) & 0xff));
+    for (int i = 7; i >= 0; --i) frame.push_back(static_cast<uint8_t>((message.size() >> (i * 8)) & 0xff));
   }
   frame.insert(frame.end(), message.begin(), message.end());
   return sendAll(fd, frame.data(), frame.size());
 }
 
-bool sendWsPongFrame(int fd, const std::vector<uint8_t> &payload) {
+bool sendWsPongFrame(int fd, const std::vector<uint8_t>& payload) {
   std::vector<uint8_t> frame;
   frame.reserve(payload.size() + 10);
   frame.push_back(0x8a);
@@ -219,47 +204,38 @@ struct WsFrame {
   std::vector<uint8_t> payload;
 };
 
-bool readWsFrame(int fd, WsFrame &frame) {
+bool readWsFrame(int fd, WsFrame& frame) {
   uint8_t header[2] = {};
-  if (!recvAll(fd, header, sizeof(header)))
-    return false;
+  if (!recvAll(fd, header, sizeof(header))) return false;
   frame.opcode = header[0] & 0x0f;
   const bool masked = (header[1] & 0x80) != 0;
   uint64_t len = header[1] & 0x7f;
   if (len == 126) {
     uint8_t ext[2] = {};
-    if (!recvAll(fd, ext, sizeof(ext)))
-      return false;
+    if (!recvAll(fd, ext, sizeof(ext))) return false;
     len = (static_cast<uint64_t>(ext[0]) << 8) | ext[1];
   } else if (len == 127) {
     uint8_t ext[8] = {};
-    if (!recvAll(fd, ext, sizeof(ext)))
-      return false;
+    if (!recvAll(fd, ext, sizeof(ext))) return false;
     len = 0;
-    for (uint8_t b : ext)
-      len = (len << 8) | b;
+    for (uint8_t b : ext) len = (len << 8) | b;
   }
-  if (len > MAX_WS_PAYLOAD)
-    return false;
+  if (len > MAX_WS_PAYLOAD) return false;
 
   uint8_t mask[4] = {};
-  if (masked && !recvAll(fd, mask, sizeof(mask)))
-    return false;
+  if (masked && !recvAll(fd, mask, sizeof(mask))) return false;
 
   frame.payload.assign(static_cast<size_t>(len), 0);
-  if (len > 0 && !recvAll(fd, frame.payload.data(), static_cast<size_t>(len)))
-    return false;
+  if (len > 0 && !recvAll(fd, frame.payload.data(), static_cast<size_t>(len))) return false;
   if (masked) {
-    for (size_t i = 0; i < frame.payload.size(); ++i)
-      frame.payload[i] ^= mask[i % 4];
+    for (size_t i = 0; i < frame.payload.size(); ++i) frame.payload[i] ^= mask[i % 4];
   }
   return true;
 }
-} // namespace
+}  // namespace
 
 struct WebSocketsServer::Impl {
-  explicit Impl(int serverPort)
-      : port(crosspoint_simulator::mapFirmwarePort(serverPort)) {}
+  explicit Impl(int serverPort) : port(crosspoint_simulator::mapFirmwarePort(serverPort)) {}
 
   struct Event {
     uint8_t num = 0;
@@ -302,8 +278,7 @@ struct WebSocketsServer::Impl {
     std::lock_guard<std::mutex> lock(clientsMutex);
     std::vector<int> out;
     out.reserve(clients.size());
-    for (const auto &client : clients)
-      out.push_back(client.second);
+    for (const auto& client : clients) out.push_back(client.second);
     return out;
   }
 
@@ -326,14 +301,12 @@ struct WebSocketsServer::Impl {
   }
 };
 
-WebSocketsServer::WebSocketsServer(int port)
-    : impl_(std::make_unique<Impl>(port)) {}
+WebSocketsServer::WebSocketsServer(int port) : impl_(std::make_unique<Impl>(port)) {}
 
 WebSocketsServer::~WebSocketsServer() { close(); }
 
 void WebSocketsServer::begin() {
-  if (impl_->active)
-    return;
+  if (impl_->active) return;
 
   impl_->fd = ::socket(AF_INET, SOCK_STREAM, 0);
   if (impl_->fd < 0) {
@@ -348,10 +321,8 @@ void WebSocketsServer::begin() {
   addr.sin_family = AF_INET;
   addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
   addr.sin_port = htons(impl_->port);
-  if (::bind(impl_->fd, reinterpret_cast<sockaddr *>(&addr), sizeof(addr)) !=
-      0) {
-    LOG_ERR("WS", "[SIM] WebSocket bind 127.0.0.1:%d failed: %s", impl_->port,
-            strerror(errno));
+  if (::bind(impl_->fd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) != 0) {
+    LOG_ERR("WS", "[SIM] WebSocket bind 127.0.0.1:%d failed: %s", impl_->port, strerror(errno));
     ::close(impl_->fd);
     impl_->fd = -1;
     return;
@@ -368,8 +339,7 @@ void WebSocketsServer::begin() {
     while (impl_->active) {
       const int client = ::accept(impl_->fd, nullptr, nullptr);
       if (client < 0) {
-        if (impl_->active)
-          LOG_ERR("WS", "[SIM] WebSocket accept failed: %s", strerror(errno));
+        if (impl_->active) LOG_ERR("WS", "[SIM] WebSocket accept failed: %s", strerror(errno));
         continue;
       }
       setSocketTimeouts(client);
@@ -398,11 +368,9 @@ void WebSocketsServer::begin() {
 
         std::map<std::string, std::string> headers;
         while (std::getline(headerStream, line)) {
-          if (!line.empty() && line.back() == '\r')
-            line.pop_back();
+          if (!line.empty() && line.back() == '\r') line.pop_back();
           const size_t colon = line.find(':');
-          if (colon == std::string::npos)
-            continue;
+          if (colon == std::string::npos) continue;
           headers[lower(line.substr(0, colon))] = trim(line.substr(colon + 1));
         }
 
@@ -416,8 +384,7 @@ void WebSocketsServer::begin() {
         response << "HTTP/1.1 101 Switching Protocols\r\n"
                  << "Upgrade: websocket\r\n"
                  << "Connection: Upgrade\r\n"
-                 << "Sec-WebSocket-Accept: "
-                 << websocketAcceptValue(keyIt->second) << "\r\n\r\n";
+                 << "Sec-WebSocket-Accept: " << websocketAcceptValue(keyIt->second) << "\r\n\r\n";
         if (!sendAll(client, response.str().data(), response.str().size())) {
           ::close(client);
           return;
@@ -431,12 +398,10 @@ void WebSocketsServer::begin() {
           if (frame.opcode == 0x1) {
             const size_t length = frame.payload.size();
             frame.payload.push_back(0);
-            impl_->pushEvent(
-                {num, WStype_TEXT, std::move(frame.payload), length});
+            impl_->pushEvent({num, WStype_TEXT, std::move(frame.payload), length});
           } else if (frame.opcode == 0x2) {
             const size_t length = frame.payload.size();
-            impl_->pushEvent(
-                {num, WStype_BIN, std::move(frame.payload), length});
+            impl_->pushEvent({num, WStype_BIN, std::move(frame.payload), length});
           } else if (frame.opcode == 0x8) {
             break;
           } else if (frame.opcode == 0x9) {
@@ -451,38 +416,30 @@ void WebSocketsServer::begin() {
     }
   });
 
-  LOG_DBG("WS", "[SIM] WebSocket server running at ws://127.0.0.1:%d/",
-          impl_->port);
+  LOG_DBG("WS", "[SIM] WebSocket server running at ws://127.0.0.1:%d/", impl_->port);
 }
 
 void WebSocketsServer::loop() {
-  if (!callback_)
-    return;
+  if (!callback_) return;
   auto events = impl_->drainEvents();
-  for (auto &event : events) {
-    uint8_t *payload = event.payload.empty() ? nullptr : event.payload.data();
+  for (auto& event : events) {
+    uint8_t* payload = event.payload.empty() ? nullptr : event.payload.data();
     callback_(event.num, event.type, payload, event.length);
   }
 }
 
-void WebSocketsServer::broadcastTXT(const String &txt) {
-  broadcastTXT(txt.c_str());
-}
+void WebSocketsServer::broadcastTXT(const String& txt) { broadcastTXT(txt.c_str()); }
 
-void WebSocketsServer::broadcastTXT(const char *txt) {
+void WebSocketsServer::broadcastTXT(const char* txt) {
   const std::string message = txt ? txt : "";
-  for (const int fd : impl_->clientFds())
-    sendWsTextFrame(fd, message);
+  for (const int fd : impl_->clientFds()) sendWsTextFrame(fd, message);
 }
 
-void WebSocketsServer::sendTXT(uint8_t num, const String &txt) {
-  sendTXT(num, txt.c_str());
-}
+void WebSocketsServer::sendTXT(uint8_t num, const String& txt) { sendTXT(num, txt.c_str()); }
 
-void WebSocketsServer::sendTXT(uint8_t num, const char *txt) {
+void WebSocketsServer::sendTXT(uint8_t num, const char* txt) {
   const int fd = impl_->clientFd(num);
-  if (fd >= 0)
-    sendWsTextFrame(fd, txt ? txt : "");
+  if (fd >= 0) sendWsTextFrame(fd, txt ? txt : "");
 }
 
 void WebSocketsServer::close() {
@@ -493,20 +450,17 @@ void WebSocketsServer::close() {
     impl_->fd = -1;
   }
 
-  for (const int fd : impl_->clientFds())
-    ::shutdown(fd, SHUT_RDWR);
+  for (const int fd : impl_->clientFds()) ::shutdown(fd, SHUT_RDWR);
   {
     std::lock_guard<std::mutex> lock(impl_->clientsMutex);
     impl_->clients.clear();
   }
 
-  if (impl_->acceptThread.joinable())
-    impl_->acceptThread.join();
+  if (impl_->acceptThread.joinable()) impl_->acceptThread.join();
   {
     std::lock_guard<std::mutex> lock(impl_->clientThreadsMutex);
-    for (auto &thread : impl_->clientThreads) {
-      if (thread.joinable())
-        thread.join();
+    for (auto& thread : impl_->clientThreads) {
+      if (thread.joinable()) thread.join();
     }
     impl_->clientThreads.clear();
   }

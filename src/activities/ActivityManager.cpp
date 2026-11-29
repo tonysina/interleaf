@@ -1,7 +1,5 @@
 #include "ActivityManager.h"
 
-
-
 #if CROSSINK_SCALABLE_FONTS
 #include <HalScalableFont.h>
 #endif
@@ -1081,7 +1079,6 @@ void ActivityManager::goToLibrary() {
   }
   replaceActivity(std::move(library));
 }
-
 
 void ActivityManager::goToBrowser() {
   const auto& servers = OPDS_STORE.getServers();

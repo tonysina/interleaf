@@ -233,7 +233,6 @@ void record(const Event event, const char* deviceName, const char* wakeRoute) {
   if (powerManager.getBatteryDiagnostics(sample)) append(event, deviceName, wakeRoute, sample);
 }
 
-
 }  // namespace BatteryDiagnosticLog
 
 #endif  // CROSSINK_BATTERY_DIAG_LOG

@@ -25,6 +25,7 @@ int progressWidth(const int width) {
 // built-in font. A long localized line moves only the estimates to a second
 // row, rather than clipping the last estimate.
 int timeLeftFont(const GfxRenderer& renderer, const char* text, const int width) {
+  // cppcheck-suppress useStlAlgorithm
   for (const int fontId : {UI_12_FONT_ID, UI_10_FONT_ID, SMALL_FONT_ID}) {
     if (renderer.getTextWidth(fontId, text) <= progressWidth(width)) return fontId;
   }

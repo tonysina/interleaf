@@ -16,7 +16,6 @@
 #include "fontIds.h"
 #include "util/ButtonNavigator.h"
 
-
 class OptionPopup {
  public:
 #ifdef SIMULATOR

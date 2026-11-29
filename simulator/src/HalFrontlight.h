@@ -6,8 +6,8 @@
 // unchanged; this class preserves the firmware-visible brightness, warmth, and
 // on/off state so the quick panel and persisted settings can be exercised.
 class HalFrontlight {
-public:
-  static HalFrontlight &getInstance();
+ public:
+  static HalFrontlight& getInstance();
 
   void begin(uint8_t brightness, uint8_t warmth, bool on);
 
@@ -22,7 +22,7 @@ public:
   uint8_t warmth() const;
   bool isOn() const;
 
-private:
+ private:
   uint8_t lastBrightness = 60;
   uint8_t lastWarmth = 50;
   bool lit = false;

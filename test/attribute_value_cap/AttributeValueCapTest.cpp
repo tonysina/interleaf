@@ -32,7 +32,8 @@ TEST(AttributeValueCap, CutsALongInlineImageToTheLimitAndKeepsTheTagWellFormed) 
   for (const size_t chunk : {1024U, 333U}) {
     uint32_t dropped = 0;
     const std::string out = filtered(page, chunk, &dropped);
-    const std::string expected = "<svg><image width=\"933\" href=\"" + value.substr(0, AttributeValueCap::kMaxValueBytes) +
+    const std::string expected = "<svg><image width=\"933\" href=\"" +
+                                 value.substr(0, AttributeValueCap::kMaxValueBytes) +
                                  "\" height = '10'/></svg><p>after</p>";
     EXPECT_EQ(out, expected) << chunk;
     EXPECT_EQ(dropped, value.size() - AttributeValueCap::kMaxValueBytes);

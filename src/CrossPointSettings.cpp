@@ -80,12 +80,8 @@ constexpr uint8_t SLEEP_SCREEN_STORAGE_ORDER_COUNT =
 static_assert(SLEEP_SCREEN_STORAGE_ORDER_COUNT == CrossPointSettings::SLEEP_SCREEN_MODE_COUNT,
               "Update sleep screen persisted-value mapping when adding modes");
 constexpr CrossPointSettings::FONT_SIZE READER_FONT_SIZE_STORAGE_ORDER[] = {
-    CrossPointSettings::TINY,
-    CrossPointSettings::SMALL,
-    CrossPointSettings::MEDIUM,
-    CrossPointSettings::LARGE,
-    CrossPointSettings::X_LARGE,
-    CrossPointSettings::XX_LARGE,
+    CrossPointSettings::TINY,  CrossPointSettings::SMALL,   CrossPointSettings::MEDIUM,
+    CrossPointSettings::LARGE, CrossPointSettings::X_LARGE, CrossPointSettings::XX_LARGE,
 };
 constexpr uint8_t SD_FONT_RANGE_POINT_SIZES[CrossPointSettings::SD_FONT_SIZE_RANGE_COUNT]
                                            [CrossPointSettings::SD_FONT_MAX_SIZE_STEPS] = {
@@ -363,9 +359,7 @@ void CrossPointSettings::validateReaderFrontButtonMapping(CrossPointSettings& se
 
 uint8_t CrossPointSettings::defaultUiScale() { return UI_SCALE_SMALL; }
 
-uint8_t CrossPointSettings::defaultIndexingMethod() {
-  return INDEXING_FULL_SECTION;
-}
+uint8_t CrossPointSettings::defaultIndexingMethod() { return INDEXING_FULL_SECTION; }
 
 uint8_t CrossPointSettings::sleepTimeoutEnumToMinutes(const uint8_t legacyValue) {
   switch (legacyValue) {

@@ -1,33 +1,27 @@
 #include "SimulatorLifecycle.h"
 
+#include <unistd.h>
+
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include <unistd.h>
 
 namespace {
 
-constexpr const char *kWakeReasonEnv = "CROSSPOINT_SIM_WAKE_REASON";
-constexpr const char *kInputScriptEnv = "CROSSPOINT_SIM_INPUT_SCRIPT";
-constexpr const char *kInputScriptAfterWakeEnv =
-    "CROSSPOINT_SIM_INPUT_SCRIPT_AFTER_WAKE";
-constexpr const char *kScreenshotsEnv = "CROSSPOINT_SIM_SCREENSHOTS";
-constexpr const char *kScreenshotsAfterWakeEnv =
-    "CROSSPOINT_SIM_SCREENSHOTS_AFTER_WAKE";
-constexpr const char *kInputScriptAfterRebootEnv =
-    "CROSSPOINT_SIM_INPUT_SCRIPT_AFTER_REBOOT";
-constexpr const char *kScreenshotsAfterRebootEnv =
-    "CROSSPOINT_SIM_SCREENSHOTS_AFTER_REBOOT";
-constexpr const char *kSilentRebootMagicEnv =
-    "CROSSPOINT_SIM_SILENT_REBOOT_MAGIC";
-constexpr const char *kSilentRebootTargetEnv =
-    "CROSSPOINT_SIM_SILENT_REBOOT_TARGET";
-constexpr const char *kSilentRebootPayloadEnv =
-    "CROSSPOINT_SIM_SILENT_REBOOT_PAYLOAD";
-char **gArgv = nullptr;
+constexpr const char* kWakeReasonEnv = "CROSSPOINT_SIM_WAKE_REASON";
+constexpr const char* kInputScriptEnv = "CROSSPOINT_SIM_INPUT_SCRIPT";
+constexpr const char* kInputScriptAfterWakeEnv = "CROSSPOINT_SIM_INPUT_SCRIPT_AFTER_WAKE";
+constexpr const char* kScreenshotsEnv = "CROSSPOINT_SIM_SCREENSHOTS";
+constexpr const char* kScreenshotsAfterWakeEnv = "CROSSPOINT_SIM_SCREENSHOTS_AFTER_WAKE";
+constexpr const char* kInputScriptAfterRebootEnv = "CROSSPOINT_SIM_INPUT_SCRIPT_AFTER_REBOOT";
+constexpr const char* kScreenshotsAfterRebootEnv = "CROSSPOINT_SIM_SCREENSHOTS_AFTER_REBOOT";
+constexpr const char* kSilentRebootMagicEnv = "CROSSPOINT_SIM_SILENT_REBOOT_MAGIC";
+constexpr const char* kSilentRebootTargetEnv = "CROSSPOINT_SIM_SILENT_REBOOT_TARGET";
+constexpr const char* kSilentRebootPayloadEnv = "CROSSPOINT_SIM_SILENT_REBOOT_PAYLOAD";
+char** gArgv = nullptr;
 
-void promoteAfterWakeValue(const char *target, const char *afterWake) {
-  const char *value = std::getenv(afterWake);
+void promoteAfterWakeValue(const char* target, const char* afterWake) {
+  const char* value = std::getenv(afterWake);
   if (value) {
     setenv(target, value, 1);
   } else {
@@ -36,7 +30,7 @@ void promoteAfterWakeValue(const char *target, const char *afterWake) {
   unsetenv(afterWake);
 }
 
-uint32_t readToken(const char *name) {
+uint32_t readToken(const char* name) {
   const char* value = std::getenv(name);
   return value ? static_cast<uint32_t>(std::strtoul(value, nullptr, 10)) : 0;
 }
@@ -59,14 +53,14 @@ void clearSilentRebootToken() {
   _exit(1);
 }
 
-} // namespace
+}  // namespace
 
 namespace SimulatorLifecycle {
 
-void initProcessArgs(char **argv) { gArgv = argv; }
+void initProcessArgs(char** argv) { gArgv = argv; }
 
 WakeReason consumeWakeReason() {
-  const char *value = std::getenv(kWakeReasonEnv);
+  const char* value = std::getenv(kWakeReasonEnv);
   if (!value) {
     return WakeReason::None;
   }
@@ -118,4 +112,4 @@ void restoreSilentRebootToken(uint32_t& magic, uint32_t& target, uint32_t& paylo
   reexec();
 }
 
-} // namespace SimulatorLifecycle
+}  // namespace SimulatorLifecycle

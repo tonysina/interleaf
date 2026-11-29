@@ -11,11 +11,11 @@
 
 extern void setup();
 extern void loop();
-extern HalDisplay display; // defined in main.cpp
-void simulatorHeapStartCounting(); // SimulatorHeapHooks.cpp
+extern HalDisplay display;          // defined in main.cpp
+void simulatorHeapStartCounting();  // SimulatorHeapHooks.cpp
 void simulatorHeapDumpLive();       // SimulatorHeapHooks.cpp
 
-int main(int argc, char **argv) {
+int main(int argc, char** argv) {
   SimulatorLifecycle::initProcessArgs(argv);
   simulatorHeapStartCounting();
   simStackCheckStartup();

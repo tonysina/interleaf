@@ -34,6 +34,4 @@ inline bool deviceUsesSideButtonHintGutters(const HalGPIO& gpio) {
 // and Confirm remain available on-screen. X4 Classic has the same two edge
 // buttons plus a separate four-button front cluster, so it has the same escape
 // path without a touchscreen.
-inline bool deviceSupportsSideButtonChord(const HalGPIO& gpio) {
-  return gpio.hasTouch();
-}
+inline bool deviceSupportsSideButtonChord(const HalGPIO& gpio) { return gpio.hasTouch(); }

@@ -55,9 +55,7 @@ ScreenInsets HalScreenCalibration::defaults() {
   return ScreenInsets{};
 }
 
-PanelLayout HalScreenCalibration::panelLayout() {
-  return {};
-}
+PanelLayout HalScreenCalibration::panelLayout() { return {}; }
 
 ScreenInsets HalScreenCalibration::load() {
   ScreenInsets result = defaults();
