@@ -1,0 +1,4 @@
+add_executable(AttributeValueCapTest AttributeValueCapTest.cpp)
+target_link_libraries(AttributeValueCapTest PRIVATE GTest::gtest_main)
+target_include_directories(AttributeValueCapTest PRIVATE ${REPO_ROOT}/lib/Epub/Epub/parsers)
+gtest_discover_tests(AttributeValueCapTest)

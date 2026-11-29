@@ -2721,7 +2721,9 @@ void XMLCALL ChapterHtmlSlimParser::startElement(void* userData, const XML_Char*
 
     TableColumnLayout::Plan columnPlan;
     if (self->activeParser && self->parseFile_) {
-      const XML_Index opening = XML_GetCurrentByteIndex(self->activeParser);
+      // Expat counts the bytes it was given; add back the attribute bytes cut before it to get the file offset.
+      const XML_Index parsed = XML_GetCurrentByteIndex(self->activeParser);
+      const XML_Index opening = parsed < 0 ? parsed : parsed + static_cast<XML_Index>(self->attributeCap_.droppedBytes());
       const size_t resume = self->parseFile_.position();
       if (opening >= 0 && self->parseFile_.seek(static_cast<size_t>(opening))) {
         const int inset = tableBlockStyle.totalHorizontalInset();
@@ -5023,6 +5025,7 @@ bool ChapterHtmlSlimParser::beginParse() {
   malformedMarkupTruncated = false;
   inputCrc_ = 0;
   inputCrcLength_ = 0;
+  attributeCap_ = AttributeValueCap{};
   malformedInputCrcLength_ = 0;
   malformedInputCrc_ = 0;
   htmlEnded_ = false;
@@ -5182,7 +5185,14 @@ ChapterHtmlSlimParser::ParseStatus ChapterHtmlSlimParser::parseStep() {
   }
 
   const bool done = parseFileSize_ > 0 ? knownEnd : bytesAvailable == 0;
-  const XML_Status parseStatus = XML_ParseBuffer(activeParser, readCount, done);
+  // After the CRC (which covers the source bytes): cut over-long attribute values before expat buffers them.
+  const uint32_t droppedBefore = attributeCap_.droppedBytes();
+  const int parseCount = static_cast<int>(attributeCap_.filter(static_cast<char*>(buf), static_cast<size_t>(readCount)));
+  if (attributeCap_.droppedBytes() != droppedBefore && droppedBefore == 0) {
+    LOG_INF("EHP", "Cutting attribute values over %u bytes (inline image data) at offset %u",
+            unsigned(AttributeValueCap::kMaxValueBytes), unsigned(parseFileOffset_));
+  }
+  const XML_Status parseStatus = XML_ParseBuffer(activeParser, parseCount, done);
   if (cssParser && cssParser->hasCacheLookupFailure()) {
     LOG_ERR("EHP", "CSS rule read failed during chapter layout");
     return ParseStatus::Error;

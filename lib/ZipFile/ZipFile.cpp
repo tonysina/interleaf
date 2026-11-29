@@ -641,47 +641,57 @@ bool ZipFile::loadZipDetails() {
     return false;  // Minimum EOCD size is 22 bytes
   }
 
-  // We scan the last 1KB (or the whole file if smaller) for the EOCD signature
-  // 0x06054b50 is stored as 0x50, 0x4b, 0x05, 0x06 in little-endian
-  const int scanRange = fileSize > 1024 ? 1024 : fileSize;
-  const auto buffer = static_cast<uint8_t*>(malloc(scanRange));
+  // Scan backwards for the EOCD signature (0x06054b50, little-endian "PK\5\6") in 1 KB windows, up to the
+  // format's limit (a 64 KB comment + the 22-byte record): some EPUBs carry stray bytes after the record.
+  // Windows overlap by 21 bytes so a record across a window edge is not missed.
+  constexpr size_t kWindow = 1024;
+  constexpr size_t kRecord = 22;
+  const size_t searchStart = fileSize > 65535 + kRecord ? fileSize - (65535 + kRecord) : 0;
+  const auto buffer = static_cast<uint8_t*>(malloc(kWindow));
   if (!buffer) {
     LOG_ERR("ZIP", "Failed to allocate memory for EOCD scan buffer");
     return false;
   }
 
-  if (!file.seek(fileSize - scanRange) || file.read(buffer, scanRange) != scanRange) {
-    LOG_ERR("ZIP", "Failed to read ZIP end-of-directory record");
-    free(buffer);
-    return false;
-  }
-
-  // Scan backwards for the signature
-  int foundOffset = -1;
-  for (int i = scanRange - 22; i >= 0; i--) {
-    constexpr uint32_t signature = 0x06054b50;
-    uint32_t candidate = 0;
-    memcpy(&candidate, buffer + i, sizeof(candidate));
-    if (candidate == signature) {
-      foundOffset = i;
+  bool found = false;
+  size_t windowEnd = fileSize;
+  while (!found && windowEnd >= searchStart + kRecord) {
+    const size_t windowStart = windowEnd - searchStart > kWindow ? windowEnd - kWindow : searchStart;
+    const size_t length = windowEnd - windowStart;
+    if (!file.seek(windowStart) || file.read(buffer, length) != static_cast<int>(length)) {
+      LOG_ERR("ZIP", "Failed to read ZIP end-of-directory record");
+      free(buffer);
+      return false;
+    }
+    for (size_t i = length - kRecord + 1; i-- > 0;) {
+      constexpr uint32_t signature = 0x06054b50;
+      uint32_t candidate = 0;
+      memcpy(&candidate, buffer + i, sizeof(candidate));
+      if (candidate != signature) continue;
+      // Relative positions within EOCD: 10 total entries (2 bytes), 12 central directory size (4 bytes),
+      // 16 central directory offset (4 bytes). A signature inside stray bytes is skipped when its directory
+      // would start at or after it; a directory that is only cut short still opens (its intact entries read).
+      memcpy(&zipDetails.totalEntries, buffer + i + 10, sizeof(zipDetails.totalEntries));
+      memcpy(&zipDetails.centralDirSize, buffer + i + 12, sizeof(zipDetails.centralDirSize));
+      memcpy(&zipDetails.centralDirOffset, buffer + i + 16, sizeof(zipDetails.centralDirOffset));
+      const size_t eocdOffset = windowStart + i;
+      if (zipDetails.centralDirOffset >= eocdOffset) continue;
+      zipDetails.eocdOffset = eocdOffset;
+      found = true;
       break;
     }
+    if (windowStart == searchStart) break;
+    windowEnd = windowStart + kRecord - 1;
   }
 
-  if (foundOffset == -1) {
+  if (!found) {
     LOG_ERR("ZIP", "EOCD signature not found in zip file");
     free(buffer);
     return false;
   }
-
-  // Now extract the values we need from the EOCD record
-  // Relative positions within EOCD:
-  // Offset 10: Total number of entries (2 bytes)
-  // Offset 16: Offset of start of central directory with respect to the starting disk number (4 bytes)
-  memcpy(&zipDetails.totalEntries, buffer + foundOffset + 10, sizeof(zipDetails.totalEntries));
-  memcpy(&zipDetails.centralDirOffset, buffer + foundOffset + 16, sizeof(zipDetails.centralDirOffset));
-  memcpy(&zipDetails.centralDirSize, buffer + foundOffset + 12, sizeof(zipDetails.centralDirSize));
-  zipDetails.eocdOffset = fileSize - scanRange + static_cast<size_t>(foundOffset);
+  if (fileSize - zipDetails.eocdOffset > kWindow) {
+    LOG_INF("ZIP", "ZIP end record is %u bytes before the end of the file", unsigned(fileSize - zipDetails.eocdOffset));
+  }
   zipDetails.isSet = true;
 
   free(buffer);

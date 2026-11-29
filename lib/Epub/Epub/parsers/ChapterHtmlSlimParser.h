@@ -1,4 +1,5 @@
 #pragma once
+#include "AttributeValueCap.h"
 #include <Arena.h>
 #include <HalStorage.h>
 #include <ZipFile.h>
@@ -149,6 +150,7 @@ class ChapterHtmlSlimParser {
   uint32_t previewElementOrdinal = 0;
   bool malformedMarkupTruncated = false;
   bool trackMalformedInputCrc_ = false;
+  AttributeValueCap attributeCap_;  // keeps expat's buffer small: see AttributeValueCap.h
   uint32_t inputCrc_ = 0;
   uint32_t inputCrcLength_ = 0;
   uint32_t malformedInputCrcLength_ = 0;

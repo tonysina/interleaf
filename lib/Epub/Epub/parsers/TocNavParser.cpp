@@ -39,8 +39,10 @@ size_t TocNavParser::write(const uint8_t* buffer, const size_t size) {
 
     const auto toRead = remainingInBuffer < 1024 ? remainingInBuffer : 1024;
     memcpy(buf, currentBufferPos, toRead);
+    // Inline images in nav.xhtml would make expat ask for one buffer the size of the whole tag.
+    const auto parseCount = attributeCap_.filter(static_cast<char*>(buf), toRead);
 
-    if (XML_ParseBuffer(parser, static_cast<int>(toRead), remainingSize == toRead) == XML_STATUS_ERROR) {
+    if (XML_ParseBuffer(parser, static_cast<int>(parseCount), remainingSize == toRead) == XML_STATUS_ERROR) {
       LOG_DBG("NAV", "Parse error at line %lu: %s", XML_GetCurrentLineNumber(parser),
               XML_ErrorString(XML_GetErrorCode(parser)));
       destroyXmlParser(parser);

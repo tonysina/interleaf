@@ -413,3 +413,28 @@ TEST_F(ZipCentralDirectory, ColdIndexMemberUsesSameSinkFailureAndEarlyStopRules)
   ASSERT_TRUE(zip.close());
   EXPECT_FALSE(zip.readOpenMemberToStream(expected.name.c_str(), member, probe, 8, true));
 }
+
+// Some EPUBs carry stray bytes after the end-of-central-directory record (Ken Grimwood's Replay has 1,866).
+TEST_F(ZipCentralDirectory, FindsTheEndRecordBehindStrayTrailingBytes) {
+  for (const size_t trailing : {0U, 1023U, 1866U, 5000U, 60000U}) {
+    auto bytes = buildZip(entries);
+    for (size_t i = 0; i < trailing; ++i) bytes.push_back(static_cast<uint8_t>(i * 31));
+    // A signature inside the stray bytes must not be taken for the record (its offsets point past it).
+    if (trailing >= 100) {
+      const uint8_t fake[22] = {0x50, 0x4b, 0x05, 0x06, 0, 0, 0, 0, 1, 0, 1, 0, 0xff, 0xff, 0xff, 0x7f, 0xff, 0xff, 0xff, 0x7f, 0, 0};
+      std::copy(std::begin(fake), std::end(fake), bytes.end() - 50);
+    }
+    Storage.put(path, bytes);
+    size_t size = 0;
+    ASSERT_TRUE(ZipFile(path).getInflatedFileSize(entries[3].name.c_str(), &size)) << trailing << " trailing bytes";
+    EXPECT_EQ(size, entries[3].data.size());
+  }
+}
+
+TEST_F(ZipCentralDirectory, GivesUpBeyondTheFormatsSearchLimit) {
+  auto bytes = buildZip(entries);
+  bytes.insert(bytes.end(), 65535 + 22 + 1, static_cast<uint8_t>(0));
+  Storage.put(path, bytes);
+  size_t size = 0;
+  EXPECT_FALSE(ZipFile(path).getInflatedFileSize(entries[3].name.c_str(), &size));
+}

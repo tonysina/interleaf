@@ -1,4 +1,5 @@
 #pragma once
+#include "AttributeValueCap.h"
 #include <Print.h>
 #include <expat.h>
 
@@ -22,6 +23,7 @@ class TocNavParser final : public Print {
   const std::string& baseContentPath;
   size_t remainingSize;
   XML_Parser parser = nullptr;
+  AttributeValueCap attributeCap_;
   ParserState state = START;
   BookMetadataCache* cache;
 
