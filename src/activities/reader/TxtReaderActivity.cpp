@@ -1126,9 +1126,15 @@ bool TxtReaderActivity::loadPageIndexCache() {
   pageOffsets.clear();
   pageOffsets.reserve(numPages);
 
+  // A save cut short (power loss) leaves fewer offsets than numPages: rebuild instead of reading garbage.
   for (uint32_t i = 0; i < numPages; i++) {
     uint32_t offset;
-    serialization::readPod(f, offset);
+    if (!serialization::tryReadPod(f, offset) || offset > fileSize) {
+      LOG_ERR("TRS", "Page index cache truncated or corrupt at page %u, rebuilding", i);
+      pageOffsets.clear();
+      f.close();
+      return false;
+    }
     pageOffsets.push_back(offset);
   }
 
