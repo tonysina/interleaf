@@ -103,7 +103,7 @@ void WebDAVHandler::raw(WebServer& server, const String& uri, HTTPRaw& raw) {
       _putOk = false;
       return;
     }
-    // shortcut: a chunked PUT has no Content-Length and is not checked; check per chunk if clients send those.
+    // A chunked PUT has no Content-Length (0 here); the ESP32 WebServer then reads no body (Parsing.cpp), so 0 is safe.
     if (!uploadFitsOnCard(server.clientContentLength())) {
       LOG_ERR("DAV", "PUT rejected: %zu bytes do not fit on the SD card", server.clientContentLength());
       _putErrorStatus = 507;

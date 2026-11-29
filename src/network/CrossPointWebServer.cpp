@@ -2678,6 +2678,12 @@ void CrossPointWebServer::handleFontUploadData() {
         fontUpload.errorStatus = 423;
         break;
       }
+      // Content-Length covers the file plus multipart framing; 0 (unknown) skips the check.
+      if (!uploadFitsOnCard(server->clientContentLength())) {
+        LOG_ERR("WEB", "Not enough SD space for font upload");
+        fontUpload.errorStatus = 507;
+        break;
+      }
       if (!FontInstaller::isValidFamilyName(family.c_str())) {
         LOG_ERR("WEB", "Invalid font family name: %s", family.c_str());
         break;
