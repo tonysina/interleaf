@@ -124,6 +124,9 @@ struct StorageStub {
 bool readNormalizedPath(char* path, size_t) { strcpy(path, "/test.bin"); return true; }
 bool ensureFileTransferAllowed() { return true; }
 bool isProtectedPath(const char*) { return false; }
+namespace protectedpaths {
+bool isSensitivePath(const char*, bool, bool) { return false; }
+}  // namespace protectedpaths
 bool isDirectory(const char*, bool& result) { result = false; return true; }
 uint32_t esp_rom_crc32_le(uint32_t crc, const uint8_t*, uint32_t) { return crc; }
 void yield() {}

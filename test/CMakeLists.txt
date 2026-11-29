@@ -164,6 +164,8 @@ add_test(NAME TransferReliabilityRegression
   COMMAND ${Python3_EXECUTABLE} ${REPO_ROOT}/test/scripts/test_transfer_reliability.py)
 add_test(NAME UsbDriveStorageRegression
   COMMAND ${Python3_EXECUTABLE} ${REPO_ROOT}/scripts/test_usb_drive_storage.py)
+add_test(NAME UsbSerialTransferRegression
+  COMMAND ${Python3_EXECUTABLE} ${REPO_ROOT}/scripts/test_usb_serial_transfer.py)
 add_test(NAME ReaderCopyRegression
   COMMAND ${Python3_EXECUTABLE} ${REPO_ROOT}/test/scripts/test_reader_copy_regressions.py)
 add_test(NAME WebDavGetRegression
