@@ -20,6 +20,7 @@
 #include "ProtectedPaths.h"
 #include "activities/boot_sleep/ImageFolderIndex.h"
 #include "util/BookCacheUtils.h"
+#include "util/BookMoveUtils.h"
 
 namespace {
 constexpr const auto& PUT_STAGE = FilePublication::DAV_STAGE;
@@ -677,6 +678,44 @@ void WebDAVHandler::handleMove(WebServer& s) {
     s.send(409, "text/plain", "Move a protected book to an unused filename");
     return;
   }
+  const std::string_view sourceName(srcPath.c_str());
+  const bool sourceIsBook =
+      !sourceIsDirectory && (FsHelpers::hasEpubExtension(sourceName) || FsHelpers::hasXtcExtension(sourceName) ||
+                             FsHelpers::hasTxtExtension(sourceName) || FsHelpers::hasMarkdownExtension(sourceName));
+  // Replacing would attach the destination's saved progress to the moved book.
+  if (dstExists && sourceIsBook) {
+    s.send(409, "text/plain", "Move a book to an unused filename");
+    return;
+  }
+  if (sourceIsBook) {
+    // Same path as the web /rename: progress, stats, recents, bookmarks and clippings follow the book.
+    const auto migration =
+        BookMoveUtils::renameFilePreservingBookState(std::string(srcPath.c_str()), std::string(dstPath.c_str()));
+    if (migration == BookMoveUtils::RenameMigrationResult::InvalidBookType) {
+      s.send(409, "text/plain", "Moving a book cannot change its file type");
+      return;
+    }
+    if (migration == BookMoveUtils::RenameMigrationResult::DestinationStateExists) {
+      s.send(409, "text/plain", "Destination filename has saved reading data");
+      return;
+    }
+    if (migration == BookMoveUtils::RenameMigrationResult::RolledBack) {
+      s.send(500, "text/plain", "Move failed");
+      return;
+    }
+    ImageFolderIndex::invalidateForPath(srcPath.c_str());
+    sdFontSystem.markRegistryDirtyForPath(srcPath.c_str());
+    ImageFolderIndex::invalidateForPath(dstPath.c_str());
+    sdFontSystem.markRegistryDirtyForPath(dstPath.c_str());
+    if (migration == BookMoveUtils::RenameMigrationResult::KeepRenamed) {
+      LOG_ERR("DAV", "Move kept new path after incomplete state rollback: %s", dstPath.c_str());
+      s.send(500, "text/plain", "File moved, but some saved references could not be updated");
+      return;
+    }
+    s.send(201);
+    return;
+  }
+  // shortcut: books inside a moved directory keep their state under the old paths; walk the tree if folder moves matter.
   const bool success = dstExists ? FilePublication::publish(srcPath.c_str(), dstPath.c_str(), true, false)
                                  : bookkey::moveFile(srcPath.c_str(), dstPath.c_str());
 

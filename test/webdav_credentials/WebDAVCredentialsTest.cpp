@@ -129,7 +129,7 @@ struct HalFile {
 struct StorageMock {
   std::map<std::string, Node> files;
   std::map<std::string, std::string> aliases;
-  std::set<std::string> failOpen, failRename;
+  std::set<std::string> failOpen, failRename, failRead;
   int mutations = 0;
   // Model FAT name spelling and alias resolution independently of the policy.
   std::string canonical(const std::string& path) const {
@@ -223,6 +223,7 @@ uint64_t HalFile::fileSize64() const { return size(); }
 uint64_t HalFile::position() const { return cursor; }
 int HalFile::available() const { return size() - cursor; }
 int HalFile::read(void* buffer, size_t length) {
+  if (Storage.failRead.count(path)) return -1;
   length = std::min(length, size() - cursor);
   memcpy(buffer, Storage.files.at(path).data.data() + cursor, length);
   cursor += length;
@@ -254,6 +255,13 @@ DirectoryEntryVisibility directoryEntryVisibility(const char*, const char*) {
 bool checkFileExtension(const String& path, const char* ext) { return path.endsWith(ext); }
 bool hasEpubExtension(const String& path) { return path.endsWith(".epub"); }
 bool hasTxtExtension(const String& path) { return path.endsWith(".txt"); }
+bool endsWith(std::string_view path, std::string_view ext) {
+  return path.size() >= ext.size() && path.substr(path.size() - ext.size()) == ext;
+}
+bool hasEpubExtension(std::string_view path) { return endsWith(path, ".epub"); }
+bool hasTxtExtension(std::string_view path) { return endsWith(path, ".txt"); }
+bool hasXtcExtension(std::string_view path) { return endsWith(path, ".xtc"); }
+bool hasMarkdownExtension(std::string_view path) { return endsWith(path, ".md"); }
 bool hasJpgExtension(const String& path) { return path.endsWith(".jpg"); }
 bool hasPngExtension(const String& path) { return path.endsWith(".png"); }
 bool hasGifExtension(const String& path) { return path.endsWith(".gif"); }
@@ -279,6 +287,15 @@ bool moveFile(const char* from, const char* to) {
   return Storage.rename(from, to);
 }
 }  // namespace bookkey
+namespace BookMoveUtils {
+enum class RenameMigrationResult { Success, RolledBack, KeepRenamed, InvalidBookType, DestinationStateExists };
+int stateMoves = 0;
+RenameMigrationResult renameFilePreservingBookState(const std::string& from, const std::string& to) {
+  ++stateMoves;
+  return bookkey::moveFile(from.c_str(), to.c_str()) ? RenameMigrationResult::Success
+                                                     : RenameMigrationResult::RolledBack;
+}
+}  // namespace BookMoveUtils
 #include "Production.inc"
 
 void reset() {
@@ -290,6 +307,7 @@ void reset() {
   bookkey::sidecars.clear();
   bookkey::moves = 0;
   bookkey::sidecarChecks = 0;
+  BookMoveUtils::stateMoves = 0;
   Storage.files = {{"/", {true, ""}},
                    {"/.crosspoint", {true, ""}},
                    {"/.crosspoint/wifi.json", {false, "secret"}},
@@ -398,17 +416,36 @@ int main() {
   assert(Storage.mutations == 0 && bookkey::moves == 0 && FilePublication::recoverCalls == 1 &&
          bookkey::sidecarChecks == 1);
   assert(request(handler, HTTP_MOVE, "/books/book.epub", "/books/new.epub").status == 201);
-  assert(bookkey::moves == 1);
+  assert(bookkey::moves == 1 && BookMoveUtils::stateMoves == 1);
   reset();
-  // Existing replacement rollback stays intact.
+  // Issue #1: a book's progress, stats and annotations follow a MOVE; replacing another file with a book is refused
+  // because the destination's saved state would attach to it.
   Storage.files["/books/target.epub"] = {false, "original"};
+  assert(request(handler, HTTP_MOVE, "/books/book.epub", "/books/target.epub").status == 409);
+  assert(Storage.files.at("/books/target.epub").data == "original" && BookMoveUtils::stateMoves == 0);
   Storage.failRename.insert("/books/book.epub");
-  assert(request(handler, HTTP_MOVE, "/books/book.epub", "/books/target.epub").status == 500);
-  assert(Storage.files.at("/books/target.epub").data == "original");
+  assert(request(handler, HTTP_MOVE, "/books/book.epub", "/books/moved.epub").status == 500);
+  assert(Storage.exists("/books/book.epub") && !Storage.exists("/books/moved.epub"));
+  reset();
+  // Non-book replacement keeps the publish path and its rollback.
+  Storage.files["/books/a.bin"] = {false, "new"};
+  Storage.files["/books/b.bin"] = {false, "original"};
+  Storage.failRename.insert("/books/a.bin");
+  assert(request(handler, HTTP_MOVE, "/books/a.bin", "/books/b.bin").status == 500);
+  assert(Storage.files.at("/books/b.bin").data == "original");
   Storage.failRename.clear();
-  assert(request(handler, HTTP_MOVE, "/books/book.epub", "/books/target.epub").status == 204);
-  assert(Storage.files.at("/books/target.epub").data == "book");
+  assert(request(handler, HTTP_MOVE, "/books/a.bin", "/books/b.bin").status == 204);
+  assert(Storage.files.at("/books/b.bin").data == "new" && BookMoveUtils::stateMoves == 0);
+  assert(request(handler, HTTP_MOVE, "/books/book.epub", "/books/target.epub").status == 201);
+  assert(BookMoveUtils::stateMoves == 1);
   assert(request(handler, HTTP_COPY, "/books/target.epub", "/books/copy.epub").status == 201);
+  // Issue #3: a source read error fails the COPY and keeps the existing destination.
+  Storage.files["/books/copy.epub"] = {false, "kept"};
+  Storage.failRead.insert("/books/target.epub");
+  assert(request(handler, HTTP_COPY, "/books/target.epub", "/books/copy.epub").status == 500);
+  assert(Storage.files.at("/books/copy.epub").data == "kept");
+  assert(!Storage.exists("/.crosspoint/xfer/dav-copy/books/copy.epub"));
+  Storage.failRead.clear();
   assert(request(handler, HTTP_DELETE, "/books/copy.epub").status == 204);
   reset();
   FilePublication::recoverSucceeds = false;

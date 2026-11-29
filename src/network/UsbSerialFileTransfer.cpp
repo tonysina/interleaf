@@ -15,7 +15,6 @@ extern GfxRenderer renderer;
 
 #include <AppVersion.h>
 #include <Arduino.h>
-#include <BookKey.h>
 #include <FsHelpers.h>
 #include <HalStorage.h>
 #include <LibraryBuilder.h>
@@ -35,6 +34,7 @@ extern GfxRenderer renderer;
 #include "CrossPointState.h"
 #include "activities/boot_sleep/ImageFolderIndex.h"
 #include "util/BookCacheUtils.h"
+#include "util/BookMoveUtils.h"
 
 
 namespace UsbSerialFileTransfer {
@@ -690,22 +690,25 @@ void handleRename() {
     return;
   }
 
-  if (bookkey::moveFile(src, dst)) {
-    library::invalidateLibraryIndex();
-    clearCachesForPath(src);
-    if (!clearBookCachePreservingUserState(dst, true)) {
-      LOG_ERR("USB", "File moved but cache refresh failed: %s", dst);
-      writeLine("ERR:cache_refresh_failed\n");
-      return;
-    }
-    ImageFolderIndex::invalidateForPath(src);
-    sdFontSystem.markRegistryDirtyForPath(src);
-    ImageFolderIndex::invalidateForPath(dst);
-    sdFontSystem.markRegistryDirtyForPath(dst);
-    writeLine("OK\n");
-  } else {
+  // Same path as the web /rename: progress, stats, recents, bookmarks and clippings follow the book.
+  const auto migration = BookMoveUtils::renameFilePreservingBookState(src, dst);
+  if (migration == BookMoveUtils::RenameMigrationResult::InvalidBookType ||
+      migration == BookMoveUtils::RenameMigrationResult::DestinationStateExists ||
+      migration == BookMoveUtils::RenameMigrationResult::RolledBack) {
     writeLine("ERR:rename_failed\n");
+    return;
   }
+  library::invalidateLibraryIndex();
+  ImageFolderIndex::invalidateForPath(src);
+  sdFontSystem.markRegistryDirtyForPath(src);
+  ImageFolderIndex::invalidateForPath(dst);
+  sdFontSystem.markRegistryDirtyForPath(dst);
+  if (migration == BookMoveUtils::RenameMigrationResult::KeepRenamed) {
+    LOG_ERR("USB", "Rename kept new path after incomplete state rollback: %s", dst);
+    writeLine("ERR:state_not_updated\n");
+    return;
+  }
+  writeLine("OK\n");
 }
 
 void handleRead() {
