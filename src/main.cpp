@@ -107,6 +107,7 @@ inline esp_sleep_wakeup_cause_t esp_sleep_get_wakeup_cause() { return ESP_SLEEP_
 #include "activities/boot_sleep/ChargingBookPreparation.h"
 #include "activities/boot_sleep/ImageFolderIndex.h"
 #include "activities/home/BookActions.h"
+#include "activities/keyboard/KeyboardActivity.h"
 #include "activities/reader/KOReaderSyncActivity.h"
 #include "activities/reader/ReaderUtils.h"
 #include "activities/reader/ReadingStatsUtils.h"
@@ -521,6 +522,8 @@ bool silentRestartToNetwork(const NetworkBootTarget target, const uint32_t paylo
 }
 
 bool silentRestartToManageFonts() { return silentRestartToNetwork(NetworkBootTarget::MANAGE_FONTS); }
+
+bool silentRestartToKeyboardMode() { return silentRestartToNetwork(NetworkBootTarget::KEYBOARD); }
 
 static uint32_t encodeKOReaderSyncOrientation(const uint8_t orientation) {
   return orientation < CrossPointSettings::ORIENTATION_COUNT ? static_cast<uint32_t>(orientation) + 1 : 0;
@@ -1568,6 +1571,19 @@ void setup() {
         }
         break;
       }
+      case NetworkBootTarget::KEYBOARD: {
+        // Bluetooth keyboard mode: pairing and a type-to-test area. The radio
+        // start check (81,920 B free + 32 KiB block) runs inside the activity.
+        auto keyboardActivity = makeUniqueNoThrow<KeyboardActivity>(renderer, mappedInputManager);
+        if (keyboardActivity) {
+          activityManager.replaceActivity(std::move(keyboardActivity));
+          launched = true;
+        } else {
+          LOG_ERR("MAIN", "OOM: keyboard mode activity after minimal boot (free=%u maxAlloc=%u)", ESP.getFreeHeap(),
+                  ESP.getMaxAllocHeap());
+        }
+        break;
+      }
     }
     if (!launched) {
       LOG_ERR("MAIN", "Minimal network boot target failed; returning home");
@@ -1627,11 +1643,9 @@ void setup() {
   allowSleepAt = millis() + 2000;
 }
 
-
 // Adapted from Justin Mitchell, CrossPoint #4494. The A4 driver keeps panel
 // power on for 500 ms after a completed refresh, regardless of input activity.
-static void idleDisplayWhileAwake() {
-}
+static void idleDisplayWhileAwake() {}
 
 void loop() {
   static unsigned long maxLoopDuration = 0;

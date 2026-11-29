@@ -28,6 +28,7 @@ enum class SettingAction {
   ScreenCalibration,
   KOReaderSync,
   OPDSBrowser,
+  BluetoothKeyboard,
   DisplaySleepScreen,
   DisplayFrontlight,
   ReaderFontOptions,

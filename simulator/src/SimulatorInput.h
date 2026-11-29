@@ -2,5 +2,20 @@
 
 // Convert SDL window coordinates back into the panel-native normalized frame
 // expected by the firmware's GfxRenderer::tapToLogical().
-void simulatorWindowPointToPanelNormalized(int windowX, int windowY, float &nx,
-                                           float &ny);
+void simulatorWindowPointToPanelNormalized(int windowX, int windowY, float& nx, float& ny);
+
+// Capture queue for the Bluetooth keyboard mode (simulator only). While
+// capture is on, HalGPIO's SDL event loop and the scripted `KEY:` input push
+// host keystrokes here instead of the device's own keyboard; the fake radio
+// (src/KeyboardRadio.cpp) pops them into KeyEvents. Buttons keep working in
+// parallel: keys that double as button presses are delivered to both.
+namespace simulatorKeyboard {
+// Special key codes, mirroring keyboardradio::SpecialKey; 0 = a character.
+enum : int { None = 0, Enter, Backspace, Tab, Escape, Left, Right, Up, Down };
+void captureSet(bool enabled);
+bool capturing();
+// Dropped while capture is off or the queue is full. `ch` = printable ASCII or
+// 0 for a special key.
+void push(char ch, int special);
+bool pop(char& ch, int& special);
+}  // namespace simulatorKeyboard

@@ -18,6 +18,10 @@ enum class NetworkBootTarget : uint32_t {
   FILE_TRANSFER = 6,
   MANAGE_FONTS = 7,
   DOWNLOAD_ASSETS = 8,
+  // Not network at all, but it rides the same minimal-boot path: no reader
+  // fonts and the smaller render stack, which is exactly what the ~49 KB
+  // Bluetooth stack needs to fit (PLAN.md phase 4).
+  KEYBOARD = 9,
 };
 
 constexpr bool isNetworkBootTargetValue(const uint32_t value) {
@@ -28,6 +32,7 @@ constexpr bool isNetworkBootTargetValue(const uint32_t value) {
     case NetworkBootTarget::FILE_TRANSFER:
     case NetworkBootTarget::MANAGE_FONTS:
     case NetworkBootTarget::DOWNLOAD_ASSETS:
+    case NetworkBootTarget::KEYBOARD:
       return true;
   }
   return false;
@@ -38,7 +43,8 @@ static_assert(isNetworkBootTargetValue(static_cast<uint32_t>(NetworkBootTarget::
                   isNetworkBootTargetValue(static_cast<uint32_t>(NetworkBootTarget::KOREADER_AUTH)) &&
                   isNetworkBootTargetValue(static_cast<uint32_t>(NetworkBootTarget::FILE_TRANSFER)) &&
                   isNetworkBootTargetValue(static_cast<uint32_t>(NetworkBootTarget::MANAGE_FONTS)) &&
-                  isNetworkBootTargetValue(static_cast<uint32_t>(NetworkBootTarget::DOWNLOAD_ASSETS)),
+                  isNetworkBootTargetValue(static_cast<uint32_t>(NetworkBootTarget::DOWNLOAD_ASSETS)) &&
+                  isNetworkBootTargetValue(static_cast<uint32_t>(NetworkBootTarget::KEYBOARD)),
               "Every network boot target must pass RTC target validation");
 
 bool silentRestart();                                            // home screen
@@ -47,6 +53,7 @@ bool silentRestartToReader(bool cleanImageBaseOnEntry = false);  // currently-op
 bool restartToHomeAfterStorageHandoff();
 bool silentRestartToNetwork(NetworkBootTarget target, uint32_t payload = 0);
 bool silentRestartToManageFonts();
+bool silentRestartToKeyboardMode();
 
 void armSilentRestartReaderPageBuild(const std::string& bookPath, uint16_t spineIndex, uint16_t targetPage,
                                      bool autoPageTurnActive);
