@@ -14,7 +14,7 @@ extern HalClock halClock;
 class HalClock {
   bool _available = false;
 
-public:
+ public:
   enum DateFormat : uint8_t {
     MONTH_DAY_YEAR_LONG = 0,
     DAY_MONTH_YEAR_LONG = 1,
@@ -30,15 +30,10 @@ public:
 
   void begin();
   bool isAvailable() const { return _available; }
-  bool getTime(uint8_t &hour, uint8_t &minute) const;
-  bool getDateTime(uint16_t &year, uint8_t &month, uint8_t &day, uint8_t &hour,
-                   uint8_t &minute) const;
-  bool formatTime(char *buf, size_t bufSize,
-                  uint8_t utcOffsetQuarterHoursBiased = 48,
-                  bool use12Hour = false) const;
-  bool formatDate(char *buf, size_t bufSize,
-                  uint8_t utcOffsetQuarterHoursBiased = 48,
-                  DateFormat dateFormat = MONTH_DAY_YEAR_LONG,
-                  char numericSeparator = '/') const;
+  bool getTime(uint8_t& hour, uint8_t& minute) const;
+  bool getDateTime(uint16_t& year, uint8_t& month, uint8_t& day, uint8_t& hour, uint8_t& minute) const;
+  bool formatTime(char* buf, size_t bufSize, uint8_t utcOffsetQuarterHoursBiased = 48, bool use12Hour = false) const;
+  bool formatDate(char* buf, size_t bufSize, uint8_t utcOffsetQuarterHoursBiased = 48,
+                  DateFormat dateFormat = MONTH_DAY_YEAR_LONG, char numericSeparator = '/') const;
   bool syncFromNTP();
 };

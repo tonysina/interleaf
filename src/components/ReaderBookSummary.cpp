@@ -26,6 +26,7 @@ int progressWidth(const int width) {
 // row, rather than clipping the last estimate.
 int timeLeftFont(const GfxRenderer& renderer, const char* text, const int width) {
   for (const int fontId : {UI_12_FONT_ID, UI_10_FONT_ID, SMALL_FONT_ID}) {
+    // cppcheck-suppress useStlAlgorithm
     if (renderer.getTextWidth(fontId, text) <= progressWidth(width)) return fontId;
   }
   return 0;

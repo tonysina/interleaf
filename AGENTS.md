@@ -160,7 +160,7 @@ SDK.
   - `PLATFORMIO_BUILD_DIR=.pio/build-sim pio run -e simulator-X3` for simulator-facing UI and reader work.
   - `pio run -e default` for the X3 firmware.
   - `pio check -e default --fail-on-defect low --fail-on-defect medium --fail-on-defect high` for static analysis.
-  - `find src lib include test -name "*.cpp" -o -name "*.h" | xargs clang-format -i` for formatting touched C++ files.
+  - `PATH="$(dirname "$(uvx --from 'clang-format==21.*' which clang-format)"):$PATH" bin/clang-format-fix -g` to format changed C++ files. CI checks with clang-format 21; Homebrew's newer one formats some files differently.
 - For crash debugging, check serial logs, internal heap with `ESP.getFreeHeap()` and `ESP.getMaxAllocHeap()`, task stack high-water marks, and whether cache files need clearing.
 - Hardware verification should mention the concrete device path to test, expected UI/log behavior, and any cache reset needed.
 

@@ -17,12 +17,12 @@
 // same draw callback contract as bitbank2/JPEGDEC. This is a preview aid, not
 // a hardware-accurate e-ink decode path.
 
-#include "SimulatorImageDecode.h"
-
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <vector>
+
+#include "SimulatorImageDecode.h"
 
 // Scale options passed to decode()
 #define JPEG_SCALE_EIGHTH 4
@@ -38,14 +38,14 @@
 #define JPEG_MODE_PROGRESSIVE 1
 
 struct JPEGFILE {
-  void *fHandle;
+  void* fHandle;
   int32_t iPos;
   int32_t iSize;
 };
 
 struct JPEGDRAW {
-  void *pUser;
-  uint8_t *pPixels;
+  void* pUser;
+  uint8_t* pPixels;
   int x;
   int y;
   int iWidth;
@@ -53,16 +53,15 @@ struct JPEGDRAW {
   int iWidthUsed;
 };
 
-using JPEG_DRAW_CALLBACK = int (*)(JPEGDRAW *);
-using JPEG_OPEN_CALLBACK = void *(*)(const char *, int32_t *);
-using JPEG_CLOSE_CALLBACK = void (*)(void *);
-using JPEG_READ_CALLBACK = int32_t (*)(JPEGFILE *, uint8_t *, int32_t);
-using JPEG_SEEK_CALLBACK = int32_t (*)(JPEGFILE *, int32_t);
+using JPEG_DRAW_CALLBACK = int (*)(JPEGDRAW*);
+using JPEG_OPEN_CALLBACK = void* (*)(const char*, int32_t*);
+using JPEG_CLOSE_CALLBACK = void (*)(void*);
+using JPEG_READ_CALLBACK = int32_t (*)(JPEGFILE*, uint8_t*, int32_t);
+using JPEG_SEEK_CALLBACK = int32_t (*)(JPEGFILE*, int32_t);
 
 class JPEGDEC {
-public:
-  int open(const char *filename, JPEG_OPEN_CALLBACK openCb,
-           JPEG_CLOSE_CALLBACK closeCb, JPEG_READ_CALLBACK readCb,
+ public:
+  int open(const char* filename, JPEG_OPEN_CALLBACK openCb, JPEG_CLOSE_CALLBACK closeCb, JPEG_READ_CALLBACK readCb,
            JPEG_SEEK_CALLBACK, JPEG_DRAW_CALLBACK drawCb) {
     image_ = simulator_image::DecodedImage{};
     drawCb_ = drawCb;
@@ -74,7 +73,7 @@ public:
     }
 
     int32_t size = 0;
-    void *handle = openCb(filename, &size);
+    void* handle = openCb(filename, &size);
     if (!handle || size <= 0) {
       if (handle) {
         closeCb(handle);
@@ -87,8 +86,7 @@ public:
     JPEGFILE file{handle, 0, size};
     int32_t totalRead = 0;
     while (totalRead < size) {
-      const int32_t bytesRead =
-          readCb(&file, encoded.data() + totalRead, size - totalRead);
+      const int32_t bytesRead = readCb(&file, encoded.data() + totalRead, size - totalRead);
       if (bytesRead <= 0) {
         break;
       }
@@ -97,9 +95,7 @@ public:
     closeCb(handle);
 
     if (totalRead <= 0 ||
-        !simulator_image::decodeImageBytes(encoded.data(),
-                                           static_cast<size_t>(totalRead), 1,
-                                           image_)) {
+        !simulator_image::decodeImageBytes(encoded.data(), static_cast<size_t>(totalRead), 1, image_)) {
       lastError_ = -1;
       return 0;
     }
@@ -112,10 +108,9 @@ public:
   int getLastError() const { return lastError_; }
   int getJPEGType() const { return JPEG_MODE_BASELINE; }
   void setPixelType(int) {}
-  void setUserPointer(void *user) { user_ = user; }
+  void setUserPointer(void* user) { user_ = user; }
   int decode(int, int, int scaleOption) {
-    if (!drawCb_ || image_.pixels.empty() || image_.width <= 0 ||
-        image_.height <= 0) {
+    if (!drawCb_ || image_.pixels.empty() || image_.width <= 0 || image_.height <= 0) {
       lastError_ = -1;
       return 0;
     }
@@ -135,8 +130,7 @@ public:
 
     for (int y = 0; y < scaledHeight; ++y) {
       const int srcY = std::min(y * scaleDenom, image_.height - 1);
-      const uint8_t *srcRow =
-          image_.pixels.data() + static_cast<size_t>(srcY) * image_.width;
+      const uint8_t* srcRow = image_.pixels.data() + static_cast<size_t>(srcY) * image_.width;
       for (int x = 0; x < scaledWidth; ++x) {
         const int srcX = std::min(x * scaleDenom, image_.width - 1);
         row[static_cast<size_t>(x)] = srcRow[srcX];
@@ -159,10 +153,10 @@ public:
     return 1;
   }
 
-private:
+ private:
   simulator_image::DecodedImage image_;
   JPEG_DRAW_CALLBACK drawCb_{nullptr};
-  void *user_{nullptr};
+  void* user_{nullptr};
   int lastError_{0};
 };
 #endif

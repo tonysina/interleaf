@@ -1,20 +1,20 @@
 #include <HalStorage.h>
 #include <dirent.h>
+#include <sys/statvfs.h>
+#include <unistd.h>
 
 #include <cassert>
 #include <cerrno>
 #include <cstdlib>
 #include <fstream>
 #include <string>
-#include <sys/statvfs.h>
-#include <unistd.h>
 
 // Only HalStorage.cpp is compiled with readdir redirected here. Exercise the
 // real iterator against a deterministic POSIX I/O error, not an always-false
 // shim.
 static bool failNextRead = false;
 static bool failNextOpenDirectory = false;
-extern "C" DIR *simulatorTestOpenDirectory(const char *path) {
+extern "C" DIR* simulatorTestOpenDirectory(const char* path) {
   if (failNextOpenDirectory) {
     failNextOpenDirectory = false;
     errno = EACCES;
@@ -22,7 +22,7 @@ extern "C" DIR *simulatorTestOpenDirectory(const char *path) {
   }
   return opendir(path);
 }
-extern "C" struct dirent *simulatorTestReadDirectory(DIR *dir) {
+extern "C" struct dirent* simulatorTestReadDirectory(DIR* dir) {
   if (failNextRead) {
     failNextRead = false;
     errno = EIO;
@@ -31,14 +31,13 @@ extern "C" struct dirent *simulatorTestReadDirectory(DIR *dir) {
   return readdir(dir);
 }
 
-int main(int argc, char **argv) {
+int main(int argc, char** argv) {
   assert(argc == 2);
   assert(setenv("CROSSPOINT_SIM_SD", argv[1], 1) == 0);
   assert(Storage.begin());
   struct statvfs capacity{};
   assert(statvfs(argv[1], &capacity) == 0);
-  assert(Storage.totalBytes() ==
-         uint64_t(capacity.f_blocks) * capacity.f_frsize);
+  assert(Storage.totalBytes() == uint64_t(capacity.f_blocks) * capacity.f_frsize);
   assert(Storage.usedBytes() <= Storage.totalBytes());
   const auto missingRoot = std::string(argv[1]) + "/missing-capacity-root";
   assert(setenv("CROSSPOINT_SIM_SD", missingRoot.c_str(), 1) == 0);
@@ -47,7 +46,7 @@ int main(int argc, char **argv) {
   assert(Storage.mkdir("/empty"));
   auto directory = Storage.open("/empty");
   assert(directory.isDirectory());
-  errno = EIO; // A stale errno must not turn ordinary EOF into an error.
+  errno = EIO;  // A stale errno must not turn ordinary EOF into an error.
   assert(!directory.openNextFile());
   assert(!directory.iterationFailed());
   failNextRead = true;

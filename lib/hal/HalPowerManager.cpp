@@ -11,8 +11,6 @@
 
 #include "HalGPIO.h"
 
-
-
 HalPowerManager powerManager;  // Singleton instance
 
 namespace {
@@ -169,8 +167,6 @@ void HalPowerManager::startDeepSleep(HalGPIO& gpio) const {
   gpio_deep_sleep_hold_en();
   esp_deep_sleep_start();
 }
-
-
 
 bool HalPowerManager::readBatteryPercentage(uint16_t& percent) const {
   static const BatteryMonitor battery;

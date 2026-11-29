@@ -1,9 +1,10 @@
 #pragma once
-#include "../SimulatorStackCheck.h"
 #include <condition_variable>
 #include <memory>
 #include <mutex>
 #include <thread>
+
+#include "../SimulatorStackCheck.h"
 
 #define pdTRUE 1
 #define pdFALSE 0
@@ -23,12 +24,12 @@ struct SimPortMux {
   std::recursive_mutex mtx;
 };
 typedef SimPortMux portMUX_TYPE;
-#define portMUX_INITIALIZER_UNLOCKED                                           \
-  {                                                                            \
+#define portMUX_INITIALIZER_UNLOCKED \
+  {                                  \
   }
 
-inline void taskENTER_CRITICAL(portMUX_TYPE *mux) { mux->mtx.lock(); }
-inline void taskEXIT_CRITICAL(portMUX_TYPE *mux) { mux->mtx.unlock(); }
+inline void taskENTER_CRITICAL(portMUX_TYPE* mux) { mux->mtx.lock(); }
+inline void taskEXIT_CRITICAL(portMUX_TYPE* mux) { mux->mtx.unlock(); }
 #define portENTER_CRITICAL(mux) taskENTER_CRITICAL(mux)
 #define portEXIT_CRITICAL(mux) taskEXIT_CRITICAL(mux)
 
@@ -43,12 +44,12 @@ struct SimTaskHandle {
   std::condition_variable cv;
   uint32_t notifyCount = 0;
   std::thread::id id;
-  const char *name = "sim-task";
-  void *stackReservation = nullptr; // device heap charge for a dynamically created task's stack
+  const char* name = "sim-task";
+  void* stackReservation = nullptr;  // device heap charge for a dynamically created task's stack
 };
 // Static task allocation is an ESP-IDF storage contract. The simulator uses
 // std::thread instead, but provides these placeholders so firmware using that
 // API builds against the same interface.
 typedef uint32_t StackType_t;
 struct StaticTask_t {};
-typedef SimTaskHandle *TaskHandle_t;
+typedef SimTaskHandle* TaskHandle_t;

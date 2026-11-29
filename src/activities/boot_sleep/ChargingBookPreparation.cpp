@@ -50,9 +50,7 @@ bool restoreFrameSnapshot(GfxRenderer& renderer) {
 }  // namespace
 
 ChargingBookPreparation::ChargingBookPreparation()
-    : shortWake(SETTINGS.shortPowerPressWakes()),
-      wakeArmed(!gpio.isPressed(HalGPIO::BTN_POWER)) {
-}
+    : shortWake(SETTINGS.shortPowerPressWakes()), wakeArmed(!gpio.isPressed(HalGPIO::BTN_POWER)) {}
 
 bool ChargingBookPreparation::hasExternalPower() {
 #ifndef SIMULATOR

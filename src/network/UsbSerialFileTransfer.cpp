@@ -32,11 +32,10 @@ extern GfxRenderer renderer;
 
 #include "CrossPointSettings.h"
 #include "CrossPointState.h"
-#include "activities/boot_sleep/ImageFolderIndex.h"
 #include "UploadSpace.h"
+#include "activities/boot_sleep/ImageFolderIndex.h"
 #include "util/BookCacheUtils.h"
 #include "util/BookMoveUtils.h"
-
 
 namespace UsbSerialFileTransfer {
 namespace {

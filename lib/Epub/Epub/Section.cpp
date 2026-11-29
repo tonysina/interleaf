@@ -38,7 +38,8 @@ class SdPageIndexSpill final : public SectionPageIndexSpill {
   bool writeChunk(const size_t chunkIndex, const void* data, const size_t bytes) override {
     if (!opened_) {
       opened_ = true;
-      file_ = Storage.open(path_.c_str(), O_RDWR | O_CREAT);  // chunks are written before they are read: stale bytes are never used
+      file_ = Storage.open(path_.c_str(),
+                           O_RDWR | O_CREAT);  // chunks are written before they are read: stale bytes are never used
     }
     return file_ && file_.seek(chunkIndex * bytes) && file_.write(data, bytes) == bytes;
   }

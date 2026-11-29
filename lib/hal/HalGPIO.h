@@ -131,7 +131,6 @@ class HalGPIO {
 #endif
   void setSharedConfirmPowerShortPressEmitsPower(bool enabled);
 
-
   // Verify the physical power button through debounce, then require a long
   // hold when the saved shortcut does not permit short-press wake.
   // Returns true if verification succeeded, false if device should return to sleep.
@@ -145,7 +144,6 @@ class HalGPIO {
   // to a direct probe so setup-time callers still report external power.
   bool isUsbConnectedCached() const;
   bool isUsbHostConnected() const;
-
 
   // Returns true once per edge (plug or unplug) since the last update()
   bool wasUsbStateChanged() const;

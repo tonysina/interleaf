@@ -7,9 +7,7 @@
 #include "CrossPointSettings.h"
 #include "util/QuickLockTrigger.h"
 
-inline HalDisplay::RefreshMode manualScreenRefreshMode() {
-  return HalDisplay::FULL_REFRESH;
-}
+inline HalDisplay::RefreshMode manualScreenRefreshMode() { return HalDisplay::FULL_REFRESH; }
 
 inline bool isPowerButtonActionAvailableOutsideReader(const CrossPointSettings::SHORT_PWRBTN action) {
   switch (action) {

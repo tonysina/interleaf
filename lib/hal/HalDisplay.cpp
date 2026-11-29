@@ -41,8 +41,7 @@ HalDisplay::HalDisplay() : einkDisplay(EPD_SCLK, EPD_MOSI, EPD_CS, EPD_DC, EPD_R
 
 HalDisplay::~HalDisplay() {}
 
-void HalDisplay::startBegin() {
-}
+void HalDisplay::startBegin() {}
 
 void HalDisplay::beginHardware() {
   HalSpiBus::Lock spiLock;

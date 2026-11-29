@@ -1287,8 +1287,8 @@ TEST(EpubTextGrayscaleTest, PairedRendererPreservesScaledGlyphsAndTextDecoration
     renderer.drawScaledCodepoint(1, 'A', EpdFontFamily::REGULAR, 45, 38, 640);
     renderer.invertRect(60, 20, 3, 11);
   };
-  for (const auto orientation : {GfxRenderer::Portrait, GfxRenderer::LandscapeClockwise,
-                                 GfxRenderer::PortraitInverted, GfxRenderer::LandscapeCounterClockwise}) {
+  for (const auto orientation : {GfxRenderer::Portrait, GfxRenderer::LandscapeClockwise, GfxRenderer::PortraitInverted,
+                                 GfxRenderer::LandscapeCounterClockwise}) {
     renderer.setOrientation(orientation);
     for (uint8_t darkness = 0; darkness <= 2; ++darkness) {
       const GfxRenderer::TextDarknessScope shade(renderer, darkness);

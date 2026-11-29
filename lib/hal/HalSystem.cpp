@@ -20,7 +20,6 @@
 #include "esp_private/hw_stack_guard.h"
 #endif
 
-
 #if CONFIG_IDF_TARGET_ARCH_XTENSA
 #include "esp_cpu_utils.h"
 #include "xtensa/corebits.h"

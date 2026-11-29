@@ -421,7 +421,8 @@ TEST_F(ZipCentralDirectory, FindsTheEndRecordBehindStrayTrailingBytes) {
     for (size_t i = 0; i < trailing; ++i) bytes.push_back(static_cast<uint8_t>(i * 31));
     // A signature inside the stray bytes must not be taken for the record (its offsets point past it).
     if (trailing >= 100) {
-      const uint8_t fake[22] = {0x50, 0x4b, 0x05, 0x06, 0, 0, 0, 0, 1, 0, 1, 0, 0xff, 0xff, 0xff, 0x7f, 0xff, 0xff, 0xff, 0x7f, 0, 0};
+      const uint8_t fake[22] = {0x50, 0x4b, 0x05, 0x06, 0,    0,    0,    0,    1,    0, 1,
+                                0,    0xff, 0xff, 0xff, 0x7f, 0xff, 0xff, 0xff, 0x7f, 0, 0};
       std::copy(std::begin(fake), std::end(fake), bytes.end() - 50);
     }
     Storage.put(path, bytes);

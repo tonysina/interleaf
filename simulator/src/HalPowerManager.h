@@ -10,19 +10,19 @@
 #include "HalGPIO.h"
 
 class HalPowerManager;
-extern HalPowerManager powerManager; // Singleton
+extern HalPowerManager powerManager;  // Singleton
 
 class HalPowerManager {
-  int normalFreq = 0; // MHz
+  int normalFreq = 0;  // MHz
   bool isLowPower = false;
 
   enum LockMode { None, NormalSpeed };
   LockMode currentLockMode = None;
-  SemaphoreHandle_t modeMutex = nullptr; // Protect access to currentLockMode
+  SemaphoreHandle_t modeMutex = nullptr;  // Protect access to currentLockMode
 
-public:
-  static constexpr int LOW_POWER_FREQ = 10;                   // MHz
-  static constexpr unsigned long IDLE_POWER_SAVING_MS = 3000; // ms
+ public:
+  static constexpr int LOW_POWER_FREQ = 10;                    // MHz
+  static constexpr unsigned long IDLE_POWER_SAVING_MS = 3000;  // ms
 
   void begin();
 
@@ -31,7 +31,7 @@ public:
 
   // Setup wake up GPIO and enter deep sleep
   // Should be called inside main loop() to handle the currentLockMode
-  void startDeepSleep(HalGPIO &gpio) const;
+  void startDeepSleep(HalGPIO& gpio) const;
 
   // Get battery percentage (range 0-100)
   uint16_t getBatteryPercentage() const;
@@ -44,14 +44,14 @@ public:
     friend class HalPowerManager;
     bool valid = false;
 
-  public:
+   public:
     explicit Lock();
     ~Lock();
 
     // Non-copyable and non-movable
-    Lock(const Lock &) = delete;
-    Lock &operator=(const Lock &) = delete;
-    Lock(Lock &&) = delete;
-    Lock &operator=(Lock &&) = delete;
+    Lock(const Lock&) = delete;
+    Lock& operator=(const Lock&) = delete;
+    Lock(Lock&&) = delete;
+    Lock& operator=(Lock&&) = delete;
   };
 };

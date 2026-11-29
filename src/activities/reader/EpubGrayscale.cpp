@@ -133,7 +133,8 @@ bool runTiledGrayscalePass(GfxRenderer& renderer, const Page& page, const int fo
 #endif
     }
 #if defined(CROSSINK_MEMORY_TEST)
-    if (usePsramPlanes && msbPlaneBuf && needsTextGrayscale && !needsImageGrayscale && !renderer.grayPlanesAreAbsolute()) {
+    if (usePsramPlanes && msbPlaneBuf && needsTextGrayscale && !needsImageGrayscale &&
+        !renderer.grayPlanesAreAbsolute()) {
       renderer.setRenderMode(GfxRenderer::GRAYSCALE_LSB);
       renderer.beginGrayPairTarget(lsbPlaneBuf.get(), msbPlaneBuf.get());
       renderer.clearScreen(0x00);
@@ -143,7 +144,8 @@ bool runTiledGrayscalePass(GfxRenderer& renderer, const Page& page, const int fo
 #endif
     {
       if (!renderPlaneToBuffer(GfxRenderer::GRAYSCALE_LSB, lsbPlaneBuf.get())) return failedImageReplay();
-      if (msbPlaneBuf && !renderPlaneToBuffer(GfxRenderer::GRAYSCALE_MSB, msbPlaneBuf.get())) return failedImageReplay();
+      if (msbPlaneBuf && !renderPlaneToBuffer(GfxRenderer::GRAYSCALE_MSB, msbPlaneBuf.get()))
+        return failedImageReplay();
     }
 
     renderer.waitRefreshComplete();

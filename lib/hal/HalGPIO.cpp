@@ -7,12 +7,11 @@
 #include <SPI.h>
 #include <XteinkDetect.h>
 #include <esp_sleep.h>
+#include <soc/usb_serial_jtag_reg.h>
 
 #include <algorithm>
 
 #include "InputWake.h"
-
-#include <soc/usb_serial_jtag_reg.h>
 
 // Global HalGPIO instance
 HalGPIO gpio;

@@ -220,10 +220,10 @@ TEST(SectionPageIndexSpill, LongChapterKeepsOnlyResidentChunksAndReadsOldPagesBa
 
   const size_t chunks = (count + TestIndex::kEntriesPerChunk - 1) / TestIndex::kEntriesPerChunk;
   EXPECT_EQ(spill.chunks.size(), chunks - TestIndex::kResidentChunks);
-  for (size_t i = 0; i < count; ++i) expectEntry(index[i], i);           // in order: one read per spilled chunk
+  for (size_t i = 0; i < count; ++i) expectEntry(index[i], i);  // in order: one read per spilled chunk
   EXPECT_EQ(spill.reads, chunks - TestIndex::kResidentChunks);
-  for (size_t i = count; i-- > 0;) expectEntry(index[i], i);             // backwards
-  expectEntry(index[3], 3);                                              // random after a far read
+  for (size_t i = count; i-- > 0;) expectEntry(index[i], i);  // backwards
+  expectEntry(index[3], 3);                                   // random after a far read
   expectEntry(index[count - 1], count - 1);
   EXPECT_FALSE(index.ioFailed());
 
@@ -232,7 +232,10 @@ TEST(SectionPageIndexSpill, LongChapterKeepsOnlyResidentChunksAndReadsOldPagesBa
   size_t first = 0, last = index.size();
   while (first < last) {
     const size_t middle = first + (last - first) / 2;
-    if (index[middle].paragraphIndex < target) first = middle + 1; else last = middle;
+    if (index[middle].paragraphIndex < target)
+      first = middle + 1;
+    else
+      last = middle;
   }
   EXPECT_EQ(first, 500U);
 }
