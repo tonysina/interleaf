@@ -35,6 +35,7 @@
 #include "RecentBookProgress.h"
 #include "RecentBooksStore.h"
 #include "SavedItemsHomeActivity.h"
+#include "SilentRestart.h"
 #include "components/UITheme.h"
 #include "components/themes/dashboard/DashboardTheme.h"
 #include "components/themes/lyra/LyraCarouselTheme.h"
@@ -59,6 +60,7 @@ enum class HomeMenuAction {
   Library,
   ReadingStats,
   Bookmarks,
+  Notes,
   FileTransfer,
   Settings,
 };
@@ -242,6 +244,7 @@ void appendHomeMenuItems(HomeMenuEntries& items, bool hasReadingStats, bool hasB
     items.push({savedItemsLabel(hasBookmarks, hasClippings), BookmarkIcon, HomeMenuAction::Bookmarks});
   }
 
+  items.push({tr(STR_NOTES), Text, HomeMenuAction::Notes});
   items.push({tr(STR_FILE_TRANSFER), Transfer, HomeMenuAction::FileTransfer});
   items.push({tr(STR_SETTINGS_TITLE), Settings, HomeMenuAction::Settings});
 }
@@ -1681,6 +1684,11 @@ void HomeActivity::loop() {
         break;
       case HomeMenuAction::Bookmarks:
         onSavedItemsOpen();
+        break;
+      case HomeMenuAction::Notes:
+        // Notes mode pairs a Bluetooth keyboard; it needs its own clean-heap
+        // boot, exactly like File Transfer.
+        silentRestartToKeyboardMode();
         break;
       case HomeMenuAction::FileTransfer:
         onFileTransferOpen();
