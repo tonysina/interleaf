@@ -18,6 +18,7 @@
 
 #include "CrossPointSettings.h"
 #include "ProtectedPaths.h"
+#include "UploadSpace.h"
 #include "activities/boot_sleep/ImageFolderIndex.h"
 #include "util/BookCacheUtils.h"
 #include "util/BookMoveUtils.h"
@@ -99,6 +100,13 @@ void WebDAVHandler::raw(WebServer& server, const String& uri, HTTPRaw& raw) {
     }
     if (!FilePublication::recover()) {
       _putErrorStatus = 500;
+      _putOk = false;
+      return;
+    }
+    // shortcut: a chunked PUT has no Content-Length and is not checked; check per chunk if clients send those.
+    if (!uploadFitsOnCard(server.clientContentLength())) {
+      LOG_ERR("DAV", "PUT rejected: %zu bytes do not fit on the SD card", server.clientContentLength());
+      _putErrorStatus = 507;
       _putOk = false;
       return;
     }
@@ -465,6 +473,10 @@ void WebDAVHandler::handlePut(WebServer& s) {
 
   if (_putErrorStatus == 423) {
     s.send(423, "text/plain", "A file transfer is in progress");
+    return;
+  }
+  if (_putErrorStatus == 507) {
+    s.send(507, "text/plain", "Not enough space on the SD card");
     return;
   }
   if (_putErrorStatus) {

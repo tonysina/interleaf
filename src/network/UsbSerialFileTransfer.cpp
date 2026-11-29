@@ -33,6 +33,7 @@ extern GfxRenderer renderer;
 #include "CrossPointSettings.h"
 #include "CrossPointState.h"
 #include "activities/boot_sleep/ImageFolderIndex.h"
+#include "UploadSpace.h"
 #include "util/BookCacheUtils.h"
 #include "util/BookMoveUtils.h"
 
@@ -475,6 +476,10 @@ void handleWrite() {
   if (!ensureFileTransferAllowed()) return;
   if (strcmp(path, "/") == 0 || isProtectedPath(path) || protectedpaths::isSensitivePath(path, true, true)) {
     writeLine("ERR:protected_path\n");
+    return;
+  }
+  if (!uploadFitsOnCard(expectedSize)) {
+    writeLine("ERR:no_space\n");
     return;
   }
 

@@ -23,6 +23,7 @@ with tempfile.TemporaryDirectory(prefix='crossink-webdav-') as folder:
         without_includes('lib/FsHelpers/TransferWriteCheckpoint.h') + '\n' +
         without_includes('src/network/ProtectedPaths.h') + '\n' +
         'namespace FsHelpers {\n' + normalise + '\n}\n' +
+        without_includes('src/network/UploadSpace.h') + '\n' +
         without_includes('src/network/WebDAVHandler.h') + '\n' +
         without_includes('src/network/WebDAVHandler.cpp'))
     executable = folder / 'test'

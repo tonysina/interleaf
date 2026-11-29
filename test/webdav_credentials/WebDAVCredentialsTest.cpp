@@ -81,7 +81,8 @@ struct WebServer {
   void sendContent(const String& content) { body += content; }
   void sendHeader(const char*, const char*) {}
   void setContentLength(size_t) {}
-  size_t clientContentLength() const { return 0; }
+  size_t contentLength = 0;
+  size_t clientContentLength() const { return contentLength; }
   NetworkClient& client() { return socket; }
   static String urlDecode(const String& value) {
     String result;
@@ -131,6 +132,9 @@ struct StorageMock {
   std::map<std::string, std::string> aliases;
   std::set<std::string> failOpen, failRename, failRead;
   int mutations = 0;
+  uint64_t cardTotal = 0, cardUsed = 0;  // 0 total: card capacity unknown, upload check skipped
+  uint64_t totalBytes() const { return cardTotal; }
+  uint64_t usedBytes() { return cardUsed; }
   // Model FAT name spelling and alias resolution independently of the policy.
   std::string canonical(const std::string& path) const {
     std::string result;
@@ -496,6 +500,29 @@ int main() {
   handler.raw(put, put.path, raw);
   assert(request(handler, HTTP_PUT, put.path.c_str()).status == 201);
   assert(Storage.files.at("/books/img~photo.jpg").data == "ok");
+  // Issue #4: a PUT that would leave less than the reserve free is refused before anything is written.
+  constexpr uint64_t MB = 1024 * 1024;
+  Storage.cardTotal = 100 * MB;
+  Storage.cardUsed = 100 * MB - UPLOAD_SD_RESERVE_BYTES - 10;
+  for (const size_t length : {size_t(11), size_t(10)}) {
+    WebServer sized;
+    sized.verb = HTTP_PUT;
+    sized.path = "/books/big.epub";
+    sized.contentLength = length;
+    HTTPRaw sizedRaw{RAW_START};
+    const int before = Storage.mutations;
+    handler.raw(sized, sized.path, sizedRaw);
+    if (length == 11) {
+      assert(Storage.mutations == before);
+      assert(request(handler, HTTP_PUT, sized.path.c_str()).status == 507);
+      assert(!Storage.exists("/books/big.epub"));
+    } else {
+      assert(Storage.mutations > before);
+    }
+  }
+  Storage.cardUsed = 100 * MB;  // a full card reports no room even for an empty upload
+  assert(!uploadFitsOnCard(0));
+  Storage.cardTotal = 0;
   printf(
       "PASS: %zu protected method/destination cases, raw PUT, FAT aliases, listings, hidden policy, cache access and "
       "transfers/rollback\n",

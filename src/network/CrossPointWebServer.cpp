@@ -60,6 +60,7 @@
 #include "html/js/jszip_minJs.generated.h"
 #include "sync/BookSyncFile.h"
 #include "sync/SyncPending.h"
+#include "UploadSpace.h"
 #include "util/BookCacheUtils.h"
 #include "util/BookMoveUtils.h"
 #include "util/FontFamilyLabel.h"
@@ -1151,6 +1152,14 @@ void CrossPointWebServer::handleUpload(UploadState& state) const {
     if (Storage.exists(filePath.c_str())) {
       state.error = "File already exists: " + state.fileName;
       LOG_DBG("WEB", "[UPLOAD] Collision: %s", filePath.c_str());
+      return;
+    }
+
+    // Content-Length covers the file plus multipart framing; 0 (unknown) skips the check.
+    if (!uploadFitsOnCard(server->clientContentLength())) {
+      state.errorStatus = 507;
+      state.error = "Not enough space on the SD card";
+      LOG_ERR("WEB", "[UPLOAD] Not enough SD space for %s", filePath.c_str());
       return;
     }
 
@@ -2400,7 +2409,14 @@ void CrossPointWebServer::onWebSocketEvent(uint8_t num, WStype_t type, uint8_t* 
             wsServer->sendTXT(num, "ERROR:Invalid START format");
             return;
           }
-          wsUploadSize = sizeToken.toInt();
+          // toInt() is signed 32-bit: sizes over 2 GB wrapped.
+          const unsigned long long parsedSize = strtoull(sizeToken.c_str(), nullptr, 10);
+          if (parsedSize > SIZE_MAX || !uploadFitsOnCard(parsedSize)) {
+            LOG_ERR("WS", "START rejected: %llu bytes do not fit on the SD card", parsedSize);
+            wsServer->sendTXT(num, "ERROR:Not enough space on the SD card");
+            return;
+          }
+          wsUploadSize = static_cast<size_t>(parsedSize);
           wsUploadPath = normalizeWebPath(msg.substring(secondColon + 1));
           wsUploadReceived = 0;
           wsLastProgressSent = 0;
