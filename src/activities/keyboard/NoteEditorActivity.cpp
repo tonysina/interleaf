@@ -38,8 +38,12 @@ void NoteEditorActivity::onEnter() {
   const int charAdvance = std::max(1, renderer.getTextAdvanceX(UI_12_FONT_ID, "n", EpdFontFamily::REGULAR));
   editor_.setCharsPerLine(contentWidth / charAdvance);
   const int pageH = renderer.getScreenHeight();
-  const int headerH = TouchHeaderBackButton::headerRect(renderer, mappedInput).height;
-  visibleLines_ = std::max(1, (pageH - headerH - 2 * kRowHeight) / kRowHeight);  // room for status line
+  // Same layout as render(): rows between the header and the status line above the button hints.
+  const Rect header = TouchHeaderBackButton::headerRect(renderer, mappedInput);
+  const int bodyTop = header.y + header.height + metrics.verticalSpacing;
+  const int statusTop =
+      pageH - metrics.buttonHintsHeight - metrics.verticalSpacing - renderer.getLineHeight(UI_10_FONT_ID);
+  visibleLines_ = std::max(1, (statusTop - bodyTop) / kRowHeight);
   editor_.setVisibleLines(visibleLines_);
 
   lastSaveMs_ = millis();
@@ -159,7 +163,7 @@ void NoteEditorActivity::loop() {
 }
 
 void NoteEditorActivity::statusLine(char* out, size_t maxLen) const {
-  const char* state = saveFailed_ ? tr(STR_NOT_SAVED) : (editor_.isDirty() ? tr(STR_UNSAVED) : "saved");
+  const char* state = saveFailed_ ? tr(STR_NOT_SAVED) : (editor_.isDirty() ? tr(STR_UNSAVED) : tr(STR_SAVED));
   char name[80] = {0};
   if (filename_.empty()) {
     std::snprintf(name, sizeof(name), "%s", tr(STR_NEW_NOTE));
@@ -191,7 +195,10 @@ void NoteEditorActivity::render(RenderLock&&) {
   // Status line sits at the bottom; the body fills the space between.
   char status[160] = {0};
   statusLine(status, sizeof(status));
-  renderer.drawText(UI_10_FONT_ID, x, pageH - 28, status, false);
+  // Above the button hints, in black: the status shows whether the note is saved.
+  renderer.drawText(UI_10_FONT_ID, x,
+                    pageH - metrics.buttonHintsHeight - metrics.verticalSpacing - renderer.getLineHeight(UI_10_FONT_ID),
+                    status);
   const int bodyTop = header.y + header.height + metrics.verticalSpacing;
 
   const int start = editor_.viewportStartLine();
