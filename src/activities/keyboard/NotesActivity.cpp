@@ -412,7 +412,7 @@ void NotesActivity::render(RenderLock&&) {
     GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
   } else {
     const int rows = rowCount();
-    char title[64];
+    char noteTitle[64];
     for (int i = 0; i < rows && i < 16; ++i) {
       const char* label;
       if (i == 0)
@@ -420,8 +420,8 @@ void NotesActivity::render(RenderLock&&) {
       else if (i == pairingRow(noteCount))
         label = tr(STR_BLUETOOTH_KEYBOARD);
       else {
-        note::filenameToTitle(notes[i - 1].filename, title, sizeof(title));
-        label = title;
+        note::filenameToTitle(notes[i - 1].filename, noteTitle, sizeof(noteTitle));
+        label = noteTitle;
       }
       char line[80];
       std::snprintf(line, sizeof(line), "%s%s", i == selection ? "* " : "  ", label);
