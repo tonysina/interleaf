@@ -55,3 +55,6 @@ lib/ScalableFont/*.generated.h
 
 # Native simulator device identity (outside its SD root)
 .crossink-device-secret
+
+# Device backups, logs and debug builds (flash dumps hold Wi-Fi credentials: never in git)
+device-data/

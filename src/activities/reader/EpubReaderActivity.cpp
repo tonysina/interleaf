@@ -19,6 +19,8 @@
 #include <I18n.h>
 #ifndef SIMULATOR
 #include <InputWake.h>
+#else
+#include <esp_heap_caps.h>
 #endif
 #include <Logging.h>
 #include <Memory.h>
@@ -2547,9 +2549,22 @@ bool EpubReaderActivity::usesMenuButtonOrientation() const {
                                           endOfBookMenuActive.load(std::memory_order_relaxed));
 }
 
+#ifdef SIMULATOR
+namespace {
+// Calibration margin, simulator only. The unsplit 425 KB chapter bottoms out at 28,140 B free on the device
+// (device-data/logs/interleaf_device1_20261130-0903.log 09:28:42) and at 31,808 B in the simulator (320 page turns,
+// device/tools/ sim_chapter_cases.sh); the device holds something during a section build that the simulator does not
+// model. Held while a book is open, so the reader never reads optimistic. The split-chapter build stays pessimistic.
+constexpr size_t kReaderCalibrationMarginBytes = 3900;
+void* readerCalibrationMargin = nullptr;
+}  // namespace
+#endif
+
 void EpubReaderActivity::onEnter() {
   Activity::onEnter();
 #ifdef SIMULATOR
+  if (!readerCalibrationMargin)
+    readerCalibrationMargin = heap_caps_malloc(kReaderCalibrationMarginBytes, MALLOC_CAP_INTERNAL);
   // Exercise the indexing schedule when the simulator is given a PSRAM pool.
   hasIndexingPsram = ESP.getPsramSize() > 0;
 #else
@@ -2734,6 +2749,10 @@ void EpubReaderActivity::onEnter() {
 }
 
 void EpubReaderActivity::onExit() {
+#ifdef SIMULATOR
+  heap_caps_free(readerCalibrationMargin);
+  readerCalibrationMargin = nullptr;
+#endif
   nextChapterBuild.reset();
   sdFontSystem.setContentSizeScales({512, 192});
   sdFontSystem.setSettingsPersistenceCallback(nullptr, nullptr);

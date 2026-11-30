@@ -250,7 +250,10 @@ inline void* allocateFromPool(Pool& pool, const size_t requested, const size_t a
     return nullptr;
   }
   if (&pool == &internal && useX3Pools) {
-    // ESP-IDF tries the smallest registered heap first (heap-model-notes.md §5).
+    // Smallest pool first (heap-model-notes.md §5). ESP-IDF's caps priorities say A first, but the device
+    // keeps A's 0x1C000 span whole in keyboard mode entry (interleaf_device6_cpulock.log 11:53:17, largest
+    // 114,676 with 63 KB in use), so the frame buffer and render stack sit in B: B-first reproduces it, and
+    // A-first does not (largest 73,716). Phase 6, tried and rejected 2026-11-30.
     for (auto it = x3Pools.rbegin(); it != x3Pools.rend(); ++it) {
       if (void* pointer = allocateFromPool(*it, requested, alignment)) {
         refreshX3Stats();
@@ -264,7 +267,19 @@ inline void* allocateFromPool(Pool& pool, const size_t requested, const size_t a
   // Light heap poisoning and 4-byte target alignment (heap-model-notes.md §2).
   const size_t cost = tlsf ? align4(requested + poisonOverhead) : requested + blockOverhead;
   const size_t rangeAlignment = tlsf && alignment <= alignof(std::max_align_t) ? 4 : alignment;
+  // TLSF takes the smallest free block that fits (good fit), not the lowest address: small allocations use up
+  // fragments and leave the big span whole (device: boot largest stays 0x1C000 - 12 through ~190 KB of boot work).
+  auto best = pool.freeRanges.end();
+  if (tlsf) {
+    for (auto it = pool.freeRanges.begin(); it != pool.freeRanges.end(); ++it) {
+      const size_t start = (it->start + rangeAlignment - 1) & ~(rangeAlignment - 1);
+      if (start >= it->start && start - it->start <= it->size && cost <= it->size - (start - it->start) &&
+          (best == pool.freeRanges.end() || it->size < best->size))
+        best = it;
+    }
+  }
   for (auto it = pool.freeRanges.begin(); it != pool.freeRanges.end(); ++it) {
+    if (tlsf && it != best) continue;
     const size_t alignedStart = (it->start + rangeAlignment - 1) & ~(rangeAlignment - 1);
     if (alignedStart < it->start || alignedStart - it->start > it->size || cost > it->size - (alignedStart - it->start))
       continue;

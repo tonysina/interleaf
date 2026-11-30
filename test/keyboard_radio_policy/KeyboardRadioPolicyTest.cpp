@@ -55,3 +55,38 @@ TEST(KeyboardRadioPolicy, CapsLockInvertsLettersOnly) {
   EXPECT_EQ(keyboardradio::kHidCapsLock, 0x39);
 }
 }  // namespace
+
+namespace {
+// Stands in for HalPowerManager::Lock: counts the locks alive.
+struct FakeLock {
+  static inline int alive = 0;
+  FakeLock() { ++alive; }
+  ~FakeLock() { --alive; }
+};
+
+// Phase 6: the BLE controller hangs when the CPU idles at 10 MHz, so the lock must be held from the start
+// of the radio until it has stopped (interleaf_device5_bufdefaults.log 11:37:09).
+TEST(KeyboardRadioPolicy, HoldsTheCpuLockWhileTheRadioRuns) {
+  keyboardradio::CpuLockHold<FakeLock> hold;
+  ASSERT_EQ(FakeLock::alive, 0);
+  bool heldInsideStart = false;
+  EXPECT_TRUE(keyboardradio::startHoldingCpuLock(hold, [&] {
+    heldInsideStart = FakeLock::alive == 1;  // taken before the controller comes up
+    return true;
+  }));
+  EXPECT_TRUE(heldInsideStart);
+  EXPECT_EQ(FakeLock::alive, 1);  // still held while running
+
+  bool heldInsideStop = false;
+  keyboardradio::stopHoldingCpuLock(hold, [&] { heldInsideStop = FakeLock::alive == 1; });
+  EXPECT_TRUE(heldInsideStop);  // held until the controller is down
+  EXPECT_EQ(FakeLock::alive, 0);
+}
+
+TEST(KeyboardRadioPolicy, DropsTheCpuLockWhenStartFails) {
+  keyboardradio::CpuLockHold<FakeLock> hold;
+  EXPECT_FALSE(keyboardradio::startHoldingCpuLock(hold, [] { return false; }));
+  EXPECT_EQ(FakeLock::alive, 0);
+  EXPECT_FALSE(hold.held());
+}
+}  // namespace

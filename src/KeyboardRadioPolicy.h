@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <memory>
 
 // The pure start decision for the Bluetooth keyboard mode, free of ESP32 types
 // so the host tests can run it.
@@ -27,6 +28,38 @@ inline constexpr uint8_t kHidCapsLock = 0x39;
 inline constexpr char applyCaps(const bool capsOn, const char ch) {
   const bool letter = (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z');
   return capsOn && letter ? static_cast<char>(ch ^ 0x20) : ch;
+}
+
+// Phase 6 device crash: the idle loop drops the CPU to 10 MHz after 1 s and the BLE controller then stops
+// answering, so a radio must hold HalPowerManager::Lock for as long as it runs. Both radios (device and
+// simulator) start and stop through these two functions, and the host test checks the rule on them.
+template <class Lock>
+class CpuLockHold {
+ public:
+  void acquire() {
+    if (!lock_) lock_ = std::make_unique<Lock>();
+  }
+  void release() { lock_.reset(); }
+  bool held() const { return lock_ != nullptr; }
+
+ private:
+  std::unique_ptr<Lock> lock_;
+};
+
+// startFn() begins the radio and returns false on failure; the lock is taken first and dropped again on failure.
+template <class Lock, class StartFn>
+bool startHoldingCpuLock(CpuLockHold<Lock>& hold, StartFn&& startFn) {
+  hold.acquire();
+  if (startFn()) return true;
+  hold.release();
+  return false;
+}
+
+// stopFn() shuts the radio down; only then is the lock dropped.
+template <class Lock, class StopFn>
+void stopHoldingCpuLock(CpuLockHold<Lock>& hold, StopFn&& stopFn) {
+  stopFn();
+  hold.release();
 }
 
 }  // namespace keyboardradio

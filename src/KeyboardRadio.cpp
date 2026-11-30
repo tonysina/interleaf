@@ -8,7 +8,10 @@
 // scan, a "connect" resolves over a couple of polls (connecting -> passkey ->
 // connected + bonded), and the host keyboard becomes the key stream through
 // the capture queue in simulator/src/HalGPIO.cpp.
+#include <HalPowerManager.h>
 #include <SimulatorInput.h>
+#include <esp_heap_caps.h>
+#include <unistd.h>
 
 #include <cstring>
 
@@ -18,15 +21,40 @@ namespace {
 constexpr char kFakeAddrs[2][18] = {"AA:BB:CC:DD:EE:01", "AA:BB:CC:DD:EE:02"};
 constexpr char kFakeNames[2][32] = {"InterLeaf Test Keyboard", "Desk Keyboard"};
 constexpr uint32_t kFakePasskey = 123456;
+// Device evidence (interleaf_device5_bufdefaults.log): last scan result 11:37:04.360, "HCI wait for ack returned
+// 19" at 11:37:09.744 (5.4 s later), interrupt watchdog panic at 11:37:10.728. Same in device4 (11:25:16.369).
+constexpr uint32_t kHciAckTimeoutMs = 5400;
+constexpr int kDeviceRuleExitCode = 86;
+// What the NimBLE stack holds once started, as measured on the device (interleaf_device6_cpulock.log 11:53:17-18:
+// keyboard mode entry free=127,296 largest=114,676 -> "[BLE] [MEM] started" free=78,056 largest=69,620). The
+// largest block drops by 45,056 (0xB000), so one block that size, plus the rest of the 49,240 as a small block.
+constexpr size_t kBleBigBlock = 45056 - 12;  // - 12: the poison overhead the simulator adds
+constexpr size_t kBleSmallBlock = 4184 - 12;
 
 class FakeRadio final : public Radio {
  public:
   void setActive(bool active) override { ::simulatorKeyboard::captureSet(active); }
   bool start() override {
+    // Mirror of DeviceRadio::start: the idle loop drops the CPU to 10 MHz after 1 s and the real controller
+    // stops answering then, so the radio holds full speed while it runs (poll() enforces the rule).
+    return startHoldingCpuLock(cpuLock, [this] { return startFake(); });
+  }
+  bool startFake() {
+    // The simulator does not run NimBLE: charge the heap what the device's stack takes, or the editor and
+    // pairing screens read 49 KB optimistic.
+    bleBig = heap_caps_malloc(kBleBigBlock, MALLOC_CAP_INTERNAL);
+    bleSmall = heap_caps_malloc(kBleSmallBlock, MALLOC_CAP_INTERNAL);
+    if (!bleBig || !bleSmall) LOG_ERR("BLE", "[MEM] simulator could not reserve the NimBLE stack's heap");
     running = true;
     return true;
   }
   void stop() override {
+    stopHoldingCpuLock(cpuLock, [this] {
+      heap_caps_free(bleBig);
+      heap_caps_free(bleSmall);
+      bleBig = bleSmall = nullptr;
+    });
+    frozenSince = 0;
     running = false;
     scanning = false;
     devicesSeen = 0;
@@ -99,6 +127,7 @@ class FakeRadio final : public Radio {
 
   void poll() override {
     if (!running) return;
+    if (controllerFrozen()) return;  // a frozen controller delivers nothing: no scan results, no connect steps
     // The fake devices appear on the first poll of a scan; the scan ends about 150 polls later.
     if (scanning) {
       if (scanPolls++ == 0) {
@@ -134,6 +163,7 @@ class FakeRadio final : public Radio {
   }
 
   bool popKey(KeyEvent& out) override {
+    if (running && powerManager.lowPower()) return false;
     char ch = 0;
     int special = 0;
     if (!::simulatorKeyboard::pop(ch, special)) return false;
@@ -143,6 +173,26 @@ class FakeRadio final : public Radio {
   }
 
  private:
+  // Device rule (phase 6 crash): with the CPU at 10 MHz the BLE controller stops answering. Fail the way the
+  // device does: freeze, log loudly, then die like the interrupt watchdog (a non-zero exit fails any run).
+  bool controllerFrozen() {
+    if (!powerManager.lowPower()) {
+      frozenSince = 0;
+      return false;
+    }
+    const uint32_t now = millis();
+    if (frozenSince == 0) {
+      frozenSince = now ? now : 1;
+      LOG_ERR("BLE",
+              "SIMULATOR DEVICE RULE VIOLATED: CPU in low-power mode (10 MHz) while the radio runs; the "
+              "controller stops answering (device: interleaf_device5_bufdefaults.log 11:37:04-11:37:10). "
+              "Hold HalPowerManager::Lock while the radio runs.");
+    } else if (now - frozenSince >= kHciAckTimeoutMs) {
+      LOG_ERR("BLE", "SIMULATOR DEVICE RULE VIOLATED: HCI wait for ack returned 19, Host reset, interrupt watchdog");
+      _exit(kDeviceRuleExitCode);
+    }
+    return true;
+  }
   bool isBondable(const char* addr) const {
     if (isBonded(addr)) return true;
     for (uint8_t i = 0; i < devicesSeen; ++i) {
@@ -163,6 +213,10 @@ class FakeRadio final : public Radio {
     ++bondCount;
   }
 
+  CpuLockHold<HalPowerManager::Lock> cpuLock;
+  void* bleBig = nullptr;
+  void* bleSmall = nullptr;
+  uint32_t frozenSince = 0;
   bool running = false;
   bool scanning = false;
   uint8_t devicesSeen = 0;
@@ -230,19 +284,19 @@ class DeviceRadio final : public Radio {
     // The idle loop drops the CPU to 10 MHz after 1 s; the BLE controller then stops
     // answering HCI and hangs on the host's reset (phase 6 device crash). Hold full
     // speed for as long as the radio runs.
-    cpuLock = std::make_unique<HalPowerManager::Lock>();
-    startTaskDone.store(false, std::memory_order_release);
-    if (xTaskCreate(startTaskEntry, "kb-bt-start", 3072, nullptr, 2, nullptr) != pdPASS) {
-      LOG_ERR("BLE", "Could not create the Bluetooth start task");
-      cpuLock.reset();
-      return false;
-    }
-    starting = true;
-    return true;
+    const bool started = startHoldingCpuLock(cpuLock, [] {
+      startTaskDone.store(false, std::memory_order_release);
+      if (xTaskCreate(startTaskEntry, "kb-bt-start", 3072, nullptr, 2, nullptr) != pdPASS) {
+        LOG_ERR("BLE", "Could not create the Bluetooth start task");
+        return false;
+      }
+      return true;
+    });
+    starting = started;
+    return started;
   }
   void stop() override {
-    host().end(1000);
-    cpuLock.reset();
+    stopHoldingCpuLock(cpuLock, [] { host().end(1000); });
   }
   bool isRunning() const override { return host().isRunning(); }
   bool startFailed() const override { return starting && startTaskDone.load(std::memory_order_acquire); }
@@ -344,8 +398,8 @@ class DeviceRadio final : public Radio {
  private:
   bool starting = false;
   bool caps_ = false;
-  std::unique_ptr<HalPowerManager::Lock> cpuLock;  // full CPU speed while the radio runs
-  mutable Device cached_{};                        // one row copied out per call; valid until the next call
+  CpuLockHold<HalPowerManager::Lock> cpuLock;  // full CPU speed while the radio runs
+  mutable Device cached_{};                    // one row copied out per call; valid until the next call
 };
 
 }  // namespace

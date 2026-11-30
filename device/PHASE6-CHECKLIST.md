@@ -15,7 +15,7 @@ differences from the simulator go back into PLAN.md phase 1.
 
 ## 1. Backup (read only)
 
-- [ ] `$ESPTOOL --chip esp32c3 --port $PORT read_flash 0x0 0x1000000 ~/projects/xteink-x3-dualboot/build/x3_backup_$(date +%Y%m%d-%H%M)-pre-interleaf.bin`
+- [ ] `$ESPTOOL --chip esp32c3 --port $PORT read_flash 0x0 0x1000000 device-data/backups/x3_backup_$(date +%Y%m%d-%H%M)-pre-interleaf.bin`
 - [ ] `shasum -a 256` the dump; copy it to `~/Documents/xteink-x3-backups/`. It holds Wi-Fi passwords (NVS):
       no cloud copy.
 - [ ] The SD card is not touched by the flash. InterLeaf reads the same card; the last card copy is

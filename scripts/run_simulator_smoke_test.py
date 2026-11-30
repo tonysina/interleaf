@@ -28,6 +28,7 @@ CRASH_PATTERNS = (
     "Segmentation fault",
     "AddressSanitizer",
     "UndefinedBehaviorSanitizer",
+    "SIMULATOR DEVICE RULE VIOLATED",
 )
 THEMES = {
     "classic": 0,

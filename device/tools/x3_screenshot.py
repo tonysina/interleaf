@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Save the X3's current screen as a PNG over USB serial (reads the framebuffer; writes nothing to the device).
-Usage: x3_screenshot.py OUT.png   (run with CrossInk/.pio/core-v2/penv/bin/python: needs pyserial; uses sips)"""
+Usage: x3_screenshot.py OUT.png   (needs pyserial: uv run --with pyserial python device/tools/x3_screenshot.py OUT.png; uses sips)"""
 import glob, re, subprocess, struct, sys, time
 import serial
 W, H = 792, 528  # panel size reported by the device's own support export

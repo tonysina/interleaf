@@ -13,6 +13,19 @@
 # which leaves 92 B beside the 0x1C000 span: the next static RAM growth cuts into that span.
 # The Screen Cleanup setting added 16 B (83,524 -> 83,540): A -> 114,764, 76 B left beside the span.
 # The 0x1C000 span is a TLSF class boundary, so its reported largest is 0x1C000 - 12 = 114676.
+# Phase 6 (2026-11-30): the device boots 193,528-193,936 B free (interleaf_device1_20261130-0903.log 09:06:34,
+# interleaf_device2_20261130.log 10:06:11) and the simulator read 194,232, optimistic by 704 B. The device's Home
+# (interleaf_device1_20261130-0903.log 09:03:19, free 97,044) is 1,488 B lower than the simulator's after that cut:
+# something the device allocates after boot is not modelled (not found; the button capture task is static).
+# 2,200 B are cut in all so no state reads optimistic (boot then reads 1.5 KB, 0.8 %, low).
+# 13,264 B move from B to A (A 114,764 -> 128,028, B 77,464 -> 62,000): the device keeps A's 0x1C000 span whole
+# with the frame buffer and an 8 KB render stack in use (keyboard mode entry, interleaf_device6_cpulock.log
+# 11:53:17: free 127,296, largest 114,676), yet at Home (16 KB render stack) its largest block is 73,716: the
+# stack no longer fits B and takes 16 KB out of the span. B must hold 60.5 KB but not 68.7 KB; 62,000 is inside.
+# The allocator takes the smallest pool first and, inside a pool, the smallest fitting block (TLSF good fit).
+# The allocator now tries A, then B, then C, and takes the smallest fitting block (as ESP-IDF does:
+# memory_layout.c soc_memory_types, TLSF good fit). That alone reproduces the device's Home largest
+# block 73,716 (interleaf_device1_20261130-0903.log 09:03:19) and boot largest 114,676.
 # Each run gets a fresh clone of fs_/ (deleted afterwards), so runs repeat and fs_/ stays as it is.
 # Set CROSSPOINT_SIM_SD to run on a card folder of your own instead (it is kept).
 # Build first: PLATFORMIO_BUILD_DIR=.pio/build-sim pio run -e simulator-X3
@@ -24,5 +37,5 @@ if [ -z "$CROSSPOINT_SIM_SD" ]; then
   export CROSSPOINT_SIM_SD="$scratch/fs_"
 fi
 CROSSINK_SIMULATOR_RESOURCE_MODE=on CROSSINK_SIMULATOR_RESOURCE_CALIBRATED=boot_20261128 \
-CROSSINK_SIMULATOR_INTERNAL_POOLS=114764,77464,2044 \
+CROSSINK_SIMULATOR_INTERNAL_POOLS=128028,62000,2044 \
 .pio/build-sim/simulator-X3/program "$@"

@@ -21,8 +21,34 @@
 #include <vector>
 
 #include "SimulatorNetworkPorts.h"
+#include "esp_heap_caps.h"
 
 namespace {
+
+// Network buffers the device holds while a request body streams in (lwIP and the Wi-Fi driver's receive buffers),
+// which the host sockets here do not have. Device: idle serving free=49,980 (interleaf_device2_20261130.log
+// 10:06:20) fell to 14,104 during the 5.4 MB WebDAV PUT (10:07:07) and to 27,128 during an HTTP
+// upload (interleaf_device1_20261130-0903.log 09:25:39); the simulator's own dip is about 3 KB, so charge the
+// PUT's remainder (49,980 - 14,104 - 3,000, rounded up 300 so the simulator never reads above 14,104). A GET read-back
+// dipped further (4,720, 10:10:52): not modelled.
+constexpr size_t kUploadNetworkBytes = 33100 - 12;
+struct NetworkBuffers {
+  void* block = nullptr;
+  explicit NetworkBuffers(size_t bodyBytes) {
+    if (!bodyBytes) return;
+    block = heap_caps_malloc(kUploadNetworkBytes, MALLOC_CAP_INTERNAL);
+    if (!block) LOG_ERR("WEB", "[SIM] No heap for the network buffers of a %zu-byte request body", bodyBytes);
+  }
+  ~NetworkBuffers() { heap_caps_free(block); }
+};
+
+// Leaves the host-side (uncounted) scope while firmware callbacks run, so their allocations count against the
+// device heap like any other firmware code.
+struct FirmwareScope {
+  bool previous = simulator_heap::busy;
+  FirmwareScope() { simulator_heap::busy = false; }
+  ~FirmwareScope() { simulator_heap::busy = previous; }
+};
 constexpr size_t MAX_BODY_SIZE = 256UL * 1024UL * 1024UL;
 constexpr size_t UPLOAD_CHUNK_SIZE = 4096;
 
@@ -308,6 +334,7 @@ struct WebServer::Impl {
       rawEvent.totalSize = requestContentLength;
       rawEvent.currentSize = currentSize;
       rawEvent.buf = buf;
+      FirmwareScope firmware;
       requestHandler->raw(server, currentUri, rawEvent);
     }
   }
@@ -321,6 +348,7 @@ struct WebServer::Impl {
       currentUpload.currentSize = 0;
       currentUpload.totalSize = requestContentLength;
       currentUpload.buf = nullptr;
+      FirmwareScope firmware;
       route.uploadHandler();
       break;
     }
@@ -397,6 +425,9 @@ void WebServer::begin() {
 
   impl_->active = true;
   impl_->worker = std::thread([this] {
+    // Host-side work (socket buffers, the whole request body, multipart parsing) is not the device's heap: the
+    // device's WebServer streams the body in small chunks. Only the firmware callbacks run on the counted heap.
+    simulator_heap::BusyScope hostSide;
     while (impl_->active) {
       const int client = ::accept(impl_->fd, nullptr, nullptr);
       if (client < 0) {
@@ -443,6 +474,7 @@ void WebServer::begin() {
       auto lengthIt = headers.find("content-length");
       if (lengthIt != headers.end())
         bodyLength = static_cast<size_t>(std::strtoull(lengthIt->second.c_str(), nullptr, 10));
+      const NetworkBuffers networkBuffers(bodyLength);  // held until this request is done
 
       const size_t queryStart = target.find('?');
       const std::string path = urlDecodeStd(target.substr(0, queryStart));
@@ -534,20 +566,32 @@ void WebServer::begin() {
               impl_->currentUpload.status = UPLOAD_FILE_START;
               impl_->currentUpload.currentSize = 0;
               impl_->currentUpload.buf = nullptr;
-              route.uploadHandler();
+              {
+                FirmwareScope firmware;
+                route.uploadHandler();
+              }
               for (size_t offset = 0; offset < part.data.size(); offset += UPLOAD_CHUNK_SIZE) {
                 impl_->currentUpload.status = UPLOAD_FILE_WRITE;
                 impl_->currentUpload.currentSize = std::min(UPLOAD_CHUNK_SIZE, part.data.size() - offset);
                 impl_->currentUpload.buf = reinterpret_cast<uint8_t*>(const_cast<char*>(part.data.data() + offset));
-                route.uploadHandler();
+                {
+                  FirmwareScope firmware;
+                  route.uploadHandler();
+                }
               }
               impl_->currentUpload.status = UPLOAD_FILE_END;
               impl_->currentUpload.currentSize = 0;
               impl_->currentUpload.buf = nullptr;
-              route.uploadHandler();
+              {
+                FirmwareScope firmware;
+                route.uploadHandler();
+              }
             }
           }
-          route.handler();
+          {
+            FirmwareScope firmware;
+            route.handler();
+          }
           handled = true;
           break;
         }
@@ -555,6 +599,7 @@ void WebServer::begin() {
 
       if (!handled) {
         for (auto& requestHandler : impl_->requestHandlers) {
+          FirmwareScope firmware;
           if (requestHandler->canHandle(*this, impl_->currentMethod, impl_->currentUri) &&
               requestHandler->handle(*this, impl_->currentMethod, impl_->currentUri)) {
             handled = true;

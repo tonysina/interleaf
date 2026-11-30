@@ -5,6 +5,7 @@
 #include <Logging.h>
 #include <freertos/semphr.h>
 
+#include <atomic>
 #include <cassert>
 
 #include "HalGPIO.h"
@@ -14,17 +15,17 @@ extern HalPowerManager powerManager;  // Singleton
 
 class HalPowerManager {
   int normalFreq = 0;  // MHz
-  bool isLowPower = false;
-
-  enum LockMode { None, NormalSpeed };
-  LockMode currentLockMode = None;
-  SemaphoreHandle_t modeMutex = nullptr;  // Protect access to currentLockMode
+  std::atomic<bool> isLowPower{false};
+  std::atomic<uint32_t> lockCount{0};  // like the device: any Lock keeps full speed
 
  public:
   static constexpr int LOW_POWER_FREQ = 10;                    // MHz
-  static constexpr unsigned long IDLE_POWER_SAVING_MS = 3000;  // ms
+  static constexpr unsigned long IDLE_POWER_SAVING_MS = 1000;  // ms, as on the device (lib/hal/HalPowerManager.h)
 
   void begin();
+
+  // Simulator only: true while the modelled CPU is at LOW_POWER_FREQ (device: 10 MHz).
+  bool lowPower() const { return isLowPower.load(); }
 
   // Control CPU frequency for power saving
   void setPowerSaving(bool enabled);

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Log the X3's USB serial to a file across sleep/wake, without resetting the device.
 
-Usage: serial_capture.py LOGFILE [PORT_GLOB]   (needs pyserial; CrossInk's .pio/core-v2/penv/bin/python has it)
+Usage: serial_capture.py LOGFILE [PORT_GLOB]   (needs pyserial: uv run --with pyserial python device/tools/serial_capture.py ...)
 The C3's built-in USB serial disappears in deep sleep and comes back on wake. Each reopen keeps
 DTR high and RTS low: RTS high with DTR low is the C3 USB reset signal (pyserial would otherwise
 lower DTR while RTS is still high on open).

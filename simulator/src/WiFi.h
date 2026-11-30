@@ -8,6 +8,7 @@
 
 #include "NetworkClient.h"
 #include "WString.h"
+#include "esp_heap_caps.h"
 
 // On ESP32, WiFiClient is a TCP client backed by the WiFi stack.
 // In the simulator NetworkClient already provides the same interface.
@@ -144,10 +145,35 @@ class WiFiClass {
     return false;
   }
 
+  // The simulator has no radio stack, so it charges the heap what the device's Wi-Fi takes. Device, Join Network
+  // (interleaf_device1_20261130-0903.log 09:24:25-09:24:44): minimal network boot ready free=130,096
+  // largest=114,676; "MAC/theme initialized" free=73,460 largest=65,524; connected and serving, idle (09:24:44)
+  // free=50,052 largest=47,092. The simulator also runs the app's own allocations there, so the sizes below are
+  // calibrated until it prints the same free and largest at those two points (45,056 is the block the device's
+  // largest drops by, 114,676 -> 69,620). Stage 1 comes with the Wi-Fi mode, stage 2 with a connection.
+  static constexpr size_t kWifiInitBig = 45056 - 12;
+  static constexpr size_t kWifiInitSmall = 8688 - 12;
+  static constexpr size_t kWifiConnectedBytes = 11500 - 12;
+  void* radioHeap_[3] = {nullptr, nullptr, nullptr};
+  void radioHeap(bool init, bool connected) {
+    if (init && !radioHeap_[0]) {
+      radioHeap_[0] = heap_caps_malloc(kWifiInitBig, MALLOC_CAP_INTERNAL);
+      radioHeap_[1] = heap_caps_malloc(kWifiInitSmall, MALLOC_CAP_INTERNAL);
+    }
+    if (connected && !radioHeap_[2]) radioHeap_[2] = heap_caps_malloc(kWifiConnectedBytes, MALLOC_CAP_INTERNAL);
+    if (!init) {
+      for (void*& block : radioHeap_) {
+        heap_caps_free(block);
+        block = nullptr;
+      }
+    }
+  }
+
  public:
   wl_status_t begin(const char* ssid = nullptr, const char* pass = nullptr) {
     (void)pass;
     currentMode = WIFI_STA;
+    radioHeap(true, false);
     currentSsid = ssid ? ssid : "Simulator WiFi (fake)";
     if (simEnvEquals("CROSSPOINT_SIM_WIFI_CONNECT", "CROSSPOINT_EMU_WIFI_CONNECT", "fail")) {
       currentStatus = WL_CONNECT_FAILED;
@@ -166,21 +192,23 @@ class WiFiClass {
       return currentStatus;
     }
     currentStatus = WL_CONNECTED;
+    radioHeap(true, true);
     return currentStatus;
   }
   wl_status_t status() { return currentStatus; }
   IPAddress localIP() { return currentStatus == WL_CONNECTED ? IPAddress(127, 0, 0, 1) : IPAddress(); }
   void persistent(bool) {}
   bool disconnect(bool wifioff = false, bool eraseap = false, unsigned long timeout = 0) {
-    (void)wifioff;
     (void)eraseap;
     (void)timeout;
     currentStatus = WL_DISCONNECTED;
+    if (wifioff) radioHeap(false, false);
     return true;
   }
   bool mode(wifi_mode_t mode) {
     currentMode = mode;
     if (mode == WIFI_OFF) currentStatus = WL_DISCONNECTED;
+    radioHeap(mode != WIFI_OFF, false);
     return true;
   }
   bool softAP(const char* ssid, const char* pass = NULL, int channel = 1, int hidden = 0, int max_connection = 4) {
@@ -195,6 +223,7 @@ class WiFiClass {
       return false;
     }
     currentStatus = WL_CONNECTED;
+    radioHeap(true, true);
     return true;
   }
   bool softAPdisconnect(bool wifioff = false) {
