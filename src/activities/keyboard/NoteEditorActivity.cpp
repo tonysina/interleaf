@@ -13,6 +13,7 @@
 #include <cstring>
 
 #include "I18nKeys.h"
+#include "KeyboardBridge.h"
 #include "components/TouchHeaderBackButton.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
@@ -32,6 +33,7 @@ constexpr unsigned long kKeyActivityMs = 2000;
 
 void NoteEditorActivity::onEnter() {
   Activity::onEnter();
+  keyboardbridge::setEditorOwnsKeys(true);  // the editor reads typed keys itself
   // Drop keys that piled up while the list was on screen.
   keyboardradio::KeyEvent k;
   while (radio_->popKey(k)) {
@@ -61,6 +63,7 @@ void NoteEditorActivity::onEnter() {
 }
 
 void NoteEditorActivity::onExit() {
+  keyboardbridge::setEditorOwnsKeys(false);
   // Saving on the way out covers every exit path; the Back handler already
   // saved (and cleared the flag) on the normal path.
   if (editor_.isDirty() && editor_.length() > 0) saveNow();
@@ -101,7 +104,10 @@ void NoteEditorActivity::applyKey(const keyboardradio::KeyEvent& key) {
       case S::Down:
         editor_.moveDown();
         break;
-      default:  // Escape: nothing to do in the editor (Back leaves)
+      case S::Escape:
+        escapePressed_ = true;  // same as the Back button; handled in loop()
+        break;
+      default:
         break;
     }
   }
@@ -183,7 +189,8 @@ void NoteEditorActivity::loop() {
     lastInputMs_ = millis();
   }
   autosave(millis());
-  if (mappedInput.wasReleased(MappedInputManager::Button::Back)) {
+  if (mappedInput.wasReleased(MappedInputManager::Button::Back) || escapePressed_) {
+    escapePressed_ = false;
     // Back leaves the editor; a failed save keeps the text on screen. A second Back in a row
     // discards it: with a full or broken card there is otherwise no way out but a reset.
     if (saveNow() || !(editor_.isDirty() && editor_.length() > 0) || backFailed_) {
@@ -202,13 +209,7 @@ bool NoteEditorActivity::readyToSleep() { return !(editor_.isDirty() && editor_.
 
 void NoteEditorActivity::statusLine(char* out, size_t maxLen) const {
   const char* state = saveFailed_ ? tr(STR_NOT_SAVED) : (editor_.isDirty() ? tr(STR_UNSAVED) : tr(STR_SAVED));
-  char name[80] = {0};
-  if (filename_.empty()) {
-    std::snprintf(name, sizeof(name), "%s", tr(STR_NEW_NOTE));
-  } else {
-    note::filenameToTitle(filename_.c_str(), name, sizeof(name));
-  }
-  std::snprintf(out, maxLen, "%s - %s%s%s", name, state, full_ ? " - " : "", full_ ? tr(STR_NOTE_FULL) : "");
+  std::snprintf(out, maxLen, "%s%s%s", state, full_ ? " - " : "", full_ ? tr(STR_NOTE_FULL) : "");
 }
 
 void NoteEditorActivity::render(RenderLock&&) {
@@ -234,9 +235,13 @@ void NoteEditorActivity::render(RenderLock&&) {
   char status[160] = {0};
   statusLine(status, sizeof(status));
   // Above the button hints, in black: the status shows whether the note is saved.
-  renderer.drawText(UI_10_FONT_ID, x,
-                    pageH - metrics.buttonHintsHeight - metrics.verticalSpacing - renderer.getLineHeight(UI_10_FONT_ID),
-                    status);
+  const int statusY =
+      pageH - metrics.buttonHintsHeight - metrics.verticalSpacing - renderer.getLineHeight(UI_10_FONT_ID);
+  renderer.drawText(UI_10_FONT_ID, x, statusY, status);
+  // Keyboard state, right-aligned on the same line.
+  const char* kb = radio_->isConnected() ? tr(STR_BT_KEYBOARD_ON) : tr(STR_BT_KEYBOARD_OFF);
+  renderer.drawText(UI_10_FONT_ID, renderer.getScreenWidth() - x - renderer.getTextWidth(UI_10_FONT_ID, kb), statusY,
+                    kb);
   const int bodyTop = header.y + header.height + metrics.verticalSpacing;
 
   const int start = editor_.viewportStartLine();
@@ -268,7 +273,9 @@ void NoteEditorActivity::render(RenderLock&&) {
     renderer.drawText(UI_12_FONT_ID, x, bodyTop + i * kRowHeight, row, true);
   }
 
-  const auto labels = mappedInput.mapLabels(tr(STR_BACK), "", "", "");
-  GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
+  const auto labels = mappedInput.mapLabels(mappedInput.withBackArrow(tr(STR_NOTE_SAVE_CLOSE)), "", "", "");
+  // Only Back does anything here. Empty slots go in as nullptr: "" would draw an inactive-button outline.
+  const auto hint = [](const char* s) { return s != nullptr && s[0] != '\0' ? s : nullptr; };
+  GUI.drawButtonHints(renderer, hint(labels.btn1), hint(labels.btn2), hint(labels.btn3), hint(labels.btn4));
   renderer.displayBuffer();
 }

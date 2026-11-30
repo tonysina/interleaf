@@ -307,6 +307,7 @@ bool MappedInputManager::shouldMirrorPowerAsConfirmHold() const {
 }
 
 bool MappedInputManager::wasPressed(const Button button) const {
+  if (injectedKeys[static_cast<size_t>(button)]) return true;
 #ifdef SIMULATOR
   if (simulatorPressed[buttonIndex(button)]) {
     return true;
@@ -346,7 +347,7 @@ bool MappedInputManager::wasPressed(const Button button) const {
 }
 
 bool MappedInputManager::wasReleased(const Button button) const {
-  if (injectedReleases[static_cast<size_t>(button)]) {
+  if (injectedReleases[static_cast<size_t>(button)] || injectedKeys[static_cast<size_t>(button)]) {
     return true;
   }
 #ifdef SIMULATOR
@@ -484,7 +485,7 @@ bool MappedInputManager::hasPendingActivity() const {
   // Avoid mapped tap/release helpers: they can consume gesture suppression.
   if (gpio.wasAnyPressed() || gpio.wasAnyReleased()) return true;
   for (size_t i = 0; i < BUTTON_COUNT; ++i) {
-    if (isPhysicalPressed(static_cast<Button>(i)) || injectedReleases[i]) return true;
+    if (isPhysicalPressed(static_cast<Button>(i)) || injectedReleases[i] || injectedKeys[i]) return true;
   }
   return false;
 }

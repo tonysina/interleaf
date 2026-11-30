@@ -44,6 +44,7 @@ class NoteEditorActivity final : public Activity {
   unsigned long lastKeyMs_ = 0;    // 0: no key yet this session
   unsigned long lastInputMs_ = 0;  // any key, also cursor moves
   unsigned long lastSaveMs_ = 0;
+  bool escapePressed_ = false;  // Esc on the Bluetooth keyboard acts as Back
   bool saveFailed_ = false;
   bool backFailed_ = false;  // the last Back could not save; the next one leaves anyway
   bool full_ = false;        // a key was refused at the 16 KB limit; cleared when the text shrinks

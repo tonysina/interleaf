@@ -41,3 +41,17 @@ TEST(KeyboardRadioPolicy, AllowedWithRoomToSpare) {
 }
 
 }  // namespace
+
+namespace {
+TEST(KeyboardRadioPolicy, CapsLockInvertsLettersOnly) {
+  using keyboardradio::applyCaps;
+  EXPECT_EQ(applyCaps(false, 'a'), 'a');
+  EXPECT_EQ(applyCaps(false, 'A'), 'A');
+  EXPECT_EQ(applyCaps(true, 'a'), 'A');
+  EXPECT_EQ(applyCaps(true, 'Z'), 'z');  // Shift+z with Caps Lock on gives lowercase
+  EXPECT_EQ(applyCaps(true, '1'), '1');
+  EXPECT_EQ(applyCaps(true, '!'), '!');
+  EXPECT_EQ(applyCaps(true, ' '), ' ');
+  EXPECT_EQ(keyboardradio::kHidCapsLock, 0x39);
+}
+}  // namespace

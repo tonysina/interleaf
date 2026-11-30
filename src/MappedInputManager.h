@@ -98,6 +98,10 @@ class MappedInputManager {
   void injectRelease(Button button) const { injectedReleases[static_cast<size_t>(button)] = true; }
   bool hasInjectedRelease(Button button) const { return injectedReleases[static_cast<size_t>(button)]; }
   void clearInjectedReleases() const { injectedReleases.fill(false); }
+  // Keyboard mode: a typed key acts as one press and one release of `button` for a single loop pass,
+  // so lists (press) and dialogs (release) both see it. Cleared by the bridge at the start of each pass.
+  void injectKey(Button button) const { injectedKeys[static_cast<size_t>(button)] = true; }
+  void clearInjectedKeys() const { injectedKeys.fill(false); }
   bool isPressed(Button button) const;
   // Physical state is intentionally independent of release suppression. Use it
   // when a destination activity must consume the release of the button that
@@ -204,6 +208,7 @@ class MappedInputManager {
   // One-frame synthetic releases let a chord route through the existing
   // activity navigation path without allocating an event object.
   mutable std::array<bool, BUTTON_COUNT> injectedReleases{};
+  mutable std::array<bool, BUTTON_COUNT> injectedKeys{};
 #ifdef SIMULATOR
   std::array<bool, BUTTON_COUNT> simulatorPressed{};
   std::array<bool, BUTTON_COUNT> simulatorReleased{};

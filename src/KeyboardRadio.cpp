@@ -39,8 +39,9 @@ class FakeRadio final : public Radio {
   bool isRunning() const override { return running; }
   bool startFailed() const override { return false; }
 
-  void scan(uint32_t) override {
-    if (running) scanning = true;
+  void scan(uint32_t durationMs) override {
+    scanning = running && durationMs != 0;
+    scanPolls = 0;
   }
   bool isScanning() const override { return scanning; }
   uint8_t deviceCount() const override { return devicesSeen; }
@@ -52,11 +53,13 @@ class FakeRadio final : public Radio {
   bool connect(const char* addr) override {
     if (!running || !isBondable(addr)) return false;
     connecting = true;
-    stepsLeft = 2;
+    stepsLeft = 300;
+    passkeyPending = !isBonded(addr);  // a first pairing shows its passkey while connecting
     std::snprintf(pendingAddr, sizeof(pendingAddr), "%s", addr);
     return true;
   }
   void disconnect() override {
+    reconnecting = false;
     connecting = false;
     connected = false;
     connectedName_[0] = '\0';
@@ -65,9 +68,9 @@ class FakeRadio final : public Radio {
   bool isConnecting() const override { return connecting; }
   const char* connectedName() const override { return connectedName_; }
 
-  bool armBondedReconnect(const char* addr) override {
-    if (!running || !isBonded(addr)) return false;
-    std::snprintf(pendingBondAddr, sizeof(pendingBondAddr), "%s", addr);
+  bool armBondedReconnect() override {
+    if (!running || bondCount == 0 || scanning) return false;
+    std::snprintf(pendingBondAddr, sizeof(pendingBondAddr), "%s", bonds[0].addr);
     reconnecting = true;
     return true;
   }
@@ -79,6 +82,7 @@ class FakeRadio final : public Radio {
   void forget(const char* addr) override {
     for (uint8_t i = 0; i < bondCount; ++i) {
       if (std::strcmp(bonds[i].addr, addr) == 0) {
+        if (connected && std::strcmp(bonds[i].name, connectedName_) == 0) disconnect();
         for (uint8_t j = i; j + 1 < bondCount; ++j) bonds[j] = bonds[j + 1];
         --bondCount;
         return;
@@ -95,14 +99,18 @@ class FakeRadio final : public Radio {
 
   void poll() override {
     if (!running) return;
-    // The scan "completes" on the next poll so the UI shows the fake list.
-    if (scanning && devicesSeen == 0) {
-      for (uint8_t i = 0; i < 2; ++i) {
-        std::snprintf(devices[i].addr, sizeof(devices[i].addr), "%s", kFakeAddrs[i]);
-        std::snprintf(devices[i].name, sizeof(devices[i].name), "%s", kFakeNames[i]);
+    // The fake devices appear on the first poll of a scan; the scan ends about 150 polls later.
+    if (scanning) {
+      if (scanPolls++ == 0) {
+        for (uint8_t i = 0; i < 2; ++i) {
+          std::snprintf(devices[i].addr, sizeof(devices[i].addr), "%s", kFakeAddrs[i]);
+          std::snprintf(devices[i].name, sizeof(devices[i].name), "%s", kFakeNames[i]);
+          devices[i].hid = true;
+        }
+        devicesSeen = 2;
+      } else if (scanPolls > 150) {
+        scanning = false;
       }
-      devicesSeen = 2;
-      scanning = false;
     }
     if (reconnecting) {
       reconnecting = false;
@@ -122,7 +130,6 @@ class FakeRadio final : public Radio {
       }
       std::snprintf(connectedName_, sizeof(connectedName_), "%s", name ? name : pendingAddr);
       addBond(pendingAddr, connectedName_);
-      passkeyPending = true;
     }
   }
 
@@ -159,6 +166,7 @@ class FakeRadio final : public Radio {
   bool running = false;
   bool scanning = false;
   uint8_t devicesSeen = 0;
+  int scanPolls = 0;
   Device devices[2];
   bool connecting = false;
   int stepsLeft = 0;
@@ -251,6 +259,7 @@ class DeviceRadio final : public Radio {
     const auto& d = host().device(index);
     std::snprintf(cached_.addr, sizeof(cached_.addr), "%s", d.addr);
     std::snprintf(cached_.name, sizeof(cached_.name), "%s", d.name);
+    cached_.hid = d.hid;
     return cached_;
   }
 
@@ -260,12 +269,13 @@ class DeviceRadio final : public Radio {
   bool isConnecting() const override { return host().isConnecting(); }
   const char* connectedName() const override { return host().connectedName(); }
 
-  bool armBondedReconnect(const char* addr) override { return host().armSelectedPeerReconnect(addr); }
+  bool armBondedReconnect() override { return host().armBondedReconnect(freeink::PickPolicy::First, nullptr); }
   uint8_t bondedCount() const override { return host().pairedCount(); }
   const Device& bonded(const uint8_t index) const override {
     const auto& b = host().paired(index);
     std::snprintf(cached_.addr, sizeof(cached_.addr), "%s", b.addr);
     std::snprintf(cached_.name, sizeof(cached_.name), "%s", b.name);
+    cached_.hid = false;
     return cached_;
   }
   void forget(const char* addr) override { host().forget(addr); }
@@ -274,6 +284,7 @@ class DeviceRadio final : public Radio {
 
   void poll() override {
     host().poll();
+    if (!host().isConnected()) caps_ = false;  // Caps Lock does not outlive the link
     if (starting && startTaskDone.load(std::memory_order_acquire)) {
       starting = false;
       if (host().isRunning()) {
@@ -285,10 +296,15 @@ class DeviceRadio final : public Radio {
 
   bool popKey(KeyEvent& out) override {
     freeink::KeyEvent k;
-    if (!host().popKey(k)) return false;
+    do {
+      if (!host().popKey(k)) return false;
+      // Caps Lock is a state of ours (the SDK passes it through with no char): toggle and swallow the press.
+      if (k.keycode != kHidCapsLock) break;
+      if (k.pressed) caps_ = !caps_;
+    } while (true);
     out.ch = 0;
     if (k.ch != 0) {
-      out.ch = k.ch;
+      out.ch = applyCaps(caps_, k.ch);
       out.special = SpecialKey::None;
       return true;
     }
@@ -327,6 +343,7 @@ class DeviceRadio final : public Radio {
 
  private:
   bool starting = false;
+  bool caps_ = false;
   std::unique_ptr<HalPowerManager::Lock> cpuLock;  // full CPU speed while the radio runs
   mutable Device cached_{};                        // one row copied out per call; valid until the next call
 };

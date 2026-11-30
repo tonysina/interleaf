@@ -541,6 +541,9 @@ void HalGPIO::update() {
         continue;
       }
       int btn = scancodeToButton(e.key.keysym.scancode);
+      // In the keyboard mode a key that reaches the fake radio is turned into button input by
+      // keyboardbridge::pump (as a real Bluetooth keyboard's would be): no direct button press for it.
+      if (keyboardCapturing && scancodeToKeyboardSpecial(e.key.keysym.scancode) != simulatorKeyboard::None) btn = -1;
       if (btn >= 0) {
         pressedThisFrame[btn] = true;
         buttonPressTime[btn] = SDL_GetTicks();

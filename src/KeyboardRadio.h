@@ -16,6 +16,7 @@ enum class SpecialKey : uint8_t { None = 0, Enter, Backspace, Tab, Escape, Left,
 struct Device {
   char addr[18] = {0};  // "AA:BB:CC:DD:EE:FF"
   char name[32] = {0};  // falls back to the address when unnamed
+  bool hid = false;     // scan result advertises HID (a keyboard, mouse...); false for bonds
 };
 
 struct KeyEvent {
@@ -49,8 +50,8 @@ class Radio {
   virtual bool isConnecting() const = 0;
   virtual const char* connectedName() const = 0;
 
-  // Reconnect to the last bonded keyboard; refused when it is not bonded.
-  virtual bool armBondedReconnect(const char* addr) = 0;
+  // Reconnect to whichever bonded keyboard wakes up first; refused with no bonds, or while scanning.
+  virtual bool armBondedReconnect() = 0;
   virtual uint8_t bondedCount() const = 0;
   virtual const Device& bonded(uint8_t index) const = 0;
   virtual void forget(const char* addr) = 0;

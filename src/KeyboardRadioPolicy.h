@@ -20,4 +20,13 @@ inline constexpr bool canStart(const uint32_t freeBytes, const uint32_t largestB
   return freeBytes >= kMinimumFreeBytes && largestBlockBytes >= kMinimumLargestBlockBytes;
 }
 
+// HID usage of the Caps Lock key. The SDK's key decode leaves it as ch == 0, special == None, keycode == 0x39.
+inline constexpr uint8_t kHidCapsLock = 0x39;
+
+// Caps Lock inverts letters only, so Shift+letter gives lowercase while it is on (as on a computer).
+inline constexpr char applyCaps(const bool capsOn, const char ch) {
+  const bool letter = (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z');
+  return capsOn && letter ? static_cast<char>(ch ^ 0x20) : ch;
+}
+
 }  // namespace keyboardradio

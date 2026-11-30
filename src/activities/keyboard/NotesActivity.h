@@ -4,55 +4,85 @@
 #include <string>
 
 #include "KeyboardRadio.h"
-#include "activities/Activity.h"
+#include "activities/UiListActivity.h"
 #include "notes/NoteEditor.h"
 #include "notes/NoteFiles.h"
 
 // Root activity of the keyboard boot target (Notes mode): the notes list
-// (newest first, "New note", open) plus the 4b pairing screen, reachable from
-// the list. The Bluetooth radio is owned here; the editor receives a pointer.
+// (newest first, "New note", open) and a Keyboard tab for pairing, switched like
+// the Settings tabs. Both are FreeInkUI lists like Settings and Library. The
+// Bluetooth radio is owned here; the editor receives a pointer.
 // Back on the list leaves the mode (silent restart to home).
-class NotesActivity final : public Activity {
+class NotesActivity final : public UiListActivity {
  public:
-  NotesActivity(GfxRenderer& renderer, MappedInputManager& mappedInput) : Activity("Notes", renderer, mappedInput) {}
+  NotesActivity(GfxRenderer& renderer, MappedInputManager& mappedInput)
+      : UiListActivity("Notes", renderer, mappedInput) {}
 
   void onEnter() override;
   void onExit() override;
   void loop() override;
-  void render(RenderLock&&) override;
+
+ protected:
+  int listCount() const override;
+  void onRowAction(const freeink::ui::ActionEvent& event) override;
+  void buildScreen(UiScreen& screen) override;
+  void activateIndex(int index) override;
+  void onBackButton() override;
+  bool handleButtons() override;
+  void navigateButtons() override;
+  const char* headerTitle() const override;
+  void drawChrome() override;
+  void drawFooter() override;
 
  private:
-  enum class View : uint8_t { List, Pairing };
+  enum class Tab : uint8_t { Notes, Keyboard };
 
   static constexpr int kMaxNotes = 48;
+  static constexpr uint32_t kScanMs = 30000;
 
   void recoverOrphanBackups();
   void loadNotes();
-  int rowCount() const { return 1 + noteCount + 1; }  // New note, files..., pairing
-  void openSelected();
+  int pairedRows() const { return radio ? static_cast<int>(radio->bondedCount()) : 0; }
+  int foundRows() const;  // scan results that are not paired
+  bool isBonded(const char* addr) const;
+  // Index into radio->device() of the k-th found row: HID devices come first.
+  int foundDeviceIndex(int k) const;
+  bool pairingBusy() const;
+  int selectableCount() const;
+  bool hasHeader() const;
+  int listIndexFor(int row) const;
+  void statusValue(char* out, size_t len) const;
   void openNewNote();
   void openNoteFile(int row);
+  void activatePairingRow(int index);
+  void connectTo(const char* addr);
+  void showKeyboardMenu(int index);
+  void confirmForget(const std::string& addr, const std::string& name);
+  void setTab(Tab t);
+  void setFocus(int f);
 
   void handleStartState();
-  void handlePairingButtons();
-  void handleListButtons();
   void leaveMode();
 
   std::unique_ptr<keyboardradio::Radio> radio;
-  View view = View::List;
+  Tab tab = Tab::Notes;
+  int focus = 1;  // 0 = tab band, 1.. = rows (Settings' scheme); starts on the first row
   bool radioReady = false;
   bool startFailed = false;
 
   note::ListEntry notes[kMaxNotes] = {};
   int noteCount = 0;
-  int selection = 0;
 
   // Radio status surfaced by render; mirrors 4b's KeyboardActivity.
-  char passkeyBuf[48] = {0};
+  uint32_t passkey = 0;
   bool passkeyPending = false;
+  bool wasConnecting = false;
+  bool connectFailed = false;
+  bool noReconnect = false;  // set by Disconnect: no automatic reconnect until Connect or the next Notes start
+  uint32_t lastSignature = 0;
   char connName[32] = {0};
   unsigned long reconnectArmedMs = 0;
-  // Transient list message (e.g. "too large to open"); cleared on next change.
+  // Transient list message (e.g. "too large to open"); cleared when the list reloads.
   char statusMsg[96] = {0};
 
   // The open editor session: handed to the editor activity, freed on result.
