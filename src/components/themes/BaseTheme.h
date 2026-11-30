@@ -178,6 +178,7 @@ enum UIIcon {
   Hotspot,
   Chart,
   BookCheck,
+  Notes,
 };
 
 // Default theme implementation (Classic Theme)

@@ -78,6 +78,8 @@ const freeink::Icon* LyraTheme::iconForName(UIIcon icon, uint32_t size) {
         return &icon_landmark_24;
       case UIIcon::Opds:
         return &icon_lyra_library_24;
+      case UIIcon::Notes:
+        return &icon_notebook_pen_24;
       default:
         return nullptr;
     }
@@ -105,6 +107,8 @@ const freeink::Icon* LyraTheme::iconForName(UIIcon icon, uint32_t size) {
         return &icon_wifi_32;
       case UIIcon::Hotspot:
         return &icon_radio_tower_32;
+      case UIIcon::Notes:
+        return &icon_notebook_pen_32;
       default:
         return nullptr;
     }

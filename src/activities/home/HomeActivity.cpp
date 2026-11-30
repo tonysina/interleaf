@@ -244,7 +244,7 @@ void appendHomeMenuItems(HomeMenuEntries& items, bool hasReadingStats, bool hasB
     items.push({savedItemsLabel(hasBookmarks, hasClippings), BookmarkIcon, HomeMenuAction::Bookmarks});
   }
 
-  items.push({tr(STR_NOTES), Text, HomeMenuAction::Notes});
+  items.push({tr(STR_NOTES), UIIcon::Notes, HomeMenuAction::Notes});
   items.push({tr(STR_FILE_TRANSFER), Transfer, HomeMenuAction::FileTransfer});
   items.push({tr(STR_SETTINGS_TITLE), Settings, HomeMenuAction::Settings});
 }

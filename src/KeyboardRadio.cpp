@@ -181,6 +181,7 @@ std::unique_ptr<Radio> createRadio() { return std::make_unique<FakeRadio>(); }
 #else  // device: the SDK's BleKeyboardHost (NimBLE)
 
 #include <BleKeyboardHost.h>
+#include <HalPowerManager.h>
 #include <Logging.h>
 #include <esp_system.h>
 #include <freertos/FreeRTOS.h>
@@ -218,15 +219,23 @@ class DeviceRadio final : public Radio {
       LOG_ERR("BLE", "[MEM] start refused: free=%u largest=%u", freeBefore, largestBefore);
       return false;
     }
+    // The idle loop drops the CPU to 10 MHz after 1 s; the BLE controller then stops
+    // answering HCI and hangs on the host's reset (phase 6 device crash). Hold full
+    // speed for as long as the radio runs.
+    cpuLock = std::make_unique<HalPowerManager::Lock>();
     startTaskDone.store(false, std::memory_order_release);
     if (xTaskCreate(startTaskEntry, "kb-bt-start", 3072, nullptr, 2, nullptr) != pdPASS) {
       LOG_ERR("BLE", "Could not create the Bluetooth start task");
+      cpuLock.reset();
       return false;
     }
     starting = true;
     return true;
   }
-  void stop() override { host().end(1000); }
+  void stop() override {
+    host().end(1000);
+    cpuLock.reset();
+  }
   bool isRunning() const override { return host().isRunning(); }
   bool startFailed() const override { return starting && startTaskDone.load(std::memory_order_acquire); }
 
@@ -318,7 +327,8 @@ class DeviceRadio final : public Radio {
 
  private:
   bool starting = false;
-  mutable Device cached_{};  // one row copied out per call; valid until the next call
+  std::unique_ptr<HalPowerManager::Lock> cpuLock;  // full CPU speed while the radio runs
+  mutable Device cached_{};                        // one row copied out per call; valid until the next call
 };
 
 }  // namespace
