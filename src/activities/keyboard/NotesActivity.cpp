@@ -620,10 +620,10 @@ void NotesActivity::buildScreen(UiScreen& screen) {
     item.actionValue = static_cast<int16_t>(i);
     items.push_back(item);
     if (i == 0 && hasHeader()) {
-      fui::ListItem header;  // Settings-style section header between New note and the notes
-      header.label = uiListSectionHeaderLabel(headerLabel, tr(STR_ALL_NOTES));
-      header.isHeader = true;
-      items.push_back(header);
+      fui::ListItem sectionHeader;  // Settings-style section header between New note and the notes
+      sectionHeader.label = uiListSectionHeaderLabel(headerLabel, tr(STR_ALL_NOTES));
+      sectionHeader.isHeader = true;
+      items.push_back(sectionHeader);
     }
   }
 
