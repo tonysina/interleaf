@@ -1878,8 +1878,9 @@ bool Epub::readItemContentsToStream(const std::string& itemHref, Print& out, con
     return read && (!sink.stopped || earlyStop == StreamEarlyStop::Probe);
   }
   const bool allowEarlyStop = earlyStop != StreamEarlyStop::Disabled;
+  const size_t headBytes = earlyStop == StreamEarlyStop::Probe ? ZipFile::PROBE_HEAD_BYTES : 0;
   ZipFile zip(filepath, &zipDirectoryCache);
-  if (!cancellation) return zip.readFileToStream(path.c_str(), out, chunkSize, allowEarlyStop);
+  if (!cancellation) return zip.readFileToStream(path.c_str(), out, chunkSize, allowEarlyStop, headBytes);
 
   class CancellableOutput final : public Print {
    public:
@@ -1893,7 +1894,7 @@ bool Epub::readItemContentsToStream(const std::string& itemHref, Print& out, con
     Print& target;
     const EpubCancellation& stop;
   } output(out, *cancellation);
-  return zip.readFileToStream(path.c_str(), output, chunkSize, allowEarlyStop) && !cancelled();
+  return zip.readFileToStream(path.c_str(), output, chunkSize, allowEarlyStop, headBytes) && !cancelled();
 }
 
 bool Epub::extractItemToFile(const std::string& itemHref, const std::string& destPath, const size_t chunkSize) const {

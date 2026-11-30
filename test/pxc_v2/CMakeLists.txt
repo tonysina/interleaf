@@ -43,3 +43,13 @@ add_executable(PxcHeaderSinkTest PxcHeaderSinkTest.cpp)
 target_include_directories(PxcHeaderSinkTest PRIVATE stubs)
 target_link_libraries(PxcHeaderSinkTest PRIVATE gtest_main crosspoint_test_common)
 gtest_discover_tests(PxcHeaderSinkTest)
+
+find_package(ZLIB REQUIRED)
+add_executable(ZipHeadProbeTest ZipHeadProbeTest.cpp ${PXC_ROOT}/lib/ZipFile/ZipFile.cpp
+  ${PXC_ROOT}/lib/miniz/src/InflateStream.cpp ${PXC_ROOT}/lib/miniz/src/miniz_impl.c ${PXC_ROOT}/lib/Memory/BuildScratch.cpp)
+target_compile_definitions(ZipHeadProbeTest PRIVATE ARDUINO_ARCH_ESP32=1 CROSSINK_MEMORY_TEST=1)
+# The real InflateStream must win over the stub in stubs/.
+target_include_directories(ZipHeadProbeTest PRIVATE ${PXC_ROOT}/lib/miniz/src stubs ../memory_policy/stubs
+  ${PXC_ROOT}/lib/ZipFile ${PXC_ROOT}/lib/Memory ${PXC_ROOT}/lib/MemoryBudget)
+target_link_libraries(ZipHeadProbeTest PRIVATE gtest_main crosspoint_test_common ZLIB::ZLIB)
+gtest_discover_tests(ZipHeadProbeTest)

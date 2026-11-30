@@ -280,9 +280,10 @@ bool HalFile::rename(const char* newPath) {
   if (resolved.empty()) {
     return false;
   }
+  const std::string oldPath = impl->path;  // close() frees impl
   close();
   ensureParentDirectories(resolved);
-  return ::rename(impl->path.c_str(), resolved.c_str()) == 0;
+  return ::rename(oldPath.c_str(), resolved.c_str()) == 0;
 }
 bool HalFile::isDirectory() const { return impl && impl->isDir(); }
 void HalFile::rewindDirectory() {
@@ -303,6 +304,7 @@ bool HalFile::close() {
     ::close(impl->fd);
     impl->fd = -1;
   }
+  impl.reset();  // the device frees its Impl on close too (lib/hal/HalStorage.cpp)
   return true;
 }
 HalFile HalFile::openNextFile() {

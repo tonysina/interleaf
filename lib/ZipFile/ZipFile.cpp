@@ -991,18 +991,19 @@ bool ZipFile::readStoredFileToStream(const char* filename, Print& out) {
   return true;
 }
 
-bool ZipFile::readFileToStream(const char* filename, Print& out, const size_t chunkSize, const bool allowEarlyStop) {
+bool ZipFile::readFileToStream(const char* filename, Print& out, const size_t chunkSize, const bool allowEarlyStop,
+                               const size_t headBytes) {
   const uint32_t started = micros();
   const ScopedOpenClose zip{*this};
   if (!zip) return false;
 
   FileStatSlim fileStat = {};
   if (!loadFileStatSlim(filename, &fileStat)) return false;
-  return streamMember(filename, fileStat, out, chunkSize, allowEarlyStop, started);
+  return streamMember(filename, fileStat, out, chunkSize, allowEarlyStop, started, headBytes);
 }
 
 bool ZipFile::streamMember(const char* filename, const FileStatSlim& fileStat, Print& out, const size_t chunkSize,
-                           const bool allowEarlyStop, const uint32_t started) {
+                           const bool allowEarlyStop, const uint32_t started, const size_t headBytes) {
   const long fileOffset = getDataOffset(fileStat);
   if (fileOffset < 0) return false;
 
@@ -1064,6 +1065,39 @@ bool ZipFile::streamMember(const char* filename, const FileStatSlim& fileStat, P
       return false;
     }
 
+    ctx.readBuf = fileReadBuffer;
+    ctx.readBufSize = chunkSize;
+
+    // Bytes of the member the head pass below already gave to `out`.
+    size_t alreadyWritten = 0;
+    if (headBytes > 0) {
+      // A header probe usually stops within the first few KB. Inflating those into one flat buffer needs no
+      // 32 KB window (back-references resolve inside it): ~13 KB of heap instead of ~43 KB.
+      const size_t headSize = inflatedDataSize < headBytes ? inflatedDataSize : headBytes;
+      auto* headBuffer = static_cast<uint8_t*>(malloc(headSize));
+      InflateStream head;
+      if (headBuffer && head.init(false)) {
+        head.setFill(zipFillCallback, &ctx);
+        size_t produced = 0;
+        const InflateStream::Status status = head.readAtMost(headBuffer, headSize, &produced);
+        if (status != InflateStream::Status::Error) {
+          const size_t written = out.write(headBuffer, produced);
+          if (written != produced || (status == InflateStream::Status::Done && produced == inflatedDataSize)) {
+            free(headBuffer);
+            free(fileReadBuffer);
+            LOG_DBG("ZIP", "Stream %s: head probe bytes=%u", filename, static_cast<unsigned>(produced));
+            return true;  // the probe stopped inside the head, or the whole member fit in it
+          }
+          alreadyWritten = produced;
+        }
+      }
+      head.deinit();
+      free(headBuffer);
+      // The probe needs more: inflate again from the member start with the streaming window.
+      file.seek(fileOffset);
+      ctx.fileRemaining = deflatedDataSize;
+    }
+
     auto* outputBuffer = static_cast<uint8_t*>(malloc(chunkSize));
     if (!outputBuffer) {
       LOG_ERR("ZIP", "Failed to allocate memory for output buffer (free=%u, maxAlloc=%u, chunk=%zu)", ESP.getFreeHeap(),
@@ -1071,9 +1105,6 @@ bool ZipFile::streamMember(const char* filename, const FileStatSlim& fileStat, P
       free(fileReadBuffer);
       return false;
     }
-
-    ctx.readBuf = fileReadBuffer;
-    ctx.readBufSize = chunkSize;
 
     InflateStream inflate;
     if (!inflate.init(true)) {
@@ -1101,11 +1132,13 @@ bool ZipFile::streamMember(const char* filename, const FileStatSlim& fileStat, P
         break;
       }
 
-      if (produced > 0) {
+      const size_t skip = alreadyWritten < produced ? alreadyWritten : produced;
+      alreadyWritten -= skip;
+      if (produced > skip) {
         const uint32_t writeStarted = micros();
-        const size_t written = out.write(outputBuffer, produced);
+        const size_t written = out.write(outputBuffer + skip, produced - skip);
         writeUs += micros() - writeStarted;
-        if (written != produced) {
+        if (written != produced - skip) {
           if (allowEarlyStop) {
             success = true;
           } else {

@@ -2592,6 +2592,9 @@ void EpubReaderActivity::onEnter() {
   touchReaderDrawerState = initialReaderDrawerState(mappedInput.hasTouchHardware());
 
   MemoryBudget::logEpubHeapPools("reader enter");
+  // Sync marks and the stats journal read this store lazily, mid-build; loaded now, its strings sit below
+  // the section build's large blocks instead of splitting the heap once they are freed.
+  KOREADER_STORE.ensureLoaded();
 
   // epub is a required collaborator: ReaderActivity dereferences it before handing it
   // over, and onExit() unconditionally tears down the setup below. Returning early here
@@ -3587,7 +3590,9 @@ void EpubReaderActivity::flushPendingSyncMark() {
 
 void EpubReaderActivity::loop() {
   if (mappedInput.hasPendingActivity() || RenderLock::peek()) statsSaveDelay.defer(millis());
-  flushPendingSyncMark();
+  // The first mark loads the KOReader store and keeps the book path: small blocks that, made while a build
+  // holds its large ones, split the heap after the build ends. Mark once it ends; exits still flush at once.
+  if (!section || !section->isBuilding()) flushPendingSyncMark();
   if (keptOffer && !keptOfferShown && offerKeptPosition()) return;
   if (!hyphenationPackChecked && checkHyphenationPack()) return;
   syncStatsTrackingState();

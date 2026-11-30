@@ -120,7 +120,7 @@ class ZipFile {
   long getDataOffset(const FileStatSlim& fileStat);
   bool loadZipDetails();
   bool streamMember(const char* filename, const FileStatSlim& member, Print& out, size_t chunkSize, bool allowEarlyStop,
-                    uint32_t started);
+                    uint32_t started, size_t headBytes = 0);
   bool enumerateFilePathsImpl(void* context, void (*callback)(void*, std::string_view));
 
  public:
@@ -156,7 +156,11 @@ class ZipFile {
   // These functions will open and close the zip as needed
   uint8_t* readFileToMemory(const char* filename, size_t* size = nullptr, bool trailingNullByte = false);
   bool readStoredFileToStream(const char* filename, Print& out);
-  bool readFileToStream(const char* filename, Print& out, size_t chunkSize, bool allowEarlyStop = false);
+  // headBytes > 0 (needs allowEarlyStop): first inflate at most that many bytes into a flat buffer, with no
+  // 32 KB window; inflate again with the window only when `out` takes all of them without stopping.
+  static constexpr size_t PROBE_HEAD_BYTES = 4096;
+  bool readFileToStream(const char* filename, Print& out, size_t chunkSize, bool allowEarlyStop = false,
+                        size_t headBytes = 0);
   std::unique_ptr<ZipFileStreamReader> openFileStream(const char* filename, size_t chunkSize);
 
   template <typename F>
