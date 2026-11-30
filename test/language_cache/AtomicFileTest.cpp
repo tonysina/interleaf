@@ -43,7 +43,9 @@ int main() {
     Files interrupted;
     interrupted.files = boundary;
     CHECK(atomic_file::recover(interrupted.ops(), "settings", "backup"));
-    CHECK(interrupted.files.at("settings") == (boundary.count("backup") ? "old JSON" : "new JSON"));
+    // Once the new copy is in place it wins over the leftover backup.
+    CHECK(interrupted.files.at("settings") == (boundary.count("settings") ? "new JSON" : "old JSON"));
+    CHECK(!interrupted.files.count("backup"));
   }
   for (int failure = 0; failure < 3; ++failure) {
     Files failing;
@@ -53,15 +55,26 @@ int main() {
     CHECK(atomic_file::recover(failing.ops(), "settings", "backup"));
     CHECK(failing.files.at("settings") == "old JSON");
   }
-  for (int failure = 0; failure < 2; ++failure) {
+  {
+    // Power lost after the new copy was published but before the backup was removed.
     Files recovering;
     recovering.files = {{"settings", "new JSON"}, {"backup", "old JSON"}};
-    recovering.fail = failure;
+    recovering.fail = 0;
     CHECK(!atomic_file::recover(recovering.ops(), "settings", "backup"));
-    CHECK(recovering.files.at("backup") == "old JSON");
+    CHECK(recovering.files.at("settings") == "new JSON");
     recovering.fail = -1;
     CHECK(atomic_file::recover(recovering.ops(), "settings", "backup"));
-    CHECK(recovering.files.at("settings") == "old JSON");
+    CHECK(recovering.files.at("settings") == "new JSON" && !recovering.files.count("backup"));
+  }
+  {
+    Files restoring;
+    restoring.files = {{"backup", "old JSON"}};
+    restoring.fail = 0;
+    CHECK(!atomic_file::recover(restoring.ops(), "settings", "backup"));
+    CHECK(restoring.files.at("backup") == "old JSON");
+    restoring.fail = -1;
+    CHECK(atomic_file::recover(restoring.ops(), "settings", "backup"));
+    CHECK(restoring.files.at("settings") == "old JSON");
   }
   Files first;
   first.files.erase("settings");

@@ -21,6 +21,7 @@
 #include "UploadSpace.h"
 #include "activities/boot_sleep/ImageFolderIndex.h"
 #include "util/BookCacheUtils.h"
+#include "util/BookFileState.h"
 #include "util/BookMoveUtils.h"
 
 namespace {
@@ -545,8 +546,7 @@ void WebDAVHandler::handleDelete(WebServer& s) {
     }
   } else {
     file.close();
-    clearBookCache(path.c_str());
-    if (Storage.remove(path.c_str())) {
+    if (BookActions::removeBookFile(path.c_str())) {
       ImageFolderIndex::invalidateForPath(path.c_str());
       sdFontSystem.markRegistryDirtyForPath(path.c_str());
       s.send(204);
@@ -727,8 +727,11 @@ void WebDAVHandler::handleMove(WebServer& s) {
     s.send(201);
     return;
   }
-  // shortcut: books inside a moved directory keep their state under the old paths; walk the tree if folder moves
-  // matter.
+  // A plain rename would leave each book's state under its old path; the web UI refuses folder moves for that reason.
+  if (sourceIsDirectory && BookActions::folderHoldsBook(srcPath.c_str())) {
+    s.send(400, "text/plain", "Only files can be moved");
+    return;
+  }
   const bool success = dstExists ? FilePublication::publish(srcPath.c_str(), dstPath.c_str(), true, false)
                                  : bookkey::moveFile(srcPath.c_str(), dstPath.c_str());
 

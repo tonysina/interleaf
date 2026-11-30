@@ -158,18 +158,6 @@ bool canSendNearby(const std::string& path) {
          FsHelpers::hasPngExtension(path) || FsHelpers::hasBmpExtension(path);
 }
 
-void clearFileMetadata(const std::string& fullPath) {
-  if (FsHelpers::hasEpubExtension(fullPath)) {
-    Epub(fullPath, "/.crosspoint").clearCache();
-    BookmarkStore::deleteForFilePath(fullPath, "epub");
-    ClippingStore::deleteForFilePath(fullPath, "epub");
-  } else if (FsHelpers::hasXtcExtension(fullPath)) {
-    BookmarkStore::deleteForFilePath(fullPath, "xtc");
-  } else if (FsHelpers::hasTxtExtension(fullPath) || FsHelpers::hasMarkdownExtension(fullPath)) {
-    BookmarkStore::deleteForFilePath(fullPath, "txt");
-  }
-}
-
 bool clearBookCache(const std::string& fullPath) {
   if (FsHelpers::hasEpubExtension(fullPath) || FsHelpers::hasXtcExtension(fullPath)) {
     return clearBookCachePreservingUserState(fullPath);
@@ -353,7 +341,11 @@ bool toggleBookCompleted(const std::string& fullPath, const std::string& display
     const std::string oldCachePath = epub.getCachePath();
     const std::string dstPath = BookMoveUtils::buildReadFolderDestination(fullPath);
     LOG_INF("BookActions", "Moving completed epub: %s -> %s", fullPath.c_str(), dstPath.c_str());
-    if (!bookkey::moveFile(fullPath, dstPath)) {
+    // Same rollback as the other single-file moves; a failed step leaves the book and its state at the old path.
+    const auto result = BookMoveUtils::moveFinishedEpub(fullPath, dstPath, oldCachePath, title, author,
+                                                        !SETTINGS.removeReadBooksFromRecents);
+    if (result != BookMoveUtils::RenameMigrationResult::Success &&
+        result != BookMoveUtils::RenameMigrationResult::KeepRenamed) {
       LOG_ERR("BookActions", "Failed to move book to 'Read' folder");
       snprintf(APP_STATE.pendingAlertTitle, sizeof(APP_STATE.pendingAlertTitle), "%s",
                tr(STR_MOVE_TO_READ_FAILED_TITLE));
@@ -361,11 +353,7 @@ bool toggleBookCompleted(const std::string& fullPath, const std::string& display
                displayName.c_str());
       APP_STATE.pendingAlertGoHomeOnBack.store(false, std::memory_order_relaxed);
       APP_STATE.hasPendingAlert.store(true, std::memory_order_release);
-      return true;
     }
-
-    BookMoveUtils::migrateMovedEpubState(fullPath, dstPath, oldCachePath, title, author,
-                                         !SETTINGS.removeReadBooksFromRecents);
   }
 
   return true;

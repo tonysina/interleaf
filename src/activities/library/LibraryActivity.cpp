@@ -1637,8 +1637,7 @@ void LibraryActivity::promptDeleteBook(const RecentBook& book) {
       return;
     }
 
-    BookActions::clearFileMetadata(path);
-    if (!Storage.remove(path.c_str())) {
+    if (!BookActions::removeBookFile(path)) {
       LOG_ERR("LIB", "Failed to delete file: %s", path.c_str());
       return;
     }

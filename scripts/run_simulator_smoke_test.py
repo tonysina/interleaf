@@ -624,6 +624,8 @@ def run_smoke(args: argparse.Namespace) -> int:
             env["CROSSINK_SIMULATOR_SMOKE_BOOKMARKS"] = "1"
         if args.clipping_metadata:
             env["CROSSINK_SIMULATOR_SMOKE_CLIPPING_METADATA"] = "1"
+        if args.read_folder:
+            env["CROSSINK_SIMULATOR_SMOKE_READ_FOLDER"] = args.read_folder
         if args.about:
             env["CROSSINK_SIMULATOR_SMOKE_ABOUT"] = "1"
         if args.release_notes:
@@ -733,6 +735,10 @@ def run_smoke(args: argparse.Namespace) -> int:
 
     if args.clipping_metadata and "Simulator smoke test passed: clipping metadata" not in proc.stdout:
         print("Simulator did not complete clipping metadata checks", file=sys.stderr)
+        return 2
+
+    if args.read_folder and f"Simulator smoke test passed: read folder {args.read_folder}" not in proc.stdout:
+        print("Simulator did not complete the read folder checks", file=sys.stderr)
         return 2
 
     if args.clipping_selection and "Simulator smoke test passed: touch clipping actions" not in proc.stdout:
@@ -862,6 +868,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--opds-catalog", action="store_true", help="Check OPDS catalog release and download return flows")
     parser.add_argument("--support-export", action="store_true", help="Check support export privacy, scopes, cancellation and failure preservation")
     parser.add_argument("--bookmarks", action="store_true", help="Check long bookmark lists from Home and the reader, scrolling, deletion and jumps; captures via --about-captures")
+    parser.add_argument("--read-folder", choices=("keep", "remove", "blocked", "stats-remove"), help="Finish a book in the reader and from Home with 'move to Read' on: state follows, Recents as removeReadBooksFromRecents says (keep/remove/stats-remove), or a blocked destination rolls back")
     parser.add_argument("--clipping-metadata", action="store_true", help="Check finished-book metadata migration, blank saved-book recovery and filename fallback; captures via --about-captures")
     parser.add_argument("--about", action="store_true", help="Check About navigation, paging and read-only snapshots across scales/orientations")
     parser.add_argument("--release-notes", action="store_true", help="Check the one-time What's New screen (Download, Update, touch Later vs swipe, landscape hints) and the Settings Release Notes entry; captures via --about-captures")

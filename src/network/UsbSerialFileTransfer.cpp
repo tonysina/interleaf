@@ -35,6 +35,7 @@ extern GfxRenderer renderer;
 #include "UploadSpace.h"
 #include "activities/boot_sleep/ImageFolderIndex.h"
 #include "util/BookCacheUtils.h"
+#include "util/BookFileState.h"
 #include "util/BookMoveUtils.h"
 
 namespace UsbSerialFileTransfer {
@@ -294,8 +295,6 @@ bool isDirectory(const char* path, bool& directory) {
   return true;
 }
 
-void clearCachesForPath(const char* path) { clearBookCachePreservingUserState(path); }
-
 bool removeRecursive(const char* path, size_t depth = 0) {
   if (isProtectedPath(path)) return false;
   if (depth > REMOVE_RECURSIVE_MAX_DEPTH) {
@@ -309,9 +308,7 @@ bool removeRecursive(const char* path, size_t depth = 0) {
   if (!file.isDirectory()) {
     file.close();
     library::invalidateLibraryIndex();
-    const bool removed = Storage.remove(path);
-    if (removed) clearCachesForPath(path);
-    return removed;
+    return BookActions::removeBookFile(path);
   }
 
   HalFile child = file.openNextFile();
@@ -692,6 +689,14 @@ void handleRename() {
   if (!parentPath(dst, parent, sizeof(parent)) || isProtectedPath(parent) || !storageExistsOrRoot(parent)) {
     writeLine("ERR:invalid_path\n");
     return;
+  }
+  // A plain rename would leave each book's state under its old path; the web UI refuses folder moves for that reason.
+  if (HalFile source = Storage.open(src); source && source.isDirectory()) {
+    source.close();
+    if (BookActions::folderHoldsBook(src)) {
+      writeLine("ERR:only_files_can_be_moved\n");
+      return;
+    }
   }
 
   // Same path as the web /rename: progress, stats, recents, bookmarks and clippings follow the book.

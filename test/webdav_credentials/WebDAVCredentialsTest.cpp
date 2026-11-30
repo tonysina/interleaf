@@ -278,6 +278,11 @@ struct ImageFolderIndex {
 };
 bool clearBookCachePreservingUserState(const char*, bool) { return true; }
 void clearBookCache(const char*) {}
+namespace BookActions {
+// Book-state behaviour has its own tests (test/book_file_state, scripts/test_web_delete_state.py).
+bool removeBookFile(const std::string& path) { return Storage.remove(path.c_str()); }
+bool folderHoldsBook(const std::string&) { return false; }
+}  // namespace BookActions
 namespace bookkey {
 std::set<std::string> sidecars;
 int moves = 0;

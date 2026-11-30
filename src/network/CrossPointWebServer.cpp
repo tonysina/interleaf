@@ -62,6 +62,7 @@
 #include "sync/BookSyncFile.h"
 #include "sync/SyncPending.h"
 #include "util/BookCacheUtils.h"
+#include "util/BookFileState.h"
 #include "util/BookMoveUtils.h"
 #include "util/FontFamilyLabel.h"
 #include "util/OpdsDownloadFolder.h"
@@ -1636,12 +1637,16 @@ void CrossPointWebServer::handleDelete() const {
     HalFile f = Storage.open(itemPath.c_str());
     if (f && f.isDirectory()) {
       f.close();
+      std::vector<std::string> bookPaths;
+      BookActions::collectBookPaths(itemPath.c_str(), bookPaths);
       success = Storage.removeDir(itemPath.c_str());
+      if (success) {
+        for (const auto& bookPath : bookPaths) BookActions::clearFileMetadata(bookPath);
+      }
     } else {
       // It's a file (or couldn't open as dir) — remove file
       if (f) f.close();
-      success = Storage.remove(itemPath.c_str());
-      clearBookCache(itemPath.c_str());
+      success = BookActions::removeBookFile(itemPath.c_str());
       if (success) {
         SyncPending::removePath(std::string(itemPath.c_str()));
         BookSyncFile::onDeleted(std::string(itemPath.c_str()));

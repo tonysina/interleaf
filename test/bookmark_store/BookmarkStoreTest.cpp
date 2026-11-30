@@ -198,11 +198,13 @@ void automaticRewriteFailuresPreserveSources() {
     Storage.files[BOOK] = "Book";
     const auto backup = fixture(BOOK, 4);
     Storage.files[storePath(BOOK) + ".bak"] = backup;
-    if (primaryPresent) Storage.files[storePath(BOOK)] = fixture(BOOK, 2);
+    const auto primary = fixture(BOOK, 2);
+    if (primaryPresent) Storage.files[storePath(BOOK)] = primary;
     assert(BookmarkStore::hasAnyBookmarks());
     assert(load());
-    assert(BOOKMARKS.getBookmarks().size() == 4);
-    assert(Storage.files.at(storePath(BOOK)) == backup);
+    // A present primary is the complete newer copy; the leftover backup is dropped, not restored.
+    assert(BOOKMARKS.getBookmarks().size() == (primaryPresent ? 2U : 4U));
+    assert(Storage.files.at(storePath(BOOK)) == (primaryPresent ? primary : backup));
     assert(!Storage.files.contains(storePath(BOOK) + ".bak"));
   }
   reset();

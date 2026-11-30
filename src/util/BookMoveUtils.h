@@ -22,7 +22,10 @@ RenameMigrationResult renameFilePreservingBookState(const std::string& oldPath, 
 RenameMigrationResult migrateRenamedBookState(const std::string& oldPath, const std::string& newPath,
                                               const std::string& oldCachePath, const std::string& title,
                                               const std::string& author, const char* bookType);
-bool migrateMovedEpubState(const std::string& oldPath, const std::string& newPath, const std::string& oldCachePath,
-                           const std::string& title, const std::string& author, bool keepInRecents);
+// Moves a finished EPUB into the "Read" folder with the rename rollback above. A moved book
+// (Success or KeepRenamed) leaves Recents unless keepInRecents is set.
+RenameMigrationResult moveFinishedEpub(const std::string& oldPath, const std::string& newPath,
+                                       const std::string& oldCachePath, const std::string& title,
+                                       const std::string& author, bool keepInRecents);
 
 }  // namespace BookMoveUtils

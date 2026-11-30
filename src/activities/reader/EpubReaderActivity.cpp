@@ -2,7 +2,6 @@
 
 #include <Arduino.h>
 #include <BidiUtils.h>
-#include <BookKey.h>
 #include <ComplexShaper.h>
 #if !CROSSINK_SCALABLE_FONTS
 #include <DropCapStrikeCache.h>
@@ -1688,20 +1687,18 @@ FinishedBookMove moveFinishedBookToReadFolder(const std::string& srcPath, const 
                                               const std::string& oldCachePath, const std::string& title,
                                               const std::string& author) {
   LOG_INF("ERS", "Moving finished epub: %s -> %s", srcPath.c_str(), dstPath.c_str());
-  if (!bookkey::moveFile(srcPath, dstPath)) {
-    LOG_ERR("ERS", "Failed to move finished book to '/Read' folder");
-    snprintf(APP_STATE.pendingAlertTitle, sizeof(APP_STATE.pendingAlertTitle), "%s", tr(STR_MOVE_TO_READ_FAILED_TITLE));
-    snprintf(APP_STATE.pendingAlertBody, sizeof(APP_STATE.pendingAlertBody), tr(STR_MOVE_TO_READ_FAILED_BODY),
-             title.c_str());
-    APP_STATE.pendingAlertGoHomeOnBack.store(false, std::memory_order_relaxed);
-    APP_STATE.hasPendingAlert.store(true, std::memory_order_release);
-    return FinishedBookMove::NotMoved;
-  }
-
-  return BookMoveUtils::migrateMovedEpubState(srcPath, dstPath, oldCachePath, title, author,
-                                              !SETTINGS.removeReadBooksFromRecents)
-             ? FinishedBookMove::Moved
-             : FinishedBookMove::StateMigrationFailed;
+  // Same rollback as BookActions::toggleBookCompleted; a failed step leaves the book and its state at srcPath.
+  const auto result = BookMoveUtils::moveFinishedEpub(srcPath, dstPath, oldCachePath, title, author,
+                                                      !SETTINGS.removeReadBooksFromRecents);
+  if (result == BookMoveUtils::RenameMigrationResult::Success) return FinishedBookMove::Moved;
+  if (result == BookMoveUtils::RenameMigrationResult::KeepRenamed) return FinishedBookMove::StateMigrationFailed;
+  LOG_ERR("ERS", "Failed to move finished book to '/Read' folder");
+  snprintf(APP_STATE.pendingAlertTitle, sizeof(APP_STATE.pendingAlertTitle), "%s", tr(STR_MOVE_TO_READ_FAILED_TITLE));
+  snprintf(APP_STATE.pendingAlertBody, sizeof(APP_STATE.pendingAlertBody), tr(STR_MOVE_TO_READ_FAILED_BODY),
+           title.c_str());
+  APP_STATE.pendingAlertGoHomeOnBack.store(false, std::memory_order_relaxed);
+  APP_STATE.hasPendingAlert.store(true, std::memory_order_release);
+  return FinishedBookMove::NotMoved;
 }
 
 }  // namespace

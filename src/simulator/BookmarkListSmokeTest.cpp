@@ -2,8 +2,10 @@
 #include "BookmarkListSmokeTest.h"
 
 #include <Epub.h>
+#include <I18n.h>
 #include <Logging.h>
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -12,10 +14,13 @@
 #include "BookmarkStore.h"
 #include "ClippingStore.h"
 #include "CrossPointSettings.h"
+#include "CrossPointState.h"
+#include "RecentBooksStore.h"
 #include "activities/ActivityManager.h"
 #include "activities/home/BookActions.h"
 #include "activities/home/HomeActivity.h"
 #include "activities/home/SavedItemsHomeActivity.h"
+#include "activities/reader/BookReadingStats.h"
 #include "activities/reader/EpubReaderActivity.h"
 #include "activities/reader/EpubReaderBookmarkListActivity.h"
 #include "activities/reader/EpubReaderMenuModel.h"
@@ -63,6 +68,7 @@ struct BookmarkListSmokeTest {
 
   static bool tick() {
     if (std::getenv("CROSSINK_SIMULATOR_SMOKE_CLIPPING_METADATA")) return tickClippingMetadata();
+    if (const char* mode = std::getenv("CROSSINK_SIMULATOR_SMOKE_READ_FOLDER")) return tickReadFolder(mode);
     if (!std::getenv("CROSSINK_SIMULATOR_SMOKE_BOOKMARKS")) return false;
     static unsigned phase = 0;
     switch (phase++) {
@@ -181,6 +187,108 @@ struct BookmarkListSmokeTest {
     return true;
   }
 
+  static bool inRecents(const std::string& path) {
+    const auto& books = RECENT_BOOKS.getBooks();
+    return std::any_of(books.begin(), books.end(), [&](const RecentBook& book) { return book.path == path; });
+  }
+
+  static bool hasBookmarksAt(const std::string& path) {
+    std::vector<BookmarkedBookEntry> entries;
+    return BookmarkStore::getAllBookmarkedBooks(entries) &&
+           std::any_of(entries.begin(), entries.end(), [&](const auto& entry) { return entry.bookPath == path; });
+  }
+
+  // "Move to Read" from inside the reader (EpubReaderActivity::onExit) and from Home (toggleBookCompleted).
+  // keep/remove: the book, its position, bookmarks and stats follow; Recents follows removeReadBooksFromRecents.
+  // blocked: stale state at the destination makes the move fail; the book stays with its state.
+  // stats-remove: finished from the stats screen, the one route that does not drop Recents before the move.
+  static bool tickReadFolder(const std::string& mode) {
+    static unsigned phase = 0;
+    static std::string path, dst, oldCache, newCache;
+    const bool blocked = mode == "blocked";
+    const bool keep = mode == "keep";
+    const bool viaStats = mode == "stats-remove";
+    switch (phase++) {
+      case 0: {
+        path = std::getenv("CROSSINK_SIMULATOR_SMOKE_BOOK");
+        const std::string name = path.substr(path.find_last_of('/') + 1);
+        dst = "/Read/" + name;
+        oldCache = Epub(path, "/.crosspoint").getCachePath();
+        newCache = Epub(dst, "/.crosspoint").getCachePath();
+        SETTINGS.moveFinishedToReadFolder = true;
+        SETTINGS.removeReadBooksFromRecents = !keep;
+        if (blocked) require(Storage.ensureDirectoryExists(newCache.c_str()), "stale destination fixture");
+
+        if (!blocked) {
+          // Home path first, on a copy of the fixture.
+          const std::string copy = path.substr(0, path.find_last_of('/') + 1) + "home copy.epub";
+          std::filesystem::copy_file("fs_" + path, "fs_" + copy);
+          RECENT_BOOKS.addOrUpdateBook(copy, "Home copy", "Author", "");
+          bool completed = false;
+          require(BookActions::toggleBookCompleted(copy, "Home copy", completed) && completed, "home mark finished");
+          const std::string copyDst = "/Read/home copy.epub";
+          require(!Storage.exists(copy.c_str()) && Storage.exists(copyDst.c_str()), "home path did not move");
+          require(BookActions::isBookCompleted(copyDst), "home path stats did not follow");
+          require(!inRecents(copy) && inRecents(copyDst) == keep, "home path Recents ignores the setting");
+        }
+        activityManager.goToReader(path);
+        break;
+      }
+      case 1: {
+        if (!activityManager.isCurrentActivityNamed("EpubReader")) {
+          --phase;
+          return true;
+        }
+        render();
+        auto& reader = current<EpubReaderActivity>();
+        {
+          RenderLock lock;
+          if (!reader.section || reader.section->isBuilding()) {
+            --phase;
+            return true;
+          }
+          require(BOOKMARKS.addBookmark(0, 0.0f, 0, "Chapter", 1, "Saved passage") == BookmarkStore::AddResult::Added,
+                  "reader bookmark");
+          if (!viaStats) reader.setBookCompleted(true);
+        }
+        if (viaStats) {
+          BookReadingStats edited = BookReadingStats::load(oldCache);
+          edited.isCompleted = true;
+          require(edited.save(oldCache), "stats screen edit");
+          reader.handleBookStatsReturn(false);
+        }
+        activityManager.goHome();  // onExit saves progress and stats, then moves the book
+        break;
+      }
+      case 2: {
+        // A failed move queues the "move failed" alert, which opens over Home.
+        if (!activityManager.isCurrentActivityNamed("Home") && !activityManager.isCurrentActivityNamed("Alert")) {
+          --phase;
+          return true;
+        }
+        render();
+        if (blocked) {
+          require(Storage.exists(path.c_str()) && !Storage.exists(dst.c_str()), "blocked book moved");
+          require(Storage.exists((oldCache + "/progress.bin").c_str()), "blocked book lost its position");
+          require(hasBookmarksAt(path) && BookActions::isBookCompleted(path), "blocked book lost bookmarks or stats");
+          require(std::strcmp(APP_STATE.pendingAlertTitle, tr(STR_MOVE_TO_READ_FAILED_TITLE)) == 0,
+                  "blocked move showed the wrong alert");
+        } else {
+          require(!Storage.exists(path.c_str()) && Storage.exists(dst.c_str()), "reader path did not move");
+          require(!Storage.exists(oldCache.c_str()) && Storage.exists((newCache + "/progress.bin").c_str()),
+                  "position did not follow");
+          require(hasBookmarksAt(dst) && !hasBookmarksAt(path), "bookmarks did not follow");
+          require(BookActions::isBookCompleted(dst), "stats did not follow");
+          require(!inRecents(path) && inRecents(dst) == keep, "reader path Recents ignores the setting");
+          require(APP_STATE.openEpubPath == dst, "open book path did not follow");
+        }
+        LOG_INF("SMOKE", "Simulator smoke test passed: read folder %s", mode.c_str());
+        std::_Exit(0);
+      }
+    }
+    return true;
+  }
+
   static bool tickClippingMetadata() {
     static unsigned phase = 0;
     static std::string title;
@@ -208,6 +316,26 @@ struct BookmarkListSmokeTest {
         BOOKMARKS.unload();
         SETTINGS.moveFinishedToReadFolder = true;
         SETTINGS.removeReadBooksFromRecents = false;
+        {
+          // Stale state at the "Read" destination makes the cache move fail: the book must stay with its position.
+          constexpr char blocked[] = "/books/blocked.epub";
+          const std::string blockedCache = Epub(blocked, "/.crosspoint").getCachePath();
+          const std::string staleCache = Epub("/Read/blocked.epub", "/.crosspoint").getCachePath();
+          require(Storage.writeFile(blocked, "fixture") && Storage.ensureDirectoryExists(blockedCache.c_str()) &&
+                      Storage.writeFile((blockedCache + "/progress.bin").c_str(), "position") &&
+                      Storage.ensureDirectoryExists(staleCache.c_str()),
+                  "blocked move fixture");
+          bool blockedCompleted = false;
+          require(BookActions::toggleBookCompleted(blocked, "Blocked", blockedCompleted) && blockedCompleted,
+                  "mark blocked book finished");
+          require(Storage.exists(blocked) && !Storage.exists("/Read/blocked.epub") &&
+                      Storage.exists((blockedCache + "/progress.bin").c_str()),
+                  "finished book moved without its position");
+          APP_STATE.hasPendingAlert.store(false, std::memory_order_release);
+          require(Storage.remove(blocked) && Storage.removeDir(blockedCache.c_str()) &&
+                      Storage.removeDir(staleCache.c_str()),
+                  "blocked move fixture cleanup");
+        }
         bool completed = false;
         require(BookActions::toggleBookCompleted(path, "Filename label", completed) && completed,
                 "mark finished failed");

@@ -297,49 +297,13 @@ RenameMigrationResult migrateRenamedBookState(const std::string& oldPath, const 
   return RenameMigrationResult::Success;
 }
 
-bool migrateMovedEpubState(const std::string& oldPath, const std::string& newPath, const std::string& oldCachePath,
-                           const std::string& title, const std::string& author, const bool keepInRecents) {
-  library::invalidateLibraryIndex();
-  bool ok = true;
-
-  const std::string newCachePath = Epub::cachePathForFilePath(newPath, "/.crosspoint");
-  if (!oldCachePath.empty() && Storage.exists(oldCachePath.c_str())) {
-    if (!Storage.rename(oldCachePath.c_str(), newCachePath.c_str())) {
-      LOG_ERR("BookMove", "Failed to rename cache dir %s -> %s (non-fatal)", oldCachePath.c_str(),
-              newCachePath.c_str());
-      ok = false;
-    }
-  }
-
-  if (!BookmarkStore::migrateForFilePath(oldPath, newPath, title, author, "epub")) {
-    LOG_ERR("BookMove", "Failed to migrate bookmarks for moved book %s -> %s", oldPath.c_str(), newPath.c_str());
-    ok = false;
-  }
-
-  if (!ClippingStore::migrateForFilePath(oldPath, newPath, title, author, "epub")) {
-    LOG_ERR("BookMove", "Failed to migrate clippings for moved book %s -> %s", oldPath.c_str(), newPath.c_str());
-    ok = false;
-  }
-
-  if (keepInRecents) {
-    (void)RECENT_BOOKS.updatePath(oldPath, newPath, oldCachePath, newCachePath);
-  } else {
-    RECENT_BOOKS.removeByPath(oldPath);
-    RECENT_BOOKS.removeByPath(newPath);
-  }
-
-  if (APP_STATE.openEpubPath == oldPath) {
-    APP_STATE.openEpubPath = newPath;
-    APP_STATE.saveToFile();
-  }
-
-  if (!SyncPending::renamePath(oldPath, newPath)) {
-    LOG_ERR("BookMove", "Failed to move pending sync entry %s -> %s", oldPath.c_str(), newPath.c_str());
-    ok = false;
-  }
-  updateSyncAfterRename(oldPath, newPath);
-
-  return ok;
+RenameMigrationResult moveFinishedEpub(const std::string& oldPath, const std::string& newPath,
+                                       const std::string& oldCachePath, const std::string& title,
+                                       const std::string& author, const bool keepInRecents) {
+  const auto result = migrateRenamedBookState(oldPath, newPath, oldCachePath, title, author, "epub");
+  const bool moved = result == RenameMigrationResult::Success || result == RenameMigrationResult::KeepRenamed;
+  if (moved && !keepInRecents) RECENT_BOOKS.removeByPath(newPath);
+  return result;
 }
 
 }  // namespace BookMoveUtils
