@@ -1,5 +1,7 @@
 # Phase 6 device session: checklist
 
+**Done 2026-11-30.** Results, numbers and findings are in PLAN.md phase 6 (this file kept as the procedure).
+
 Needs the user's approval before step 2. Nothing here has run yet. Fill in the "Device" column as you go;
 differences from the simulator go back into PLAN.md phase 1.
 
