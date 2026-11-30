@@ -24,14 +24,9 @@ class NotesActivity final : public Activity {
  private:
   enum class View : uint8_t { List, Pairing };
 
-  struct NoteEntry {
-    char filename[note::kMaxFileNameLen] = {0};
-    char title[64] = {0};
-    uint32_t modTime = 0;
-  };
-
   static constexpr int kMaxNotes = 48;
 
+  void recoverOrphanBackups();
   void loadNotes();
   int rowCount() const { return 1 + noteCount + 1; }  // New note, files..., pairing
   void openSelected();
@@ -48,7 +43,7 @@ class NotesActivity final : public Activity {
   bool radioReady = false;
   bool startFailed = false;
 
-  NoteEntry notes[kMaxNotes] = {};
+  note::ListEntry notes[kMaxNotes] = {};
   int noteCount = 0;
   int selection = 0;
 

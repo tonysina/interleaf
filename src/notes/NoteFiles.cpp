@@ -19,7 +19,8 @@ bool hasSuffix(const char* name, const char* suffix) {
 
 // MicroSlate's titleToFilename, with .md instead of .txt.
 void baseToFilename(const char* title, char* out, size_t maxLen) {
-  const size_t maxBase = std::max<size_t>(1, maxLen - 4);  // room for ".md" + null
+  // Room for "_99.md" + null, so a collision suffix never cuts the extension.
+  const size_t maxBase = maxLen > 12 ? maxLen - 8 : 4;
   size_t j = 0;
   for (size_t i = 0; title[i] != '\0' && j < maxBase; i++) {
     char c = title[i];
@@ -89,6 +90,38 @@ void deriveUniqueFilename(const char* title, bool (*exists)(const char* filename
     if (!exists(out)) return;
     suffix++;
   }
+  out[0] = '\0';  // all taken: the caller refuses to save rather than overwrite _99
+}
+
+bool backupTarget(const char* name, char* out, size_t maxLen) {
+  if (!name || !hasSuffix(name, ".bak")) return false;
+  const size_t len = std::strlen(name) - 4;
+  if (len >= maxLen) return false;
+  std::memcpy(out, name, len);
+  out[len] = '\0';
+  return filenameVisible(out);
+}
+
+bool addNewest(ListEntry* list, int& count, int cap, const char* name, uint32_t modTime) {
+  if (std::strlen(name) >= sizeof(list[0].filename)) return false;
+  if (count == cap && (cap == 0 || modTime <= list[cap - 1].modTime)) return true;  // older than all kept
+  int i = count < cap ? count++ : cap - 1;
+  for (; i > 0 && list[i - 1].modTime < modTime; --i) list[i] = list[i - 1];
+  std::strcpy(list[i].filename, name);
+  list[i].modTime = modTime;
+  return true;
+}
+
+bool readWhole(ReadFn read, void* ctx, size_t fileSize, char* buf, size_t cap) {
+  if (fileSize >= cap) return false;
+  size_t total = 0;
+  while (total < fileSize) {
+    const int n = read(ctx, buf + total, fileSize - total);
+    if (n <= 0) return false;
+    total += static_cast<size_t>(n);
+  }
+  buf[total] = '\0';
+  return true;
 }
 
 }  // namespace note

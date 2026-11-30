@@ -61,6 +61,9 @@ class Activity {
   // Overrides must return a fixed value that does not depend on render state.
   virtual uint8_t inputPollDelayMs() const { return 10; }
   virtual bool preventAutoSleep() { return false; }
+  // Asked before any sleep starts (auto, Power button, simulator). False keeps the
+  // device awake on this screen, e.g. when unsaved text could not be saved.
+  virtual bool readyToSleep() { return true; }
   // While true, main-loop global controls and activity replacement are
   // suspended so an exclusive storage owner cannot race the filesystem.
   virtual bool requiresExclusiveStorageLoop() const { return false; }

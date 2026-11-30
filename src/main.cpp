@@ -1149,6 +1149,10 @@ static void sleepWithChargingPreparation(SleepRequest request) {
 }
 
 void enterDeepSleep(bool fromTimeout) {
+  if (!activityManager.readyToSleep()) {
+    LOG_ERR("SLP", "Sleep refused: the open screen holds unsaved work");
+    return;
+  }
   sleepWithChargingPreparation({.trigger = fromTimeout ? SleepTrigger::Timeout : SleepTrigger::PowerButton});
 }
 

@@ -2,7 +2,10 @@
 // word wrap, viewport, dirty flag), filename-from-title and the list filter.
 #include <gtest/gtest.h>
 
+#include <algorithm>
+#include <cstdio>
 #include <cstring>
+#include <string>
 #include <vector>
 
 #include "notes/NoteEditor.h"
@@ -232,4 +235,117 @@ TEST(NoteFiles, ListShowsMdAndTxtOnly) {
   EXPECT_FALSE(note::filenameVisible(".hidden.md"));
   EXPECT_FALSE(note::filenameVisible("README"));
   EXPECT_FALSE(note::filenameVisible(""));
+}
+
+// --- Phase 5b data-loss fixes ---
+
+namespace {
+bool allTaken(const char*) { return true; }
+std::vector<std::string> gSaved;
+bool savedExists(const char* name) {
+  for (const auto& s : gSaved)
+    if (s == name) return true;
+  return false;
+}
+}  // namespace
+
+// A3: once _2 .. _99 are taken, no name is returned (the 100th note used to overwrite _99).
+TEST(NoteFiles, DeriveUniqueFilenameGivesUpAfter99) {
+  char out[note::kMaxFileNameLen];
+  note::deriveUniqueFilename("My Idea", allTaken, out, sizeof(out));
+  EXPECT_STREQ(out, "");
+  gSaved.clear();
+  for (int i = 0; i < 100; ++i) {
+    note::deriveUniqueFilename("Привет", savedExists, out, sizeof(out));
+    if (out[0] != '\0') gSaved.push_back(out);
+  }
+  EXPECT_EQ(gSaved.size(), 99u);  // no name handed out twice
+  EXPECT_EQ(gSaved.back(), "note_99.md");
+}
+
+// A4: a long title still gives a visible .md name with a collision suffix.
+TEST(NoteFiles, LongTitleCollisionKeepsTheExtension) {
+  const char* title = "A very long title for a meeting note about the quarterly plan";
+  char out[note::kMaxFileNameLen];
+  gSaved.clear();
+  for (int i = 0; i < 99; ++i) {
+    note::deriveUniqueFilename(title, savedExists, out, sizeof(out));
+    ASSERT_TRUE(note::filenameVisible(out)) << out;
+    ASSERT_LT(std::strlen(out), sizeof(out));
+    gSaved.push_back(out);
+  }
+  EXPECT_EQ(gSaved[1].substr(gSaved[1].size() - 5), "_2.md");
+  EXPECT_EQ(gSaved.back().substr(gSaved.back().size() - 6), "_99.md");
+}
+
+// A6: with more entries than the list holds, the newest ones are kept, newest first.
+TEST(NoteList, KeepsTheNewest48Of60) {
+  note::ListEntry list[48];
+  int count = 0;
+  for (int k = 0; k < 60; ++k) {
+    const int t = (k * 37) % 60;  // every time once, in directory (not time) order
+    char name[32];
+    std::snprintf(name, sizeof(name), "n%02d.md", t);
+    ASSERT_TRUE(note::addNewest(list, count, 48, name, static_cast<uint32_t>(1000 + t)));
+  }
+  ASSERT_EQ(count, 48);
+  for (int i = 0; i < 48; ++i) EXPECT_EQ(list[i].modTime, static_cast<uint32_t>(1059 - i)) << i;
+  EXPECT_STREQ(list[0].filename, "n59.md");
+  EXPECT_STREQ(list[47].filename, "n12.md");
+}
+
+// A10: a name that does not fit the entry is refused (and skipped), never stored cut.
+TEST(NoteList, RefusesNamesThatDoNotFit) {
+  note::ListEntry list[4];
+  int count = 0;
+  const std::string fits(note::kMaxFileNameLen - 4, 'a');
+  const std::string tooLong(note::kMaxFileNameLen - 3, 'b');
+  EXPECT_TRUE(note::addNewest(list, count, 4, (fits + ".md").c_str(), 1));
+  EXPECT_FALSE(note::addNewest(list, count, 4, (tooLong + ".md").c_str(), 2));
+  ASSERT_EQ(count, 1);
+  EXPECT_EQ(std::string(list[0].filename), fits + ".md");
+}
+
+// A2: a note opens only when every byte of the file was read.
+namespace {
+struct FakeRead {
+  std::string data;
+  size_t pos = 0;
+  int chunk = 0;    // >0: at most this many bytes per call
+  int failAt = -1;  // call number that returns -1
+  int stopAt = -1;  // byte offset where the file "ends" early (returns 0)
+  int calls = 0;
+};
+int fakeRead(void* ctx, char* buf, size_t len) {
+  auto& r = *static_cast<FakeRead*>(ctx);
+  if (r.calls++ == r.failAt) return -1;
+  size_t n = std::min(len, r.data.size() - r.pos);
+  if (r.chunk > 0) n = std::min(n, static_cast<size_t>(r.chunk));
+  if (r.stopAt >= 0) n = std::min(n, static_cast<size_t>(r.stopAt) - std::min(r.pos, static_cast<size_t>(r.stopAt)));
+  std::memcpy(buf, r.data.data() + r.pos, n);
+  r.pos += n;
+  return static_cast<int>(n);
+}
+}  // namespace
+
+TEST(NoteRead, OpensOnlyACompleteRead) {
+  char buf[64];
+  FakeRead ok{"line one\nline two", 0, 5};
+  ASSERT_TRUE(note::readWhole(fakeRead, &ok, ok.data.size(), buf, sizeof(buf)));
+  EXPECT_STREQ(buf, "line one\nline two");
+
+  FakeRead error{"line one\nline two"};
+  error.failAt = 0;
+  EXPECT_FALSE(note::readWhole(fakeRead, &error, error.data.size(), buf, sizeof(buf)));
+
+  FakeRead errorLater{"line one\nline two", 0, 4};
+  errorLater.failAt = 2;
+  EXPECT_FALSE(note::readWhole(fakeRead, &errorLater, errorLater.data.size(), buf, sizeof(buf)));
+
+  FakeRead shortRead{"line one\nline two"};
+  shortRead.stopAt = 9;
+  EXPECT_FALSE(note::readWhole(fakeRead, &shortRead, shortRead.data.size(), buf, sizeof(buf)));
+
+  FakeRead tooBig{std::string(64, 'x')};
+  EXPECT_FALSE(note::readWhole(fakeRead, &tooBig, tooBig.data.size(), buf, sizeof(buf)));
 }

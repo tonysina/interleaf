@@ -5,6 +5,7 @@
 #include <HalStorage.h>
 #include <I18n.h>
 #include <Logging.h>
+#include <OwnedFileSwap.h>
 
 #include <algorithm>
 #include <cctype>
@@ -65,6 +66,38 @@ void NotesActivity::leaveMode() {
   silentRestart();
 }
 
+// A save cut off by power loss between its two renames leaves only <note>.bak.
+// Rename each such orphan back before the list is read (one per directory scan,
+// because renaming while the directory is iterated is not safe on FAT).
+void NotesActivity::recoverOrphanBackups() {
+  for (int pass = 0; pass < kMaxNotes; ++pass) {
+    char path[160] = {0};
+    HalFile dir = Storage.open("/notes", O_RDONLY);
+    if (!dir || !dir.isDirectory()) {
+      if (dir) dir.close();
+      return;
+    }
+    dir.rewindDirectory();
+    for (HalFile f = dir.openNextFile(); f; f = dir.openNextFile()) {
+      char name[128] = {0};
+      char target[128] = {0};
+      f.getName(name, sizeof(name));
+      f.close();
+      if (!note::backupTarget(name, target, sizeof(target))) continue;
+      std::snprintf(path, sizeof(path), "/notes/%s", target);
+      if (!Storage.exists(path)) break;
+      path[0] = '\0';
+    }
+    dir.close();
+    if (path[0] == '\0') return;
+    if (!OwnedFileSwap::recover(path)) {
+      LOG_ERR("NOTES", "Could not recover %s from its .bak", path);
+      return;
+    }
+    LOG_INF("NOTES", "Recovered %s from its .bak", path);
+  }
+}
+
 void NotesActivity::loadNotes() {
   noteCount = 0;
   selection = 0;
@@ -73,36 +106,28 @@ void NotesActivity::loadNotes() {
     LOG_ERR("NOTES", "Could not create /notes");
     return;
   }
+  recoverOrphanBackups();
   HalFile dir = Storage.open("/notes", O_RDONLY);
   if (!dir || !dir.isDirectory()) {
     if (dir) dir.close();
     return;
   }
   dir.rewindDirectory();
-  for (HalFile f = dir.openNextFile(); f && noteCount < kMaxNotes; f = dir.openNextFile()) {
+  // Every entry is scanned; the newest kMaxNotes are kept, newest first.
+  int total = 0;
+  for (HalFile f = dir.openNextFile(); f; f = dir.openNextFile()) {
     char name[128] = {0};
     f.getName(name, sizeof(name));
     if (note::filenameVisible(name)) {
-      NoteEntry& entry = notes[noteCount];
-      std::strncpy(entry.filename, name, sizeof(entry.filename) - 1);
-      note::filenameToTitle(name, entry.title, sizeof(entry.title));
-      entry.modTime = f.modificationTime();
-      ++noteCount;
+      ++total;
+      if (!note::addNewest(notes, noteCount, kMaxNotes, name, f.modificationTime())) {
+        LOG_ERR("NOTES", "Skipping %s: name longer than %d bytes", name, note::kMaxFileNameLen - 1);
+      }
     }
     f.close();
   }
   dir.close();
-  // Newest first (insertion sort; kMaxNotes is small).
-  for (int i = 1; i < noteCount; i++) {
-    NoteEntry key = notes[i];
-    int j = i - 1;
-    while (j >= 0 && notes[j].modTime < key.modTime) {
-      notes[j + 1] = notes[j];
-      j--;
-    }
-    notes[j + 1] = key;
-  }
-  LOG_INF("NOTES", "Notes list: %d files", noteCount);
+  LOG_INF("NOTES", "Notes list: %d of %d files", noteCount, total);
 }
 
 void NotesActivity::handleStartState() {
@@ -185,10 +210,20 @@ void NotesActivity::openNoteFile(int index) {
     requestUpdate();
     return;
   }
-  // HalFile::read takes void*; the accessor is const but the buffer is writable.
-  const int read = file.read(const_cast<char*>(editor->buffer()), static_cast<int>(NoteEditor::kBufferSize - 1));
+  // The accessor is const but the buffer is writable. A short or failed read
+  // must not open: the next autosave would write the cut copy back.
+  const size_t len = file.size();
+  const bool complete =
+      note::readWhole([](void* f, char* buf, size_t n) { return static_cast<HalFile*>(f)->read(buf, n); }, &file, len,
+                      const_cast<char*>(editor->buffer()), NoteEditor::kBufferSize);
   file.close();
-  const size_t len = read > 0 ? static_cast<size_t>(read) : 0;
+  if (!complete) {
+    LOG_ERR("NOTES", "Read of %s failed or stopped short of %u bytes", path, static_cast<unsigned>(len));
+    editor.reset();
+    std::snprintf(statusMsg, sizeof(statusMsg), "%s", tr(STR_NOTE_READ_FAILED));
+    requestUpdate();
+    return;
+  }
   editor->openNote(editor->buffer(), len);
   auto activity =
       makeUniqueNoThrow<NoteEditorActivity>(renderer, mappedInput, radio.get(), *editor, notes[index].filename);
@@ -377,14 +412,17 @@ void NotesActivity::render(RenderLock&&) {
     GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
   } else {
     const int rows = rowCount();
+    char title[64];
     for (int i = 0; i < rows && i < 16; ++i) {
       const char* label;
       if (i == 0)
         label = tr(STR_NEW_NOTE);
       else if (i == pairingRow(noteCount))
         label = tr(STR_BLUETOOTH_KEYBOARD);
-      else
-        label = notes[i - 1].title;
+      else {
+        note::filenameToTitle(notes[i - 1].filename, title, sizeof(title));
+        label = title;
+      }
       char line[80];
       std::snprintf(line, sizeof(line), "%s%s", i == selection ? "* " : "  ", label);
       renderer.drawText(UI_12_FONT_ID, x, y + i * kRowHeight, line, true);

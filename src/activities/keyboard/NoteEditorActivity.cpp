@@ -6,6 +6,7 @@
 #include <HalStorage.h>
 #include <I18n.h>
 #include <Logging.h>
+#include <OwnedFileSwap.h>
 
 #include <algorithm>
 #include <cstdio>
@@ -24,6 +25,9 @@ constexpr int kRowHeight = 28;
 constexpr unsigned long kAutoSaveIdleMs = 10000;
 constexpr unsigned long kAutoSaveMaxMs = 60000;
 constexpr unsigned long kAutoSaveParaMinMs = 3000;
+// A key resets the sleep timer the way a button press does: main.cpp restarts the
+// timer on every loop while preventAutoSleep() is true, so a short window is enough.
+constexpr unsigned long kKeyActivityMs = 2000;
 }  // namespace
 
 void NoteEditorActivity::onEnter() {
@@ -49,6 +53,8 @@ void NoteEditorActivity::onEnter() {
   lastSaveMs_ = millis();
   lastKeyMs_ = 0;
   saveFailed_ = false;
+  full_ = false;
+  backFailed_ = false;
   LOG_INF("NOTES", "[MEM] note editor: free=%u maxAlloc=%u (buffer %u B)", static_cast<uint32_t>(ESP.getFreeHeap()),
           static_cast<uint32_t>(ESP.getMaxAllocHeap()), static_cast<unsigned>(NoteEditor::kBufferSize));
   requestUpdate();
@@ -64,17 +70,22 @@ void NoteEditorActivity::onExit() {
 void NoteEditorActivity::applyKey(const keyboardradio::KeyEvent& key) {
   using S = keyboardradio::SpecialKey;
   bool changed = false;
+  bool inserting = true;
   if (key.ch != 0) {
     changed = editor_.insertChar(key.ch);
   } else {
+    inserting = key.special == S::Enter || key.special == S::Tab;
     switch (key.special) {
       case S::Enter:
         changed = editor_.newline();
         break;
-      case S::Backspace:
+      case S::Backspace: {
+        const size_t before = editor_.length();
         editor_.backspace();
         changed = true;
+        if (editor_.length() < before) full_ = false;
         break;
+      }
       case S::Tab:
         changed = editor_.insertText("    ");
         break;
@@ -94,9 +105,15 @@ void NoteEditorActivity::applyKey(const keyboardradio::KeyEvent& key) {
         break;
     }
   }
+  if (inserting && !changed && !full_) {
+    LOG_INF("NOTES", "Note full: key refused at %u bytes", static_cast<unsigned>(editor_.length()));
+    full_ = true;
+    requestUpdate();
+  }
   if (changed) {
     lastKeyMs_ = millis();
     saveFailed_ = false;  // new text supersedes a failed save's message
+    backFailed_ = false;
     requestUpdate();
   }
 }
@@ -119,13 +136,19 @@ bool NoteEditorActivity::saveNow() {
           return Storage.exists(path);
         },
         nameBuf, sizeof(nameBuf));
+    if (nameBuf[0] == '\0') {
+      LOG_ERR("NOTES", "Save refused: %s_2 .. _99 are all taken", title);
+      saveFailed_ = true;
+      requestUpdate();
+      return false;
+    }
     filename_ = nameBuf;
   }
   char path[160];
   std::snprintf(path, sizeof(path), "/notes/%s", filename_.c_str());
-  // writeFile() is atomic: content to .tmp, verify, rotate original to .bak, rename.
-  // The buffer is NUL-terminated at length() by the editor, so the plain ctor is exact.
-  if (!Storage.writeFile(path, String(editor_.buffer()))) {
+  // Atomic: exactly length() bytes to .tmp, sync, rotate the original to .bak, rename.
+  // No String copy: a failed 16 KB copy on a fragmented heap used to publish an empty file.
+  if (!OwnedFileSwap::save("NOTES", path, reinterpret_cast<const uint8_t*>(editor_.buffer()), editor_.length())) {
     LOG_ERR("NOTES", "Save failed: %s", path);
     saveFailed_ = true;
     requestUpdate();
@@ -141,7 +164,8 @@ bool NoteEditorActivity::saveNow() {
 }
 
 void NoteEditorActivity::autosave(unsigned long now) {
-  if (!editor_.isDirty() || lastKeyMs_ == 0) return;
+  // After a failed save, wait for the next key instead of retrying every loop.
+  if (!editor_.isDirty() || lastKeyMs_ == 0 || saveFailed_) return;
   const bool idle = now - lastKeyMs_ >= kAutoSaveIdleMs;
   const bool cap = now - lastSaveMs_ >= kAutoSaveMaxMs;
   const bool paragraph = editor_.hasParagraphBreakPending() && now - lastSaveMs_ >= kAutoSaveParaMinMs;
@@ -154,13 +178,27 @@ void NoteEditorActivity::autosave(unsigned long now) {
 void NoteEditorActivity::loop() {
   radio_->poll();
   keyboardradio::KeyEvent k;
-  while (radio_->popKey(k)) applyKey(k);
+  while (radio_->popKey(k)) {
+    applyKey(k);
+    lastInputMs_ = millis();
+  }
   autosave(millis());
   if (mappedInput.wasReleased(MappedInputManager::Button::Back)) {
-    // Back leaves the editor; a failed save keeps the text on screen.
-    if (saveNow() || !(editor_.isDirty() && editor_.length() > 0)) finish();
+    // Back leaves the editor; a failed save keeps the text on screen. A second Back in a row
+    // discards it: with a full or broken card there is otherwise no way out but a reset.
+    if (saveNow() || !(editor_.isDirty() && editor_.length() > 0) || backFailed_) {
+      finish();
+    } else {
+      backFailed_ = true;
+    }
   }
 }
+
+bool NoteEditorActivity::preventAutoSleep() {
+  return editor_.isDirty() || (lastInputMs_ != 0 && millis() - lastInputMs_ < kKeyActivityMs);
+}
+
+bool NoteEditorActivity::readyToSleep() { return !(editor_.isDirty() && editor_.length() > 0) || saveNow(); }
 
 void NoteEditorActivity::statusLine(char* out, size_t maxLen) const {
   const char* state = saveFailed_ ? tr(STR_NOT_SAVED) : (editor_.isDirty() ? tr(STR_UNSAVED) : tr(STR_SAVED));
@@ -170,7 +208,7 @@ void NoteEditorActivity::statusLine(char* out, size_t maxLen) const {
   } else {
     note::filenameToTitle(filename_.c_str(), name, sizeof(name));
   }
-  std::snprintf(out, maxLen, "%s - %s", name, state);
+  std::snprintf(out, maxLen, "%s - %s%s%s", name, state, full_ ? " - " : "", full_ ? tr(STR_NOTE_FULL) : "");
 }
 
 void NoteEditorActivity::render(RenderLock&&) {

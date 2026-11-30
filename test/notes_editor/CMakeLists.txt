@@ -15,3 +15,22 @@ target_link_libraries(NoteEditorTest PRIVATE
 )
 
 gtest_discover_tests(NoteEditorTest)
+
+add_executable(NoteSaveTest
+  NoteSaveTest.cpp
+  ${REPO_ROOT}/src/notes/NoteFiles.cpp
+)
+
+target_include_directories(NoteSaveTest PRIVATE
+  save_stubs
+  stubs
+  ${REPO_ROOT}/src
+  ${REPO_ROOT}/lib/FsHelpers
+)
+
+target_link_libraries(NoteSaveTest PRIVATE
+  crosspoint_test_common
+  GTest::gtest_main
+)
+
+gtest_discover_tests(NoteSaveTest)

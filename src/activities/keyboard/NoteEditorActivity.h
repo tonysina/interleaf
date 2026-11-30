@@ -21,11 +21,16 @@ class NoteEditorActivity final : public Activity {
   void onExit() override;
   void loop() override;
   void render(RenderLock&&) override;
+  // Typed keys count as user activity (they bypass the GPIO input check), and
+  // unsaved text keeps the device awake so a failed save is never followed by sleep.
+  bool preventAutoSleep() override;
+  // Power-button sleep: saves first; a failed save keeps the editor open and awake.
+  bool readyToSleep() override;
 
  private:
   void applyKey(const keyboardradio::KeyEvent& key);
   void autosave(unsigned long now);
-  // Saves through the atomic Storage writeFile (.tmp then .bak). False keeps
+  // Saves buffer()/length() through OwnedFileSwap (.tmp then .bak). False keeps
   // the dirty flag set.
   bool saveNow();
   void statusLine(char* out, size_t maxLen) const;
@@ -36,7 +41,10 @@ class NoteEditorActivity final : public Activity {
 
   int charsPerLine_ = 40;
   int visibleLines_ = 1;
-  unsigned long lastKeyMs_ = 0;  // 0: no key yet this session
+  unsigned long lastKeyMs_ = 0;    // 0: no key yet this session
+  unsigned long lastInputMs_ = 0;  // any key, also cursor moves
   unsigned long lastSaveMs_ = 0;
   bool saveFailed_ = false;
+  bool backFailed_ = false;  // the last Back could not save; the next one leaves anyway
+  bool full_ = false;        // a key was refused at the 16 KB limit; cleared when the text shrinks
 };
