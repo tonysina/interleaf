@@ -208,7 +208,6 @@ void FrontlightPanelActivity::close() {
   FrontlightPanelResult result;
   result.state = drawerState;
   result.activeEpub = context.activeEpub;
-  result.ttfRenderingChanged = ttfRenderingChanged;
   result.bookPath = context.bookPath;
   setResult(ActivityResult(std::move(result)));
   finish();
@@ -233,9 +232,6 @@ void FrontlightPanelActivity::openGlobalSettings() {
     return;
   }
   startActivityForResult(std::move(settings), [this, startedGlobalEdit](const ActivityResult& result) {
-    if (const auto* options = std::get_if<TtfRenderOptionsResult>(&result.data)) {
-      ttfRenderingChanged = ttfRenderingChanged || options->activeFamilyChanged;
-    }
     if (startedGlobalEdit) activityManager.endGlobalSettingsEdit();
     close();
   });

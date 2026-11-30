@@ -23,11 +23,7 @@ inline constexpr bool deviceUsesHorizontalSideButtonsForMenus(const HalGPIO&) { 
 
 inline bool deviceUsesSideButtonHintGutters(const HalGPIO& gpio) {
   if (!deviceHasEdgeSideButtons(gpio)) return false;
-#if CROSSINK_APP_CAP_TOUCH
-  return !gpio.hasTouch();
-#else
   return true;
-#endif
 }
 
 // Touch readers can safely dedicate both side buttons to a chord because Back

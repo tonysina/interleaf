@@ -32,21 +32,6 @@ Rect clippingHeaderRect(const GfxRenderer& renderer, const Rect& safe, const Map
   return TouchHeaderBackButton::headerRect(renderer, mappedInput, safe);
 }
 
-#if CROSSINK_APP_CAP_TOUCH
-constexpr int TOUCH_DETAIL_BUTTON_HEIGHT = 52;
-constexpr int TOUCH_DETAIL_PAGE_LABEL_RESERVE = 24;
-
-constexpr int TOUCH_DETAIL_OPEN = 0;
-constexpr int TOUCH_DETAIL_DELETE = 1;
-
-TouchActionButtons::Layout touchDetailActions(const Rect& safe, const ThemeMetrics& metrics) {
-  const int sidePadding = std::min(metrics.contentSidePadding, std::max(0, safe.width / 2 - 1));
-  const Rect container{safe.x + sidePadding, safe.y, std::max(1, safe.width - sidePadding * 2),
-                       safe.height - metrics.verticalSpacing};
-  return TouchActionButtons::vertical(container, 2, TOUCH_DETAIL_BUTTON_HEIGHT, metrics.verticalSpacing);
-}
-#endif
-
 void buildOneLineSnippetText(const std::string& text, std::string& out) {
   out.clear();
   bool lastWasSpace = true;
@@ -192,16 +177,6 @@ int EpubReaderClippingListActivity::getDetailLinesPerPage() const {
   const Rect safe = UITheme::getInstance().getScreenSafeArea(renderer, true, false);
   const auto& metrics = UITheme::getInstance().getMetrics();
   const int lineStep = renderer.getLineHeight(renderer.filenameFontId(UI_10_FONT_ID)) + DETAIL_LINE_GAP;
-#if CROSSINK_APP_CAP_TOUCH
-  if (mappedInput.hasTouchHardware()) {
-    const Rect header = clippingHeaderRect(renderer, safe, mappedInput);
-    const auto actions = touchDetailActions(safe, metrics);
-    const int textStart = header.y + header.height + metrics.verticalSpacing;
-    const int textBottom =
-        actions.buttons[TOUCH_DETAIL_OPEN].y - metrics.verticalSpacing - TOUCH_DETAIL_PAGE_LABEL_RESERVE;
-    return std::max(1, (textBottom - textStart) / std::max(1, lineStep));
-  }
-#endif
   const int available = safe.height - DETAIL_START_Y - DETAIL_BOTTOM_RESERVE;
   return std::max(1, available / std::max(1, lineStep));
 }
@@ -389,24 +364,6 @@ void EpubReaderClippingListActivity::loop() {
     int touchY = 0;
     int detailTouchTop = safe.y + DETAIL_START_Y;
     int detailTouchBottom = safe.y + safe.height - DETAIL_BOTTOM_RESERVE;
-#if CROSSINK_APP_CAP_TOUCH
-    if (mappedInput.hasTouchHardware()) {
-      const auto actions = touchDetailActions(safe, metrics);
-      if (mappedInput.wasScreenTapped(touchX, touchY)) {
-        const int action = TouchActionButtons::indexAt(actions, touchX, touchY);
-        if (action == TOUCH_DETAIL_OPEN) {
-          jumpToSelectedClipping();
-          return;
-        }
-        if (action == TOUCH_DETAIL_DELETE) {
-          showClippingActionMenu(false);
-          return;
-        }
-      }
-      detailTouchTop = header.y + header.height + metrics.verticalSpacing;
-      detailTouchBottom = actions.buttons[TOUCH_DETAIL_OPEN].y;
-    }
-#endif
     if (!longPressConfirmHandled && mappedInput.isScreenTouchLongPress(touchX, touchY, ReaderUtils::DELETE_HOLD_MS) &&
         touchY >= detailTouchTop && touchY < detailTouchBottom) {
       mappedInput.suppressNextTouchTap();
@@ -582,17 +539,6 @@ void EpubReaderClippingListActivity::renderDetail() {
   }
 
   int textStartY = DETAIL_START_Y + contentY;
-#if CROSSINK_APP_CAP_TOUCH
-  const bool showTouchControls = mappedInput.hasTouchHardware();
-  TouchActionButtons::Layout actions;
-  if (showTouchControls) {
-    const Rect header = clippingHeaderRect(renderer, safe, mappedInput);
-    FilenameUiFontScope fonts(uiTarget, renderer);
-    TouchHeaderBackButton::draw(renderer, uiTarget, header, chapter, true);
-    textStartY = header.y + header.height + metrics.verticalSpacing;
-    actions = touchDetailActions(safe, metrics);
-  } else
-#endif
   {
     const std::string title = renderer.truncatedText(renderer.filenameFontId(UI_12_FONT_ID), chapter,
                                                      contentWidth - DETAIL_SIDE_MARGIN * 2, EpdFontFamily::BOLD);
@@ -619,23 +565,9 @@ void EpubReaderClippingListActivity::renderDetail() {
     snprintf(pageBuf, sizeof(pageBuf), "%d/%d", detailPage + 1, detailPageCount);
     const int pageLabelWidth = renderer.getTextWidth(SMALL_FONT_ID, pageBuf);
     int pageLabelY = safe.y + safe.height - 35;
-#if CROSSINK_APP_CAP_TOUCH
-    if (showTouchControls) {
-      pageLabelY =
-          actions.buttons[TOUCH_DETAIL_OPEN].y - metrics.verticalSpacing - renderer.getLineHeight(SMALL_FONT_ID);
-    }
-#endif
     renderer.drawText(SMALL_FONT_ID, contentX + contentWidth - DETAIL_SIDE_MARGIN - pageLabelWidth, pageLabelY,
                       pageBuf);
   }
-
-#if CROSSINK_APP_CAP_TOUCH
-  if (showTouchControls) {
-    const char* labels[] = {tr(STR_OPEN), tr(STR_DELETE)};
-    TouchActionButtons::draw(renderer, actions, labels, TOUCH_DETAIL_OPEN);
-    return;
-  }
-#endif
 
   const char* previousLabel = canDeleteFromDetail() ? tr(STR_DELETE) : (detailPage > 0 ? tr(STR_DIR_UP) : "");
   const auto labels = mappedInput.mapLabels(mappedInput.withBackArrow(tr(STR_BACK)), tr(STR_OPEN), previousLabel,

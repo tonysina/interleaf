@@ -143,64 +143,10 @@ struct TouchPageTurn {
 
 inline TouchPageTurn detectTouchPageTurn(const GfxRenderer& renderer, const MappedInputManager& input,
                                          const bool rtlBook = false) {
-#if !CROSSINK_APP_CAP_TOUCH
   (void)renderer;
   (void)input;
   (void)rtlBook;
   return {false, false, false, 0, 0, 0};
-#else
-  TouchPageTurn result{false, false, false, 0, 0, 0};
-  if (!input.hasTouch()) {
-    return result;
-  }
-
-  const int width = renderer.getScreenWidth();
-  if (width <= 0) {
-    return result;
-  }
-
-  const auto allowsSwipe = [](const uint8_t gesture) {
-    return gesture == CrossPointSettings::TAP_AND_SWIPE || gesture == CrossPointSettings::SWIPE_ONLY;
-  };
-  const auto allowsTap = [](const uint8_t gesture) {
-    return gesture == CrossPointSettings::TAP_AND_SWIPE || gesture == CrossPointSettings::TAP_ONLY ||
-           gesture == CrossPointSettings::INVERTED_TAP;
-  };
-
-  const auto swipe = input.wasSwipe();
-  if (swipe != MappedInputManager::SwipeDir::None) {
-    if (SETTINGS.disablePageTurnGestures) return result;
-    result.prev = swipe == (rtlBook ? MappedInputManager::SwipeDir::Left : MappedInputManager::SwipeDir::Right) &&
-                  allowsSwipe(SETTINGS.previousPageGesture);
-    result.next = swipe == (rtlBook ? MappedInputManager::SwipeDir::Right : MappedInputManager::SwipeDir::Left) &&
-                  allowsSwipe(SETTINGS.pageTurnGesture);
-    return result;
-  }
-
-  int x = 0;
-  int y = 0;
-  if (!input.wasScreenTapped(x, y)) {
-    return result;
-  }
-  result.tapped = true;
-  result.x = x;
-  result.y = y;
-  result.heldMs = input.getHeldTime();
-  // wasScreenTapped() already rejects swipe motion. Stationary edge taps stay
-  // available for page turns; readers reserve only enabled status-bar targets.
-
-  // Give the entire page tap area to the sole tap-enabled direction. When
-  // both accept taps, RTL books and Inverted Tap each swap their shared zones.
-  if (SETTINGS.disablePageTurnGestures) return result;
-  const bool nextTaps = allowsTap(SETTINGS.pageTurnGesture);
-  const bool previousTaps = allowsTap(SETTINGS.previousPageGesture);
-  const bool invertedTaps = (SETTINGS.pageTurnGesture == CrossPointSettings::INVERTED_TAP ||
-                             SETTINGS.previousPageGesture == CrossPointSettings::INVERTED_TAP) != rtlBook;
-  const bool nextZone = invertedTaps ? x < (width * 2) / 3 : x >= width / 3;
-  result.next = nextTaps && (!previousTaps || nextZone);
-  result.prev = previousTaps && (!nextTaps || !nextZone);
-  return result;
-#endif
 }
 
 inline bool isBottomStatusBarTap(const GfxRenderer& renderer, const int y, const int statusBarHeight) {

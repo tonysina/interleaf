@@ -1,7 +1,8 @@
-#if CROSSINK_SCALABLE_FONTS
-#include <HalScalableFont.h>
-#endif
+// PlatformIO finds a library only from includes in this library's own sources; FontDecompressor.h needs it.
+#include "FontCacheManager.h"
+
 #include <FontDecompressor.h>
+#include <InflateReader.h>
 #include <Logging.h>
 #include <SdCardFont.h>
 #include <ShapingTokens.h>
@@ -9,33 +10,6 @@
 
 #include <algorithm>
 #include <cstring>
-
-#include "FontCacheManager.h"
-
-namespace {
-
-#if CROSSINK_SCALABLE_FONTS
-char* appendUtf8Codepoint(char* output, const uint32_t codepoint) {
-  if (codepoint < 0x80) {
-    *output++ = static_cast<char>(codepoint);
-  } else if (codepoint < 0x800) {
-    *output++ = static_cast<char>(0xC0 | (codepoint >> 6));
-    *output++ = static_cast<char>(0x80 | (codepoint & 0x3F));
-  } else if (codepoint < 0x10000) {
-    *output++ = static_cast<char>(0xE0 | (codepoint >> 12));
-    *output++ = static_cast<char>(0x80 | ((codepoint >> 6) & 0x3F));
-    *output++ = static_cast<char>(0x80 | (codepoint & 0x3F));
-  } else {
-    *output++ = static_cast<char>(0xF0 | (codepoint >> 18));
-    *output++ = static_cast<char>(0x80 | ((codepoint >> 12) & 0x3F));
-    *output++ = static_cast<char>(0x80 | ((codepoint >> 6) & 0x3F));
-    *output++ = static_cast<char>(0x80 | (codepoint & 0x3F));
-  }
-  return output;
-}
-#endif
-
-}  // namespace
 
 FontCacheManager::FontCacheManager(const std::map<int, EpdFontFamily>& fontMap,
                                    const std::map<int, SdCardFont*>& sdCardFonts)
@@ -68,10 +42,6 @@ void FontCacheManager::releaseInactiveSdFontCaches(const int activeFontId) {
 
 bool FontCacheManager::prewarmCache(int fontId, const char* utf8Text, uint8_t styleMask,
                                     const PreparationPolicy policy) {
-#if CROSSINK_SCALABLE_FONTS
-  EpdGlyph decoded;
-  ScalableFontAccess access;
-#endif
   // SD card font prewarm path: prewarm all requested styles in one call
   auto it = sdCardFonts_.find(fontId);
   if (it != sdCardFonts_.end()) {
@@ -91,31 +61,6 @@ bool FontCacheManager::prewarmCache(int fontId, const char* utf8Text, uint8_t st
     if (!(styleMask & (1 << i))) continue;
     auto style = static_cast<EpdFontFamily::Style>(i);
     const EpdFontData* data = fontMap_.at(fontId).getData(style);
-#if CROSSINK_SCALABLE_FONTS
-    if (data && data->bitmapHandler && utf8Text) {
-      const auto& family = fontMap_.at(fontId);
-      const char* text = utf8Text;
-      while (*text) {
-        uint32_t cp = utf8NextCodepoint(reinterpret_cast<const uint8_t**>(&text));
-        if (!cp) break;
-        cp = family.applyLigatures(cp, text, style);
-        const auto gd = family.getGlyphData(decoded, cp, style);
-        if (!gd.glyph) {
-          if (family.hasCodepoint(cp, style)) {
-            LOG_ERR("FCM", "TTF metrics preparation failed: U+%04X font=%d style=%d", unsigned(cp), fontId, i);
-            return false;
-          }
-          continue;
-        }
-        if (gd.glyph->width && gd.glyph->height && gd.fontData->bitmapHandler &&
-            !gd.fontData->bitmapHandler(gd.fontData->glyphMissCtx, gd.glyph)) {
-          LOG_ERR("FCM", "TTF glyph preparation failed: U+%04X", unsigned(cp));
-          return false;
-        }
-      }
-      continue;
-    }
-#endif
     if (!data || !data->groups) continue;
     int missed = fontDecompressor_->prewarmCache(data, utf8Text);
     if (missed < 0) {
@@ -218,10 +163,8 @@ void FontCacheManager::recordText(const char* text, int fontId, EpdFontFamily::S
 FontCacheManager::PrewarmScope::PrewarmScope(FontCacheManager& manager, const PreparationPolicy policy)
     : manager_(&manager), policy_(policy) {
   manager_->scanMode_ = ScanMode::Scanning;
-  if (policy_ != PreparationPolicy::IdleScalable) {
-    manager_->clearCache();
-    manager_->resetStats();
-  }
+  manager_->clearCache();
+  manager_->resetStats();
   manager_->scanCodepointCount_ = 0;
   manager_->scanFontCount_ = 0;
   manager_->scanOverflowWarned_ = false;
@@ -248,9 +191,6 @@ bool FontCacheManager::PrewarmScope::endScanAndPrewarm() {
     if (font == manager_->fontMap_.end()) continue;
     const auto* data = font->second.getData(static_cast<EpdFontFamily::Style>(group & 3));
     if (!data || !data->groups) continue;
-#if CROSSINK_SCALABLE_FONTS
-    if (data->bitmapHandler) continue;
-#endif
     compressed[compressedCount++] = group;
     compressedMask |= uint16_t(1) << group;
   }
@@ -312,18 +252,6 @@ bool FontCacheManager::PrewarmScope::endScanAndPrewarm() {
     const auto font = manager_->fontMap_.find(fontId);
     const auto* data =
         font == manager_->fontMap_.end() ? nullptr : font->second.getData(static_cast<EpdFontFamily::Style>(style));
-#if CROSSINK_SCALABLE_FONTS
-    if (data && data->bitmapHandler) {
-      // Scalable shaping still depends on adjacent input characters. Preserve
-      // the existing path for it; only compressed bitmap fonts take the span.
-      char* const utf8Text = reinterpret_cast<char*>(codepoints);
-      char* output = utf8Text;
-      for (uint16_t i = 0; i < groupCount; i++) output = appendUtf8Codepoint(output, codepoints[i]);
-      *output = '\0';
-      if (!manager_->prewarmCache(fontId, utf8Text, 1 << style, policy_)) ok = false;
-      continue;
-    }
-#endif
     if (data && data->groups && manager_->fontDecompressor_) {
       const int missed = manager_->fontDecompressor_->prewarmCodepoints(data, codepoints, groupCount);
       if (missed < 0) {
@@ -345,14 +273,8 @@ bool FontCacheManager::PrewarmScope::endScanAndPrewarm() {
 
 FontCacheManager::PrewarmScope::~PrewarmScope() {
   if (active_) {
-    if (policy_ == PreparationPolicy::IdleScalable) {
-      // Abandoned optional scans must never turn into synchronous cold raster work.
-      manager_->scanMode_ = ScanMode::None;
-      manager_->scanCodepointCount_ = manager_->scanFontCount_ = 0;
-    } else {
-      endScanAndPrewarm();  // no-op if already called
-      manager_->clearCache();
-    }
+    endScanAndPrewarm();  // no-op if already called
+    manager_->clearCache();
   }
 }
 
@@ -364,56 +286,3 @@ FontCacheManager::PrewarmScope::PrewarmScope(PrewarmScope&& other) noexcept
 FontCacheManager::PrewarmScope FontCacheManager::createPrewarmScope(const PreparationPolicy policy) {
   return PrewarmScope(*this, policy);
 }
-
-#if CROSSINK_SCALABLE_FONTS
-bool FontCacheManager::isScalableFont(const int fontId) const {
-  const auto it = fontMap_.find(fontId);
-  if (it == fontMap_.end() || sdCardFonts_.count(fontId)) return false;
-  const auto* data = it->second.getData(EpdFontFamily::REGULAR);
-  return data && data->bitmapHandler;
-}
-
-void FontCacheManager::PrewarmScope::endScanForIdle(IdleScalableJob& job) {
-  manager_->scanMode_ = ScanMode::None;
-  job.reset();
-  job.count = manager_->scanCodepointCount_;
-  std::copy_n(manager_->scanCodepoints_, job.count, job.codepoints);
-  std::copy_n(manager_->scanFontIds_, manager_->scanFontCount_, job.fontIds);
-  manager_->scanCodepointCount_ = manager_->scanFontCount_ = 0;
-}
-
-FontCacheManager::IdleResult FontCacheManager::prewarmIdleSlice(IdleScalableJob& job, bool (*shouldYield)(void*),
-                                                                void* context, const uint16_t maxGlyphs,
-                                                                bool (*cancelled)(void*)) {
-  EpdGlyph decoded;
-  HalScalableFont::IdlePrewarmScope admission;
-  uint16_t attempted = 0;
-  while (job.cursor < job.count) {
-    if (attempted >= maxGlyphs || (shouldYield && shouldYield(context))) return IdleResult::Yielded;
-    const uint32_t packed = job.codepoints[job.cursor];
-    const auto font = fontMap_.find(job.fontIds[packed >> SCAN_FONT_SHIFT]);
-    const auto style = static_cast<EpdFontFamily::Style>((packed >> SCAN_STYLE_SHIFT) & 3);
-    const uint32_t cp = packed & SCAN_CODEPOINT_MASK;
-    if (font != fontMap_.end()) {
-      const auto* data = font->second.getData(style);
-      // Leave cpfont and built-in fallback caches alone during speculative work.
-      if (data && data->bitmapHandler) {
-        const auto gd = font->second.getGlyphData(decoded, cp, style);
-        // Time budgets apply between whole glyphs so a slow metrics lookup
-        // cannot starve the same glyph forever. Input can still cancel here.
-        if (cancelled && cancelled(context)) return IdleResult::Yielded;
-        if (!gd.glyph) {
-          if (font->second.hasCodepoint(cp, style)) return IdleResult::Failed;
-        } else if (gd.glyph->width && gd.glyph->height && gd.fontData->bitmapHandler &&
-                   HalScalableFont::prepareIdleBitmap(gd.fontData, gd.glyph) ==
-                       HalScalableFont::BitmapPreparation::Failed) {
-          return IdleResult::Failed;
-        }
-      }
-    }
-    ++job.cursor;
-    ++attempted;
-  }
-  return IdleResult::Complete;
-}
-#endif

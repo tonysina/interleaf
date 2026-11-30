@@ -57,10 +57,8 @@ enum class SettingAction {
   Language,
   DownloadLanguages,
   ManageHyphenation,
-  FilenameFallbackFont,
   KeyboardLayouts,
   DownloadFonts,
-  TtfRendering,
   ClockSync,
 };
 
@@ -229,8 +227,7 @@ inline std::string settingEnumOptionLabel(const SettingInfo& setting, const uint
 
 inline bool settingShowsNavigationCaret(const SettingInfo& setting) {
   return setting.type == SettingType::SUBMENU || setting.action == SettingAction::CustomiseStatusBar ||
-         setting.action == SettingAction::DisplayStatusBar || setting.action == SettingAction::QuickActions ||
-         setting.action == SettingAction::TtfRendering;
+         setting.action == SettingAction::DisplayStatusBar || setting.action == SettingAction::QuickActions;
 }
 
 class SettingsActivity final : public Activity {
@@ -290,7 +287,6 @@ class SettingsActivity final : public Activity {
   // renderer before this activity enters, so retain the requested layout.
   GfxRenderer::Orientation entryOrientation;
   bool showSettingSelection = true;
-  bool ttfRenderingChanged = false;
   SettingAction activeSubmenu = SettingAction::None;
   SettingAction parentSubmenu = SettingAction::None;
 
@@ -306,11 +302,6 @@ class SettingsActivity final : public Activity {
   uint8_t languageDownloadRow = 0;  // Index into LANGUAGE_CODES of the tapped download row.
   mutable char languageDownloadLabel[256] = {};
   char languageRuntimeNote[96] = {};
-#if CROSSINK_SCALABLE_FONTS
-  std::vector<FilenameFontSystem::Family> filenameFontNames;
-  char pendingFilenameFont[64] = {};
-  bool filenameFontSelectionPending = false;
-#endif
   StrId languageError = StrId::_COUNT;
   MenuNavigationNote menuNavigationNote;
 
@@ -350,7 +341,6 @@ class SettingsActivity final : public Activity {
   void selectLanguageDownload();
   void startLanguageDownload();
   int languageSourceIndex(const char* code) const;
-  void openFilenameFontPicker();
   void applyLanguage(const I18n::Option& selected);
   void openIdleTimeThresholdPicker();
   void toggleCurrentSetting();
@@ -377,9 +367,6 @@ class SettingsActivity final : public Activity {
   int simulatorCategoryIndex() const { return selectedCategoryIndex; }
   int simulatorSelectedIndex() const { return selectedSettingIndex; }
   bool simulatorOptionPopupActive() const { return optionPopup.isActive(); }
-#if CROSSINK_SCALABLE_FONTS
-  const std::vector<FilenameFontSystem::Family>& simulatorFilenameFontNames() const { return filenameFontNames; }
-#endif
   freeink::ui::Rect simulatorSafeRect() const { return app.device().safeRect(); }
   SettingAction simulatorActiveSubmenu() const { return activeSubmenu; }
   bool simulatorLanguageDownloadsOpen() const { return languageDownloadsOpen && optionPopup.isActive(); }

@@ -31,11 +31,6 @@
 #include "StablePageSelectionModel.h"
 #include "activities/reader/ControlsOptionsActivity.h"
 #include "activities/settings/StatusBarSettingsActivity.h"
-#include "util/ImageDisplayMode.h"
-#if CROSSINK_SCALABLE_FONTS
-#include "BookFontSystem.h"
-#include "activities/settings/TtfRenderOptionsActivity.h"
-#endif
 #include "components/DrawerHandle.h"
 #include "components/ReaderBookSummary.h"
 #include "components/ReaderSliderHints.h"
@@ -51,6 +46,7 @@
 #include "util/Dictionary.h"
 #include "util/DictionaryRegistry.h"
 #include "util/FontFamilyLabel.h"
+#include "util/ImageDisplayMode.h"
 #include "util/ReaderBookProgress.h"
 
 namespace fui = freeink::ui;
@@ -561,10 +557,7 @@ void EpubReaderDrawerActivity::onExit() {
   dictionaryRegistry.clear();
   // The reader remains active beneath this drawer. Keep the small catalog for
   // its resident scalable family so reopening Font Size avoids an SD rescan.
-#if CROSSINK_SCALABLE_FONTS
-  if (!sdFontSystem.hasResidentScalableFamily(SETTINGS.sdFontFamilyName))
-#endif
-    sdFontSystem.releaseRegistry();
+  sdFontSystem.releaseRegistry();
   if (mappedInput.hasTouchHardware()) mappedInput.setReaderTouchscreenOverride(false);
   Activity::onExit();
 }
@@ -588,80 +581,6 @@ void EpubReaderDrawerActivity::discoverFonts() {
     fontSettingIndexes.push_back(static_cast<uint8_t>(CrossPointSettings::BUILTIN_FONT_COUNT + i));
   }
 }
-
-void EpubReaderDrawerActivity::refreshTtfRenderingRow() {
-  paneRows.erase(std::remove(paneRows.begin(), paneRows.end(), RowId::TtfRendering), paneRows.end());
-#if CROSSINK_SCALABLE_FONTS
-  if (state.pane == ReaderDrawerPane::ReaderFont && sdFontSystem.isScalableFamily(draft.sdFontFamilyName.data())) {
-    const auto spacing = std::find(paneRows.begin(), paneRows.end(), RowId::CharacterSpacing);
-    if (spacing != paneRows.end()) paneRows.insert(std::next(spacing), RowId::TtfRendering);
-  }
-#endif
-}
-
-#if CROSSINK_SCALABLE_FONTS
-void EpubReaderDrawerActivity::rebuildTtfRenderingRows() {
-  paneRows = {RowId::TtfHinting, RowId::TtfRaster};
-  if (ttfRenderProfile.hinting == 1) paneRows.push_back(RowId::TtfInterpreter);
-  paneRows.push_back(RowId::TtfWeight);
-  paneRows.push_back(RowId::TtfSlant);
-  paneRows.push_back(RowId::TtfStemDarkening);
-  paneRows.push_back(RowId::TtfReset);
-  state.selectedIndex = std::min<int16_t>(state.selectedIndex, static_cast<int16_t>(paneRows.size() - 1));
-  state.paneTopIndex = std::min<int16_t>(state.paneTopIndex, static_cast<int16_t>(paneRows.size() - 1));
-}
-
-bool EpubReaderDrawerActivity::saveTtfRenderingProfile() {
-  const char* const family = draft.sdFontFamilyName.data();
-  if (ttfRenderProfile == TTF_RENDER_PROFILES.profileFor(family)) return true;
-  if (!TTF_RENDER_PROFILES.setProfile(family, ttfRenderProfile)) {
-    LOG_ERR("ERDM", "Failed to save TTF rendering profile for %s", family);
-    return false;
-  }
-  ttfRenderingChanged = ttfRenderProfile != initialTtfRenderProfile;
-  return true;
-}
-
-void EpubReaderDrawerActivity::finishTtfRenderingEdit() {
-  if (!ttfRenderingChanged) return;
-  if (sdFontSystem.reloadActiveScalableFamily(renderer, draft.sdFontFamilyName.data())) {
-    previewFontMetricsChanged = true;
-    markSettingChanged(ReaderSettingsChangeMask::Preview | ReaderSettingsChangeMask::Relayout);
-  }
-  ttfRenderingChanged = false;
-}
-
-void EpubReaderDrawerActivity::showTtfRenderingOptions(const RowId row) {
-  using TtfRow = TtfRenderOptionsActivity::Row;
-  TtfRow optionRow;
-  switch (row) {
-    case RowId::TtfHinting:
-      optionRow = TtfRow::Hinting;
-      break;
-    case RowId::TtfRaster:
-      optionRow = TtfRow::Raster;
-      break;
-    case RowId::TtfInterpreter:
-      optionRow = TtfRow::Interpreter;
-      break;
-    case RowId::TtfWeight:
-      optionRow = TtfRow::Weight;
-      break;
-    case RowId::TtfSlant:
-      optionRow = TtfRow::Slant;
-      break;
-    default:
-      return;
-  }
-  const auto* options = TtfRenderOptionsActivity::optionLabels(optionRow);
-  if (options == nullptr) return;
-  std::vector<uint8_t> values;
-  values.reserve(options->size());
-  for (size_t i = 0; i < options->size(); ++i) values.push_back(static_cast<uint8_t>(i));
-  openEnumOptions(row, TtfRenderOptionsActivity::titleId(optionRow), *options, std::move(values),
-                  TtfRenderOptionsActivity::selectedOption(ttfRenderProfile, optionRow));
-}
-#endif
 
 void EpubReaderDrawerActivity::discoverDictionaries() {
   dictionaryRegistry.discover();
@@ -768,11 +687,6 @@ void EpubReaderDrawerActivity::markSettingChanged(const ReaderSettingsChangeMask
 
 void EpubReaderDrawerActivity::closeAndReturn(const bool cancelled, const EpubReaderMenuAction action,
                                               const bool reopenDrawer) {
-#if CROSSINK_SCALABLE_FONTS
-  // ActivityManager copies the result before onExit(). Resolve a pending TTF
-  // edit here so the reader knows its old font ID and section need replacing.
-  finishTtfRenderingEdit();
-#endif
   const bool changed = didChangeSettings;
   commitSettings();
   ownedPreviewModel.reset();
@@ -1061,11 +975,6 @@ void EpubReaderDrawerActivity::buildDrawer(UiApp::ScreenType& screen) {
     case ReaderDrawerPane::EnumOptions:
       buildEnumOptionsPane(screen);
       break;
-#if CROSSINK_SCALABLE_FONTS
-    case ReaderDrawerPane::TtfRendering:
-      buildTtfRenderingPane(screen);
-      break;
-#endif
     default:
       buildSimplePane(screen);
       break;
@@ -1609,43 +1518,6 @@ void EpubReaderDrawerActivity::buildEnumOptionsPane(UiApp::ScreenType& screen) {
                                screen.theme().listScrollInset);
 }
 
-#if CROSSINK_SCALABLE_FONTS
-void EpubReaderDrawerActivity::buildTtfRenderingPane(UiApp::ScreenType& screen) {
-  buildPaneHeader(screen);
-  const auto& rows = activeRows();
-  const int total = static_cast<int>(rows.size());
-  const fui::Rect listBounds = screen.body();
-  fui::ListProps props;
-  visibleRows = configureDrawerList(props, screen.theme(), listBounds);
-  const int top = std::clamp<int>(state.paneTopIndex, 0, std::max(0, total - visibleRows));
-  state.paneTopIndex = static_cast<int16_t>(top);
-  const int drawCount = std::min<int>({visibleRows, WINDOW_SIZE, total - top});
-  for (int i = 0; i < drawCount; ++i) {
-    const RowId row = rows[static_cast<size_t>(top + i)];
-    itemWindow[static_cast<size_t>(i)] = fui::ListItem{};
-    itemWindow[static_cast<size_t>(i)].label = rowLabel(row);
-    itemWindow[static_cast<size_t>(i)].value =
-        rowValue(row, labelWindow[static_cast<size_t>(i)].data(), labelWindow[static_cast<size_t>(i)].size());
-    itemWindow[static_cast<size_t>(i)].actionValue = static_cast<int16_t>(top + i);
-    itemWindow[static_cast<size_t>(i)].toggle = rowIsToggle(row);
-    itemWindow[static_cast<size_t>(i)].toggleChecked = rowToggleValue(row);
-    if (itemWindow[static_cast<size_t>(i)].toggle) itemWindow[static_cast<size_t>(i)].value = nullptr;
-  }
-  props.items = itemWindow.data();
-  props.count = static_cast<uint16_t>(std::max(0, drawCount));
-  props.action = ACTION_ROW;
-  props.selectedIndex = readerDrawerFocusedWindowIndex(buttonFocusActive, state.selectedIndex, top);
-  props.inputMask = fui::InputTouch;
-  props.valueInset = 8;
-  props.labelText = screen.theme().bodyText;
-  props.labelText.maxLines = 2;
-  screen.list(props);
-  fui::drawListScrollIndicator(screen.target(), drawerScrollbarBounds(listBounds), total, visibleRows, top,
-                               screen.theme().listScrollWidth, screen.theme().listScrollSide,
-                               screen.theme().listScrollInset);
-}
-#endif
-
 void EpubReaderDrawerActivity::openPane(const ReaderDrawerPane pane) {
   state.pane = pane;
   state.paneTopIndex = 0;
@@ -1668,19 +1540,10 @@ void EpubReaderDrawerActivity::openPane(const ReaderDrawerPane pane) {
   paneRows.clear();
   if (pane == ReaderDrawerPane::ReaderFont) {
     paneRows = {RowId::FontFamily, RowId::FontSize, RowId::CharacterSpacing};
-    refreshTtfRenderingRow();
   }
   if (pane == ReaderDrawerPane::DictionaryFont) {
     paneRows = {RowId::DictionaryFontFamily, RowId::DictionaryFontSize};
   }
-#if CROSSINK_SCALABLE_FONTS
-  if (pane == ReaderDrawerPane::TtfRendering) {
-    ttfRenderProfile = TTF_RENDER_PROFILES.profileFor(draft.sdFontFamilyName.data());
-    initialTtfRenderProfile = ttfRenderProfile;
-    ttfRenderingChanged = false;
-    rebuildTtfRenderingRows();
-  }
-#endif
   requestUpdate();
 }
 
@@ -1695,25 +1558,16 @@ void EpubReaderDrawerActivity::closePane() {
     state.pane = enumOptionReturnPane;
   } else if (state.pane == ReaderDrawerPane::FontFamily || state.pane == ReaderDrawerPane::CharacterSpacing) {
     state.pane = ReaderDrawerPane::ReaderFont;
-#if CROSSINK_SCALABLE_FONTS
-  } else if (state.pane == ReaderDrawerPane::TtfRendering) {
-    finishTtfRenderingEdit();
-    state.pane = ReaderDrawerPane::ReaderFont;
-#endif
   } else {
     state.pane = ReaderDrawerPane::Root;
   }
   paneRows.clear();
   if (state.pane == ReaderDrawerPane::ReaderFont) {
     paneRows = {RowId::FontFamily, RowId::FontSize, RowId::CharacterSpacing};
-    refreshTtfRenderingRow();
   }
   if (state.pane == ReaderDrawerPane::DictionaryFont) {
     paneRows = {RowId::DictionaryFontFamily, RowId::DictionaryFontSize};
   }
-#if CROSSINK_SCALABLE_FONTS
-  if (state.pane == ReaderDrawerPane::TtfRendering) rebuildTtfRenderingRows();
-#endif
   state.paneTopIndex = 0;
   state.selectedIndex = 0;
   if (!mappedInput.hasTouchHardware() && state.pane == ReaderDrawerPane::Root) buttonFocusActive = false;
@@ -1721,9 +1575,6 @@ void EpubReaderDrawerActivity::closePane() {
 }
 
 void EpubReaderDrawerActivity::changeTab(const ReaderDrawerTab tab) {
-#if CROSSINK_SCALABLE_FONTS
-  finishTtfRenderingEdit();
-#endif
   state.tab = tab;
   state.pane = ReaderDrawerPane::Root;
   percentKeypadActive = false;
@@ -1753,7 +1604,6 @@ void EpubReaderDrawerActivity::activateListIndex(const int index) {
     if (state.pendingFontIndex == index) {
       state.pane = ReaderDrawerPane::ReaderFont;
       paneRows = {RowId::FontFamily, RowId::FontSize, RowId::CharacterSpacing};
-      refreshTtfRenderingRow();
       state.pendingFontIndex = -1;
       state.selectedIndex = 0;
       requestUpdate();
@@ -1793,36 +1643,6 @@ void EpubReaderDrawerActivity::activateRow(const RowId row) {
     case RowId::ReaderFont:
       openPane(ReaderDrawerPane::ReaderFont);
       return;
-    case RowId::TtfRendering:
-#if CROSSINK_SCALABLE_FONTS
-      openPane(ReaderDrawerPane::TtfRendering);
-#endif
-      return;
-#if CROSSINK_SCALABLE_FONTS
-    case RowId::TtfHinting:
-    case RowId::TtfRaster:
-    case RowId::TtfInterpreter:
-    case RowId::TtfWeight:
-    case RowId::TtfSlant:
-      showTtfRenderingOptions(row);
-      return;
-    case RowId::TtfStemDarkening:
-      ttfRenderProfile.stemDarkening = !ttfRenderProfile.stemDarkening;
-      saveTtfRenderingProfile();
-      requestUpdate();
-      return;
-    case RowId::TtfReset: {
-      const TtfRenderProfile previous = ttfRenderProfile;
-      ttfRenderProfile = {};
-      const bool saved = saveTtfRenderingProfile();
-      if (!saved) ttfRenderProfile = previous;
-      rebuildTtfRenderingRows();
-      static constexpr StrId options[] = {StrId::STR_OK};
-      ttfResetPopup.show(saved ? StrId::STR_TTF_DEFAULTS_RESET : StrId::STR_TTF_RESET_FAILED, options, 1, 0, nullptr);
-      requestUpdate();
-      return;
-    }
-#endif
     case RowId::FontFamily:
       if (publisherBodyFontActive()) return;
       discoverFonts();
@@ -2287,24 +2107,6 @@ void EpubReaderDrawerActivity::selectEnumOption(const int index) {
       }
       notifyDictionaryFontChanged();
       break;
-#if CROSSINK_SCALABLE_FONTS
-    case RowId::TtfHinting:
-    case RowId::TtfRaster:
-    case RowId::TtfInterpreter:
-    case RowId::TtfWeight:
-    case RowId::TtfSlant: {
-      using TtfRow = TtfRenderOptionsActivity::Row;
-      const TtfRow optionRow = enumOptionRow == RowId::TtfHinting       ? TtfRow::Hinting
-                               : enumOptionRow == RowId::TtfRaster      ? TtfRow::Raster
-                               : enumOptionRow == RowId::TtfInterpreter ? TtfRow::Interpreter
-                               : enumOptionRow == RowId::TtfWeight      ? TtfRow::Weight
-                                                                        : TtfRow::Slant;
-      TtfRenderOptionsActivity::setOption(ttfRenderProfile, optionRow, value);
-      if (enumOptionRow == RowId::TtfHinting) rebuildTtfRenderingRows();
-      saveTtfRenderingProfile();
-      break;
-    }
-#endif
     default:
       return;
   }
@@ -2848,17 +2650,6 @@ void EpubReaderDrawerActivity::renderPreviewWithAntiAliasing(const int previewFo
 }
 
 void EpubReaderDrawerActivity::loop() {
-#if CROSSINK_SCALABLE_FONTS
-  if (ttfResetPopup.handleInput(mappedInput, [this] { requestUpdate(); })) {
-    if (!ttfResetPopup.isActive()) {
-      // The centered popup can cover reader pixels above the drawer. Restore
-      // the book backdrop as well as any draft preview before repainting.
-      activityManager.restoreBackdropBehindCurrentOverlay();
-      previewDirty = true;
-    }
-    return;
-  }
-#endif
   if (mappedInput.wasBottomEdgeUpSwipe()) {
     closeAndReturn(false, EpubReaderMenuAction::GO_HOME, false);
     return;
@@ -3073,10 +2864,6 @@ void EpubReaderDrawerActivity::loop() {
 }
 
 void EpubReaderDrawerActivity::render(RenderLock&&) {
-#if CROSSINK_SCALABLE_FONTS
-  if (ttfResetPopup.processRender(renderer, mappedInput)) return;
-  resolvePublisherBodyFontName();
-#endif
   const bool buttonDevice = !mappedInput.hasTouchHardware();
   const int16_t drawerEdge =
       buttonDevice ? drawerHeight() : static_cast<int16_t>(renderer.getScreenHeight() - drawerHeight());
@@ -3186,10 +2973,6 @@ const char* EpubReaderDrawerActivity::paneTitle() const {
       return tr(STR_BOOK_DICTIONARY);
     case ReaderDrawerPane::EnumOptions:
       return I18N.get(enumOptionTitle);
-#if CROSSINK_SCALABLE_FONTS
-    case ReaderDrawerPane::TtfRendering:
-      return tr(STR_TTF_RENDERING);
-#endif
     case ReaderDrawerPane::Chapters:
       return tr(STR_SELECT_CHAPTER);
     case ReaderDrawerPane::Root:
@@ -3204,8 +2987,6 @@ const char* EpubReaderDrawerActivity::rowLabel(const RowId row) const {
   switch (row) {
     case RowId::ReaderFont:
       return tr(STR_READER_FONT);
-    case RowId::TtfRendering:
-      return tr(STR_TTF_RENDERING);
     case RowId::DictionaryFont:
       return tr(STR_DICTIONARY_FONT);
     case RowId::Spacing:
@@ -3312,59 +3093,17 @@ const char* EpubReaderDrawerActivity::rowLabel(const RowId row) const {
       return tr(STR_FONT_FAMILY);
     case RowId::DictionaryFontSize:
       return tr(STR_FONT_SIZE);
-#if CROSSINK_SCALABLE_FONTS
-    case RowId::TtfHinting:
-      return TtfRenderOptionsActivity::rowLabel(TtfRenderOptionsActivity::Row::Hinting);
-    case RowId::TtfRaster:
-      return TtfRenderOptionsActivity::rowLabel(TtfRenderOptionsActivity::Row::Raster);
-    case RowId::TtfInterpreter:
-      return TtfRenderOptionsActivity::rowLabel(TtfRenderOptionsActivity::Row::Interpreter);
-    case RowId::TtfWeight:
-      return TtfRenderOptionsActivity::rowLabel(TtfRenderOptionsActivity::Row::Weight);
-    case RowId::TtfSlant:
-      return TtfRenderOptionsActivity::rowLabel(TtfRenderOptionsActivity::Row::Slant);
-    case RowId::TtfStemDarkening:
-      return TtfRenderOptionsActivity::rowLabel(TtfRenderOptionsActivity::Row::StemDarkening);
-    case RowId::TtfReset:
-      return TtfRenderOptionsActivity::rowLabel(TtfRenderOptionsActivity::Row::Reset);
-#endif
     default:
       break;
   }
   return "";
 }
 
-bool EpubReaderDrawerActivity::publisherBodyFontActive() const {
-#if CROSSINK_SCALABLE_FONTS
-  return draft.publisherFonts == static_cast<uint8_t>(PublisherFonts::All) && draft.embeddedStyle &&
-         draft.epubRenderMode != static_cast<uint8_t>(EpubRenderMode::Light) && publisherBodyFontName[0];
-#else
-  return false;
-#endif
-}
-
-#if CROSSINK_SCALABLE_FONTS
-void EpubReaderDrawerActivity::resolvePublisherBodyFontName() {
-  if (publisherBodyFontNameResolved || state.pane != ReaderDrawerPane::ReaderFont || !epub || !draft.embeddedStyle ||
-      draft.publisherFonts != static_cast<uint8_t>(PublisherFonts::All) ||
-      draft.epubRenderMode == static_cast<uint8_t>(EpubRenderMode::Light))
-    return;
-  publisherBodyFontNameResolved = true;
-  if (!bookFontSystem.loadedFaces()) return;
-  if (publisherBodyFontProbe) publisherBodyFontFamily = publisherBodyFontProbe(publisherBodyFontContext);
-  // This informational row must not load fonts or change their admission order.
-  if (!bookFontSystem.hasLoadedFamily(publisherBodyFontFamily)) return;
-  if (!bookFontSystem.copyFamilyName(publisherBodyFontFamily, publisherBodyFontName, sizeof(publisherBodyFontName)))
-    std::snprintf(publisherBodyFontName, sizeof(publisherBodyFontName), "%s", tr(STR_PUBLISHER_FONTS));
-}
-#endif
+bool EpubReaderDrawerActivity::publisherBodyFontActive() const { return false; }
 
 const char* EpubReaderDrawerActivity::rowValue(const RowId row, char* buffer, const size_t bufferSize) const {
   switch (row) {
     case RowId::FontFamily: {
-#if CROSSINK_SCALABLE_FONTS
-      if (publisherBodyFontActive()) return publisherBodyFontName;
-#endif
       if (draft.sdFontFamilyName[0] != '\0') return draft.sdFontFamilyName.data();
       static constexpr std::array<StrId, CrossPointSettings::BUILTIN_FONT_COUNT> labels = {StrId::STR_LEXEND_DECA,
                                                                                            StrId::STR_BITTER};
@@ -3385,22 +3124,6 @@ const char* EpubReaderDrawerActivity::rowValue(const RowId row, char* buffer, co
     case RowId::FontSize:
       std::snprintf(buffer, bufferSize, "%upt", draft.readerFontPointSize);
       return buffer;
-#if CROSSINK_SCALABLE_FONTS
-    case RowId::TtfHinting:
-      return TtfRenderOptionsActivity::rowValue(TtfRenderOptionsActivity::Row::Hinting, ttfRenderProfile);
-    case RowId::TtfRaster:
-      return TtfRenderOptionsActivity::rowValue(TtfRenderOptionsActivity::Row::Raster, ttfRenderProfile);
-    case RowId::TtfInterpreter:
-      return TtfRenderOptionsActivity::rowValue(TtfRenderOptionsActivity::Row::Interpreter, ttfRenderProfile);
-    case RowId::TtfWeight:
-      return TtfRenderOptionsActivity::rowValue(TtfRenderOptionsActivity::Row::Weight, ttfRenderProfile);
-    case RowId::TtfSlant:
-      return TtfRenderOptionsActivity::rowValue(TtfRenderOptionsActivity::Row::Slant, ttfRenderProfile);
-    case RowId::TtfStemDarkening:
-      return TtfRenderOptionsActivity::rowValue(TtfRenderOptionsActivity::Row::StemDarkening, ttfRenderProfile);
-    case RowId::TtfReset:
-      return TtfRenderOptionsActivity::rowValue(TtfRenderOptionsActivity::Row::Reset, ttfRenderProfile);
-#endif
     case RowId::Orientation: {
       return I18N.get(readerOrientationLabel(draft.orientation));
     }
@@ -3461,9 +3184,6 @@ bool EpubReaderDrawerActivity::rowIsToggle(const RowId row) const {
     case RowId::ExtraSpacing:
     case RowId::ForceIndents:
     case RowId::EmbeddedStyle:
-#if CROSSINK_SCALABLE_FONTS
-    case RowId::TtfStemDarkening:
-#endif
       return true;
     default:
       return false;
@@ -3515,10 +3235,6 @@ bool EpubReaderDrawerActivity::rowToggleValue(const RowId row) const {
       return draft.extraParagraphSpacing;
     case RowId::ForceIndents:
       return draft.forceParagraphIndents;
-#if CROSSINK_SCALABLE_FONTS
-    case RowId::TtfStemDarkening:
-      return ttfRenderProfile.stemDarkening;
-#endif
     case RowId::EmbeddedStyle:
       return draft.embeddedStyle;
     default:

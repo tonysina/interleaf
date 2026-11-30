@@ -1,4 +1,3 @@
-#if !CROSSINK_SCALABLE_FONTS
 
 #include "DropCapStrikeCache.h"
 
@@ -114,5 +113,3 @@ void DropCapStrikeCache::select(int fontId, const char* bodyPath, uint8_t points
   dir.close();
   if (!bestPoints) path[0] = '\0';
 }
-
-#endif

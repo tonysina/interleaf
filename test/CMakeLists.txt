@@ -52,7 +52,6 @@ enable_testing()
 include(GoogleTest)
 
 add_subdirectory(streaming_json_parser)
-add_subdirectory(release_json_parser)
 add_subdirectory(differential_rounding)
 add_subdirectory(hyphenation_eval)
 add_subdirectory(utf8_compose)
@@ -81,7 +80,6 @@ add_subdirectory(quick_lock)
 add_subdirectory(frontlight_schedule)
 add_subdirectory(pinch_font_resize)
 add_subdirectory(font_catalog_index)
-add_subdirectory(ui_font_errors)
 add_subdirectory(sd_card_font_intervals)
 add_subdirectory(reader_font_sizes)
 add_subdirectory(reader_status_bar_tap_target)
@@ -239,6 +237,4 @@ add_test(NAME WebDavCredentialsRegression
   COMMAND ${Python3_EXECUTABLE} ${REPO_ROOT}/test/scripts/test_webdav_credentials.py)
 add_test(NAME TlsFragmentConfigRegression
   COMMAND ${Python3_EXECUTABLE} ${REPO_ROOT}/scripts/test_tls_fragment_config.py)
-add_test(NAME IdleTtfLookaheadGuardsTest
-  COMMAND ${Python3_EXECUTABLE} ${REPO_ROOT}/test/scripts/test_idle_ttf_lookahead.py)
 add_subdirectory(xtc_parser)

@@ -1,17 +1,13 @@
 #include "ComplexShaper.h"
 
 #include <Arduino.h>
-#if CROSSINK_SCALABLE_FONTS
-#include <FontAlloc.h>
-#else
-#include <cstdlib>
-#endif
 #include <Logging.h>
 #include <OtShaper.h>
 #include <Utf8.h>
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdlib>
 #include <cstring>
 #include <mutex>
 #include <new>
@@ -35,11 +31,6 @@ std::recursive_mutex& shaperMutex() {
 // running total exact. The header keeps the platform's malloc alignment.
 constexpr size_t kHeader = alignof(std::max_align_t) > sizeof(size_t) ? alignof(std::max_align_t) : sizeof(size_t);
 
-#if CROSSINK_SCALABLE_FONTS
-constexpr size_t kDefaultBudget = 1024 * 1024;
-constexpr size_t kInternalReserve = 0;
-constexpr size_t kMaxLiveFaces = 8;
-#else
 // An Indic face's 5-80 KB of layout tables are flash-mapped (see
 // FlashBlobCache.h); when they are not, they count here. When the budget runs
 // out, appendShapedRun() drops every face and retries with just the one it
@@ -50,15 +41,10 @@ constexpr size_t kMaxLiveFaces = 8;
 constexpr size_t kDefaultBudget = 64 * 1024;
 constexpr size_t kInternalReserve = 20 * 1024;
 constexpr size_t kMaxLiveFaces = 2;  // regular + bold without rebuilding on every style change
-#endif
 
-#if CROSSINK_SCALABLE_FONTS
-constexpr size_t kMaxHeapSource = SIZE_MAX;  // the budget alone bounds it
-#else
 // The small layout fonts (Tamil, Gurmukhi, Malayalam, Sinhala Sans: 7-16 KB)
 // may sit in the heap; larger ones shape only mapped from flash.
 constexpr size_t kMaxHeapSource = 16 * 1024;
-#endif
 
 size_t gBudget = kDefaultBudget;
 uint32_t gShapedRuns = 0;
@@ -128,11 +114,7 @@ void* budgetedMalloc(const size_t size) {
     noteFailure(size);
     return nullptr;
   }
-#if CROSSINK_SCALABLE_FONTS
-  auto* base = static_cast<uint8_t*>(fiFontMalloc(size + kHeader));
-#else
   auto* base = static_cast<uint8_t*>(std::malloc(size + kHeader));
-#endif
   if (base == nullptr) {
     noteFailure(size);
     return nullptr;
@@ -152,11 +134,7 @@ size_t blockSize(void* ptr) {
 void budgetedFree(void* ptr) {
   if (ptr == nullptr) return;
   gCurrent -= blockSize(ptr);
-#if CROSSINK_SCALABLE_FONTS
-  fiFontFree(static_cast<uint8_t*>(ptr) - kHeader);
-#else
   std::free(static_cast<uint8_t*>(ptr) - kHeader);
-#endif
 }
 
 void* budgetedRealloc(void* ptr, const size_t size) {
@@ -170,11 +148,7 @@ void* budgetedRealloc(void* ptr, const size_t size) {
     noteFailure(size);
     return nullptr;
   }
-#if CROSSINK_SCALABLE_FONTS
-  auto* base = static_cast<uint8_t*>(fiFontRealloc(static_cast<uint8_t*>(ptr) - kHeader, size + kHeader));
-#else
   auto* base = static_cast<uint8_t*>(std::realloc(static_cast<uint8_t*>(ptr) - kHeader, size + kHeader));
-#endif
   if (base == nullptr) {
     noteFailure(size);
     return nullptr;
@@ -191,13 +165,8 @@ void* budgetedRealloc(void* ptr, const size_t size) {
 // is shaped at least twice; common words recur throughout a chapter. A small
 // direct-mapped cache over one fixed arena serves repeats without touching
 // the allocator: when the arena fills it is simply reset.
-#if CROSSINK_SCALABLE_FONTS
-constexpr uint32_t kCacheSlots = 256;
-constexpr uint32_t kCacheArenaBytes = 32 * 1024;
-#else
 constexpr uint32_t kCacheSlots = 128;
 constexpr uint32_t kCacheArenaBytes = 4 * 1024;
-#endif
 
 struct CacheSlot {
   const ComplexShaper* owner;
@@ -260,13 +229,8 @@ void cacheStore(const ComplexShaper* owner, const uint32_t scale, const uint32_t
 // every text that failed to shape (an entry with no output), so the second
 // pass fails it too and draws the fallback the first pass measured. Entries
 // are appended until the cap and then the memo simply stops growing.
-#if CROSSINK_SCALABLE_FONTS
-constexpr uint32_t kMemoMaxEntries = 2048;
-constexpr uint32_t kMemoMaxBytes = 128 * 1024;
-#else
 constexpr uint32_t kMemoMaxEntries = 384;
 constexpr uint32_t kMemoMaxBytes = 16 * 1024;
-#endif
 
 CacheSlot* gMemo = nullptr;
 uint32_t gMemoCount = 0;

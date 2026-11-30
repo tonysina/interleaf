@@ -27,15 +27,3 @@ target_compile_options(FlashBlobCachePartitionTest PRIVATE -UNDEBUG)
 foreach(scenario IN ITEMS free occupied corrupt transient shrink)
   add_test(NAME FlashBlobCachePartition.${scenario} COMMAND FlashBlobCachePartitionTest ${scenario})
 endforeach()
-
-add_executable(FlashBlobCachePsramTest FlashBlobCachePartitionTest.cpp
-  ${REPO_ROOT}/lib/EpdFont/FlashBlobCache.cpp
-  ${REPO_ROOT}/lib/HalFlashPartition/HalFlashPartition.cpp
-  ${REPO_ROOT}/lib/HyphenationPack/HyphenationPack.cpp)
-target_include_directories(FlashBlobCachePsramTest PRIVATE stubs
-  ${REPO_ROOT}/lib/EpdFont ${REPO_ROOT}/lib/HalFlashPartition
-  ${REPO_ROOT}/lib/HyphenationPack ${REPO_ROOT}/lib/Memory)
-target_compile_features(FlashBlobCachePsramTest PRIVATE cxx_std_20)
-target_compile_definitions(FlashBlobCachePsramTest PRIVATE SIMULATOR=1 CROSSINK_SCALABLE_FONTS=1)
-target_compile_options(FlashBlobCachePsramTest PRIVATE -UNDEBUG)
-add_test(NAME FlashBlobCachePartition.psram COMMAND FlashBlobCachePsramTest psram)

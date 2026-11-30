@@ -1,8 +1,4 @@
 #include "SdCardFontSystem.h"
-#if CROSSINK_SCALABLE_FONTS
-#include <HalScalableFont.h>
-#include <ScalableBuiltins.h>
-#endif
 
 #include <GfxRenderer.h>
 #include <HalStorage.h>
@@ -14,9 +10,6 @@
 
 #include "CrossPointSettings.h"
 #include "FilenameFontSystem.h"
-#if CROSSINK_SCALABLE_FONTS
-#include "TtfRenderProfileStore.h"
-#endif
 #include "fontIds.h"
 
 namespace {
@@ -117,21 +110,13 @@ void SdCardFontSystem::begin(GfxRenderer& renderer, const bool loadReaderFont) {
     return;
   }
 
-#if CROSSINK_SCALABLE_FONTS
-  LOG_DBG("SDFS", "SD font resolver ready; selected font load deferred until requested");
-#else
   // C3 bitmap fonts retain their existing load timing and memory budget.
   ensureLoaded(renderer);
   releaseRegistry();
-#endif
 }
 
 int SdCardFontSystem::ensureBuiltInReaderFont(GfxRenderer& renderer) {
-#if CROSSINK_SCALABLE_FONTS
-  ensureScalableBuiltinFamily(renderer, SETTINGS.fontFamily == CrossPointSettings::BITTER ? 1 : 0);
-#else
   (void)renderer;
-#endif
   return SETTINGS.getBuiltInReaderFontId();
 }
 
@@ -144,9 +129,6 @@ void SdCardFontSystem::persistSettingsChange() const {
 }
 
 void SdCardFontSystem::ensureLoaded(GfxRenderer& renderer) {
-#if CROSSINK_SCALABLE_FONTS
-  ScalableFontAccess access;
-#endif
   // If the web server (or another task) installed/deleted fonts, re-discover.
   // Track whether we just re-discovered so we can force a reload below even
   // when the wanted family/size still maps to the same point size — the file
@@ -164,9 +146,6 @@ void SdCardFontSystem::ensureLoaded(GfxRenderer& renderer) {
       loadedFontPointSize_ = 0;
     }
     contentSizesPending_ = false;
-#if CROSSINK_SCALABLE_FONTS
-    ensureBuiltInReaderFont(renderer);
-#endif
     return;
   }
 
@@ -178,9 +157,6 @@ void SdCardFontSystem::ensureLoaded(GfxRenderer& renderer) {
 
   ensureRegistry();
   if (registry_.lastDiscoveryFailed()) {
-#if CROSSINK_SCALABLE_FONTS
-    ensureBuiltInReaderFont(renderer);
-#endif
     return;
   }
   registryWasDirty = registryWasDirty || fontReloadPending_ || loadedRegistryRevision_ != registry_.revision();
@@ -188,9 +164,6 @@ void SdCardFontSystem::ensureLoaded(GfxRenderer& renderer) {
   const auto* family = registry_.findSummary(wantedFamily);
   if (family && !family->ensureDetails()) {
     LOG_ERR("SDFS", "Cannot read SD font details: %s (preserving selection)", wantedFamily);
-#if CROSSINK_SCALABLE_FONTS
-    ensureBuiltInReaderFont(renderer);
-#endif
     return;
   }
   if (family && SETTINGS.legacySdFontSizeStep != UINT8_MAX) {
@@ -215,9 +188,6 @@ void SdCardFontSystem::ensureLoaded(GfxRenderer& renderer) {
       manager_.unloadAll(renderer);
       SETTINGS.sdFontFamilyName[0] = '\0';
       persistSettingsChange();
-#if CROSSINK_SCALABLE_FONTS
-      ensureBuiltInReaderFont(renderer);
-#endif
       return;
     }
     const auto* wantedFile = family->findClosestFile(targetPointSize);
@@ -237,14 +207,7 @@ void SdCardFontSystem::ensureLoaded(GfxRenderer& renderer) {
   }
 
   if (family) {
-#if CROSSINK_SCALABLE_FONTS
-    const auto options = family->isScalable() ? ttfRenderOptions(TTF_RENDER_PROFILES.profileFor(wantedFamily))
-                                              : freeink::font::FtFont::RenderOptions{};
-    const bool loaded = family->isScalable() ? manager_.loadFamilyClosest(*family, renderer, targetPointSize, options)
-                                             : manager_.loadFamilyClosest(*family, renderer, targetPointSize);
-#else
     const bool loaded = manager_.loadFamilyClosest(*family, renderer, targetPointSize);
-#endif
     if (loaded) {
       loadedFontPointSize_ = targetPointSize;
       fontReloadPending_ = false;
@@ -253,64 +216,23 @@ void SdCardFontSystem::ensureLoaded(GfxRenderer& renderer) {
       LOG_DBG("SDFS", "Loaded SD font family: %s", wantedFamily);
     } else {
       LOG_ERR("SDFS", "Failed to load SD font family: %s (preserving selection)", wantedFamily);
-#if CROSSINK_SCALABLE_FONTS
-      ensureBuiltInReaderFont(renderer);
-#endif
     }
   } else {
     LOG_DBG("SDFS", "SD font family not found: %s (clearing)", wantedFamily);
     SETTINGS.sdFontFamilyName[0] = '\0';
     persistSettingsChange();
-#if CROSSINK_SCALABLE_FONTS
-    ensureBuiltInReaderFont(renderer);
-#endif
   }
-}
-
-bool SdCardFontSystem::isScalableFamily(const char* familyName) {
-#if CROSSINK_SCALABLE_FONTS
-  if (!familyName || !familyName[0]) return false;
-  ensureRegistry();
-  const auto* family = registry_.findFamily(familyName);
-  return family && family->ensureDetails() && family->isScalable();
-#else
-  (void)familyName;
-  return false;
-#endif
 }
 
 bool SdCardFontSystem::fontUsesMonochromeRaster(const GfxRenderer& renderer, const int fontId,
                                                 const char* familyName) const {
-#if CROSSINK_SCALABLE_FONTS
-  return renderer.isSdCardFont(fontId) && hasResidentScalableFamily(familyName) &&
-         TTF_RENDER_PROFILES.profileFor(familyName).raster != 0;
-#else
   (void)renderer;
   (void)fontId;
   (void)familyName;
   return false;
-#endif
-}
-
-bool SdCardFontSystem::reloadActiveScalableFamily(GfxRenderer& renderer, const char* familyName) {
-#if CROSSINK_SCALABLE_FONTS
-  ScalableFontAccess access;
-  if (!hasResidentScalableFamily(familyName)) return false;
-  const auto options = ttfRenderOptions(TTF_RENDER_PROFILES.profileFor(familyName));
-  if (!manager_.setScalableRenderOptions(renderer, options)) return false;
-  scalableRenderOptionsGeneration_++;
-  return true;
-#else
-  (void)renderer;
-  (void)familyName;
-  return false;
-#endif
 }
 
 void SdCardFontSystem::releaseLoadedFont(GfxRenderer& renderer) {
-#if CROSSINK_SCALABLE_FONTS
-  ScalableFontAccess access;
-#endif
   if (manager_.currentFamilyName().empty()) return;
 
   const std::string familyName = manager_.currentFamilyName();
@@ -342,9 +264,6 @@ void SdCardFontSystem::releaseRegistry() {
 }
 
 void SdCardFontSystem::releaseForNetwork(GfxRenderer& renderer) {
-#if CROSSINK_SCALABLE_FONTS
-  ScalableFontAccess access;
-#endif
   releaseLoadedFont(renderer);
   // UI fallback is shared by translated network screens too. It uses the
   // existing S3/PSRAM font budget; storage-ownership flows suspend it explicitly.
@@ -388,9 +307,6 @@ uint8_t SdCardFontSystem::resolveLegacySizeStep(const char* familyName, const ui
 
 DictionaryFontActivation SdCardFontSystem::activateDictionaryFont(GfxRenderer& renderer, const char* familyName,
                                                                   uint8_t targetPointSize) {
-#if CROSSINK_SCALABLE_FONTS
-  ScalableFontAccess access;
-#endif
   // A non-zero size with no dedicated family means "use the reader's installed
   // family at this size". This keeps the setting useful when the same custom
   // family is wanted for reading and definitions without keeping two families
@@ -402,15 +318,6 @@ DictionaryFontActivation SdCardFontSystem::activateDictionaryFont(GfxRenderer& r
     return {restoreReaderFont(renderer), false};
   }
 
-#if CROSSINK_SCALABLE_FONTS
-  ensureRegistry();
-  if (const auto* family = registry_.findFamily(familyName); family && family->isScalable()) {
-    const uint8_t size = targetPointSize ? targetPointSize : SETTINGS.getSdFontTargetPointSize();
-    const auto options = ttfRenderOptions(TTF_RENDER_PROFILES.profileFor(familyName));
-    if (manager_.loadDictionaryFamily(*family, renderer, size, options)) return {manager_.getFontId(familyName), true};
-    return {restoreReaderFont(renderer), false};
-  }
-#endif
   MemoryBudget::logHeapShape("dict.font_before_activate");
   char path[160] = {};
   uint8_t selectedPointSize = 0;
@@ -494,9 +401,6 @@ DictionaryFontActivation SdCardFontSystem::activateDictionaryFont(GfxRenderer& r
 }
 
 int SdCardFontSystem::restoreReaderFont(GfxRenderer& renderer) {
-#if CROSSINK_SCALABLE_FONTS
-  ScalableFontAccess access;
-#endif
   const char* familyName = SETTINGS.sdFontFamilyName;
   if (!familyName || familyName[0] == '\0') {
     if (!manager_.currentFamilyName().empty()) manager_.unloadAll(renderer);
@@ -505,17 +409,6 @@ int SdCardFontSystem::restoreReaderFont(GfxRenderer& renderer) {
     return ensureBuiltInReaderFont(renderer);
   }
 
-#if CROSSINK_SCALABLE_FONTS
-  ensureRegistry();
-  if (const auto* family = registry_.findFamily(familyName); family && family->isScalable()) {
-    const auto options = ttfRenderOptions(TTF_RENDER_PROFILES.profileFor(familyName));
-    if (manager_.loadFamilyClosest(*family, renderer, SETTINGS.getSdFontTargetPointSize(), options)) {
-      loadedFontPointSize_ = SETTINGS.getSdFontTargetPointSize();
-      return manager_.getFontId(familyName);
-    }
-    return ensureBuiltInReaderFont(renderer);
-  }
-#endif
   char path[160] = {};
   uint8_t selectedPointSize = 0;
   if (!findInstalledFontFile(familyName, SETTINGS.getSdFontTargetPointSize(), FontFileSelection::Closest, path,

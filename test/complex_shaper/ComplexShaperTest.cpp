@@ -630,22 +630,6 @@ TEST_F(ComplexShaperTest, RefusesLargePlainPrefixGrowthAndRecovers) {
   EXPECT_FALSE(decode(out).empty());
 }
 
-#if CROSSINK_SCALABLE_FONTS
-TEST_F(ComplexShaperTest, KeepsPsramTablesIndependentOfInternalPlanMemory) {
-  ESP.freeHeap = 24 * 1024;
-  ESP.maxAlloc = 64;
-  std::string out;
-  EXPECT_FALSE(shaper.shape(kBengaliShaping[5].utf8, out));
-  EXPECT_EQ(gLoads, 1);
-  EXPECT_GE(ComplexShaper::memoryStats().current, fixture().size())
-      << "the PSRAM-backed source remains loaded despite internal heap fragmentation";
-  ESP = {};
-  ASSERT_TRUE(shaper.shape(kBengaliShaping[5].utf8, out));
-  EXPECT_EQ(gLoads, 1);
-  EXPECT_EQ(glyphIds(out), glyphIds(kBengaliShaping[5]));
-}
-#endif
-
 TEST_F(ComplexShaperTest, MakesRoomForANewFaceWhenTheBudgetHoldsOnlyOne) {
   // Two faces of the Bengali tables (distinct keys, so not shared) do not fit
   // together; the second shaper must drop the first face rather than give up.

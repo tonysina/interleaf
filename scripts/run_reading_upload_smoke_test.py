@@ -41,7 +41,6 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--program', type=Path, default=ROOT / '.pio/build/simulator-X3/program')
     parser.add_argument('--mode', action='append', help='Run only the named scenarios (repeatable)')
-    parser.add_argument('--touch', action='store_true', help='Include the touch Back check (requires a touch simulator)')
     args = parser.parse_args()
     requests = []
     second = []  # requests after the harness starts a second sync
@@ -183,8 +182,6 @@ def main():
     thread.start()
     try:
         modes = ['clippings-download', 'folder-download', 'ok', 'folder-xtc', 'all-books', 'stats-entry', 'stats-twice', 'clippings-only', 'clippings-twice', 'xtc-book', 'disabled', 'cancel', 'auth', 'unsupported', 'counter-unsupported', 'folder-mixed', 'folder-equal', 'folder-local-ahead', 'folder-ask', 'folder-ask-cancel', 'folder-ask-skip', 'folder-ask-skip-landscape', 'folder-ask-exit-held', 'folder-exit-held', 'folder-missing-cache', 'folder-skip-progress', 'folder-skip-stats', 'folder-skip-clippings', 'folder-skip-invalid', 'folder-skip-all', 'current-upload', 'current-upload-crosspoint', 'current-equal', 'current-ask-upload', 'current-ask-equal', 'current-download', 'current-menu', 'current-menu-cold', 'current-menu-cold-cancel', 'current-menu-cold-percent', 'folder-no-progress', 'folder-legacy-progress', 'folder-zero-count', 'folder-past-end', 'folder-empty', 'folder-global-failure', 'folder-no-stats', 'folder-tracking-disabled', 'feed-twice', 'feed-parked', 'feed-404', 'feed-batch-404', 'feed-batch-500', 'current-menu-kept', 'open-kept-accept', 'open-kept-decline', 'open-kept-behind', 'open-kept-unprepared', 'matching-confirm', 'matching-cancel', 'matching-web']
-        if args.touch:
-            modes += ['folder-done-touch']
         modes += ['folder-done-confirm']
         if args.mode:
             unknown = set(args.mode) - set(modes)
@@ -241,8 +238,6 @@ def main():
                     env['CROSSINK_READING_TEST_ALL'] = '1'
                 if mode in ('disabled', 'cancel'):
                     env['CROSSINK_READING_TEST_' + mode.upper()] = '1'
-                if mode == 'folder-done-touch':
-                    env['CROSSINK_READING_TEST_DONE_TOUCH'] = '1'
                 if mode == 'folder-done-confirm':
                     env['CROSSINK_READING_TEST_DONE_CONFIRM'] = '1'
                 if mode.startswith('folder-ask') or mode.startswith('current-ask'):

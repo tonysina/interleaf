@@ -199,30 +199,7 @@ bool DictionaryWordSelectActivity::buildWorkingSet(const bool consumeInitialConf
   }
   navigator.loadView(workingSet_.words.get(), workingSet_.wordCount, workingSet_.rows.get(), workingSet_.rowCount,
                      workingSet_.textPool.get(), consumeInitialConfirm);
-#if CROSSINK_APP_CAP_TOUCH
   navigator.setTouchDragCursorVisible(false);
-  bool initialTouchHit = false;
-  if (initialTouchX_ >= 0 && initialTouchY_ >= 0) {
-    navigator.selectWordAtPoint(initialTouchX_, initialTouchY_, renderer.getLineHeight(SETTINGS.getReaderFontId()),
-                                &initialTouchHit);
-  }
-  if (autoLookupInitialWord_) {
-    const auto* selected = initialTouchHit ? navigator.getSelected() : nullptr;
-    if (!selected) {
-      ActivityResult result;
-      result.isCancelled = true;
-      setResult(std::move(result));
-      finish();
-      return false;
-    }
-    touchDragLookup_ = navigator.beginTouchMultiSelect();
-    touchSelectionActive_ = touchDragLookup_;
-    applyWordHoldAction_ = touchDragLookup_;
-    resetTouchDragTracking(initialTouchX_, initialTouchY_);
-  }
-#else
-  navigator.setTouchDragCursorVisible(false);
-#endif
   return true;
 }
 
@@ -793,11 +770,7 @@ void DictionaryWordSelectActivity::finishTouchLookupOnCurrentPage(const std::str
                                                                   const DictionaryClippingRequest& request) {
   pendingClippingRequest_ = request;
   hasPendingClippingRequest_ = true;
-#if CROSSINK_APP_CAP_TOUCH
-  showTouchSelectionActions(phrase, wordCount);
-#else
   controller.lookupOrPopup(phrase, wordCount);
-#endif
 }
 
 bool DictionaryWordSelectActivity::continueTouchSelectionOnNextPage() {
@@ -871,14 +844,6 @@ bool DictionaryWordSelectActivity::continueTouchSelectionOnNextPage() {
     crossPageLookupWordCount_ = prefixWordCount;
     crossPageMergedFirstWord_ = std::move(mergedFirstWord);
     crossPageFirstWordWasMerged_ = firstWordWasMerged;
-#if CROSSINK_APP_CAP_TOUCH
-    // The finger is still at the old page's bottom. Keep the new first-word
-    // endpoint until it moves again, instead of selecting the whole next page.
-    int x = touchDragX_, y = touchDragY_;
-    mappedInput.isScreenTouchHeld(x, y);
-    resetTouchDragTracking(x, y);
-    touchDragOffsetX_ = touchDragOffsetY_ = 0;
-#endif
   }
   requestUpdate();
   return true;
@@ -995,291 +960,6 @@ void DictionaryWordSelectActivity::openDictionarySwitch() {
   });
 }
 
-#if CROSSINK_APP_CAP_TOUCH
-void DictionaryWordSelectActivity::showTouchSelectionActions(std::string phrase, const size_t wordCount) {
-  RenderLock lock(*this);
-  applyWordHoldAction_ = false;
-  pendingTouchPhrase_ = std::move(phrase);
-  pendingTouchWordCount_ = wordCount;
-  touchDragLookup_ = false;
-  int x = 0, y = 0;
-  ignoreTouchUntilRelease_ = mappedInput.isScreenTouchHeld(x, y);
-  touchSelectionActive_ = true;
-  touchLookupEnabled_ = Dictionary::exists(cachePath.c_str());
-  forceFullRepaintOnNextRender();
-  requestUpdate();
-}
-
-TextSelectionOverlay::Layout DictionaryWordSelectActivity::touchSelectionLayout() const {
-  TextSelectionOverlay::Layout layout;
-  const auto safe = TextSelectionOverlay::safeArea(renderer);
-  int first = -1, last = -1;
-  navigator.getExpandedSelectionRange(first, last);
-  // The previous page is no longer resident: only its end handle is editable.
-  const auto* startWord = navigator.getWordAt(first);
-  const auto* endWord = navigator.getWordAt(last);
-  const int lineHeight = renderer.getLineHeight(SETTINGS.getReaderFontId());
-  const auto wordRect = [lineHeight](const WordSelectNavigator::WordInfo& word) {
-    return TextSelectionOverlay::Rect{word.screenX, word.screenY, word.width,
-                                      static_cast<int16_t>(word.heightOr(lineHeight))};
-  };
-  const auto firstRect = startWord ? wordRect(*startWord) : TextSelectionOverlay::Rect{};
-  const auto lastRect = endWord ? wordRect(*endWord) : TextSelectionOverlay::Rect{};
-  if (startWord && !hasCrossPageSelection_) {
-    layout.start = TextSelectionOverlay::handle(safe, firstRect, !startWord->isRtl, true);
-  }
-  if (endWord) {
-    layout.end = TextSelectionOverlay::handle(safe, lastRect, endWord->isRtl, false);
-  }
-  if (!touchDragLookup_) TextSelectionOverlay::placeActions(renderer, layout, firstRect, lastRect, touchLookupEnabled_);
-  return layout;
-}
-
-void DictionaryWordSelectActivity::drawTouchSelection() const {
-  if (touchSelectionActive_) TextSelectionOverlay::draw(renderer, touchSelectionLayout(), !touchDragLookup_);
-}
-
-void DictionaryWordSelectActivity::performTouchSelectionAction(const int action) {
-  RenderLock lock(*this);
-  if (action == TextSelectionOverlay::lookupAction && !touchLookupEnabled_) return;
-  if (action == TextSelectionOverlay::clipAction && !hasPendingClippingRequest_) return;
-  touchSelectionActive_ = false;
-  forceFullRepaintOnNextRender();
-  if (action == TextSelectionOverlay::lookupAction) {
-    const size_t wordCount = pendingTouchPhrase_.empty()
-                                 ? crossPageLookupWordCount_ + navigator.getLookupSelectionWordCount()
-                                 : pendingTouchWordCount_;
-    auto phrase = pendingTouchPhrase_.empty() ? finishTouchLookupPhrase() : std::move(pendingTouchPhrase_);
-    lock.unlock();
-    controller.lookupOrPopup(phrase, wordCount);
-  } else if (action == TextSelectionOverlay::clipAction) {
-    finishWithClippingRequest();
-  }
-}
-
-bool DictionaryWordSelectActivity::isWithinSelectedPageEndDwellSlop(const int x, const int y) const {
-  const int current = navigator.getCurrentFlatIndex();
-  const auto* word = navigator.getSelected();
-  if (!word || navigator.getWordAt(current + 1)) return false;
-  const WordRef bounds{.x = word->screenX,
-                       .y = word->screenY,
-                       .w = word->width,
-                       .h = word->heightOr(renderer.getLineHeight(SETTINGS.getReaderFontId()))};
-  return ClipSelectionPaging::isWithinPageEndDwellSlop(bounds, x, y) ||
-         ClipSelectionPaging::isWithinPageEndDwellSlop(bounds, x + touchDragOffsetX_, y + touchDragOffsetY_);
-}
-
-void DictionaryWordSelectActivity::resetTouchDragTracking(const int x, const int y) {
-  touchDragStartX_ = touchDragX_ = x;
-  touchDragStartY_ = touchDragY_ = y;
-  touchDragHasMoved_ = false;
-  touchDragReleased_ = false;
-}
-
-void DictionaryWordSelectActivity::sampleTouchDrag() {
-  // Keep the most recent contact even if the finger lifts before the render lock is free.
-  if (touchDragReleased_) return;
-  if (mappedInput.isScreenTouchHeld(touchDragX_, touchDragY_)) {
-    touchDragHasMoved_ = touchDragHasMoved_ || ClipSelectionPaging::hasDraggedFrom(touchDragStartX_, touchDragStartY_,
-                                                                                   touchDragX_, touchDragY_);
-  } else {
-    touchDragReleased_ = true;
-  }
-}
-
-void DictionaryWordSelectActivity::updateTouchDrag() {
-  RenderLock lock(*this, RenderLock::Mode::Try);
-  if (!lock.ownsLock()) return;
-
-  const int x = touchDragX_, y = touchDragY_;
-  // Once the final-word hold is armed, tolerate contact jitter before
-  // nearest-word selection can move the cursor back and reset its timer.
-  const bool keepPageEnd =
-      touchPageEndIndex_ == navigator.getCurrentFlatIndex() && isWithinSelectedPageEndDwellSlop(x, y);
-  const bool selectionChanged = touchDragHasMoved_ && !keepPageEnd &&
-                                navigator.selectNearestWord(x + touchDragOffsetX_, y + touchDragOffsetY_,
-                                                            renderer.getLineHeight(SETTINGS.getReaderFontId()));
-
-  if (!touchDragReleased_) {
-    if (selectionChanged) requestUpdate();
-    if (touchDragHasMoved_ && (keepPageEnd || isWithinSelectedPageEndDwellSlop(x, y))) {
-      const int current = navigator.getCurrentFlatIndex();
-      const auto now = static_cast<uint32_t>(millis());
-      if (touchPageEndIndex_ != current) {
-        touchPageEndIndex_ = current;
-        touchPageEndHeldSince_ = now;
-      } else if (ClipSelectionPaging::hasHeldPageEndLongEnough(now, touchPageEndHeldSince_)) {
-        touchPageEndIndex_ = -1;
-        lock.unlock();
-        continueTouchSelectionOnNextPage();
-      }
-    } else {
-      touchPageEndIndex_ = -1;
-    }
-    return;
-  }
-
-  touchDragLookup_ = false;
-  touchPageEndIndex_ = -1;
-  const bool applyAction = applyWordHoldAction_ && !touchDragHasMoved_ && !hasCrossPageSelection_;
-  applyWordHoldAction_ = false;
-  hasPendingClippingRequest_ = false;
-  captureClippingRequest();
-  touchLookupEnabled_ = Dictionary::exists(cachePath.c_str());
-  if (applyAction && ((wordHoldAction_ == CrossPointSettings::WORD_HOLD_LOOKUP && touchLookupEnabled_) ||
-                      (wordHoldAction_ == CrossPointSettings::WORD_HOLD_CLIP && hasPendingClippingRequest_))) {
-    lock.unlock();
-    performTouchSelectionAction(wordHoldAction_ == CrossPointSettings::WORD_HOLD_LOOKUP
-                                    ? TextSelectionOverlay::lookupAction
-                                    : TextSelectionOverlay::clipAction);
-    return;
-  }
-  forceFullRepaintOnNextRender();
-  requestUpdate();
-}
-
-bool DictionaryWordSelectActivity::handleTouchSelection() {
-  if (touchDragLookup_) {
-    sampleTouchDrag();
-    updateTouchDrag();
-    return true;
-  }
-
-  if (ignoreTouchUntilRelease_) {
-    // A failed page advance finished the drag while contact was still held.
-    // Its release belongs to that drag, not to toolbar taps or Back gestures.
-    int x = 0, y = 0;
-    ignoreTouchUntilRelease_ = mappedInput.isScreenTouchHeld(x, y);
-    return true;
-  }
-
-  const bool back = touchSelectionActive_ && mappedInput.wasReleased(MappedInputManager::Button::Back);
-  const bool confirm = touchSelectionActive_ && mappedInput.wasReleased(MappedInputManager::Button::Confirm);
-  int x = 0, y = 0, pressedX = 0, pressedY = 0;
-  const bool tapped = mappedInput.wasScreenTapped(x, y);
-  const bool pressed = mappedInput.wasScreenTouchDown(pressedX, pressedY);
-  if (touchSelectionActive_) {
-    // A handle may be grabbed while the toolbar is still refreshing. Keep
-    // sampling that contact while we wait to check what it hit.
-    if (pressed && !touchPressPending_) {
-      resetTouchDragTracking(pressedX, pressedY);
-      touchPressPending_ = true;
-      touchTapPending_ = false;
-    }
-    if (touchPressPending_ && !touchDragReleased_) {
-      sampleTouchDrag();
-      touchTapPending_ = touchDragReleased_ && tapped;
-    }
-    if (!back && !confirm && !tapped && !touchPressPending_) return true;
-  }
-
-  RenderLock lock(*this, touchPressPending_ && !back && !confirm ? RenderLock::Mode::Try : RenderLock::Mode::Blocking);
-  if (!lock.ownsLock()) return true;
-
-  if (back) {
-    touchPressPending_ = false;
-    if (!page) {
-      DictUtils::cancelAndFinish(*this);
-      return true;
-    }
-    navigator.clearTouchSelection();
-    touchSelectionActive_ = false;
-    pendingTouchPhrase_.clear();
-    resetCrossPageSelection();
-    forceFullRepaintOnNextRender();
-    requestUpdate();
-    return true;
-  }
-  if (confirm) {
-    touchPressPending_ = false;
-    lock.unlock();
-    performTouchSelectionAction(TextSelectionOverlay::clipAction);
-    return true;
-  }
-
-  if (!tapped && !pressed && !touchPressPending_) return touchSelectionActive_;
-  const auto layout = touchSelectionLayout();
-  if (touchPressPending_) {
-    touchPressPending_ = false;
-    if (beginTouchPress(layout, touchDragStartX_, touchDragStartY_)) {
-      if (touchDragHasMoved_ || touchDragReleased_) {
-        lock.unlock();
-        updateTouchDrag();
-      }
-      return true;
-    }
-    if (!touchTapPending_) return true;
-    x = touchDragStartX_;
-    y = touchDragStartY_;
-  } else if (!touchSelectionActive_ || !tapped) {
-    if (pressed) {
-      resetTouchDragTracking(pressedX, pressedY);
-      beginTouchPress(layout, pressedX, pressedY);
-    }
-    return pressed || touchSelectionActive_;
-  }
-
-  const int action = TextSelectionOverlay::actionAt(layout, x, y);
-  if (action >= 0) {
-    if (action == touchPressedAction_) {
-      lock.unlock();
-      performTouchSelectionAction(action);
-    }
-    touchPressedAction_ = -1;
-    return true;
-  }
-  if (TextSelectionOverlay::handleAt(layout, x, y)) return true;
-  int first = -1, last = -1;
-  navigator.getExpandedSelectionRange(first, last);
-  for (int i = first; i <= last; ++i) {
-    const auto* word = navigator.getWordAt(i);
-    if (word && x >= word->screenX && x <= word->screenX + word->width && y >= word->screenY &&
-        y <= word->screenY + word->heightOr(renderer.getLineHeight(SETTINGS.getReaderFontId())))
-      return true;
-  }
-  DictUtils::cancelAndFinish(*this);
-  return true;
-}
-
-bool DictionaryWordSelectActivity::beginTouchPress(const TextSelectionOverlay::Layout& layout, const int x,
-                                                   const int y) {
-  touchPressedAction_ = touchSelectionActive_ ? TextSelectionOverlay::actionAt(layout, x, y) : -1;
-  if (touchPressedAction_ >= 0) return false;
-
-  touchDragOffsetX_ = touchDragOffsetY_ = 0;
-  if (touchSelectionActive_) {
-    const auto* handle = TextSelectionOverlay::handleAt(layout, x, y);
-    if (!handle) return false;
-    const bool start = handle == &layout.start;
-    int first = -1, last = -1;
-    navigator.getExpandedSelectionRange(first, last);
-    if (!navigator.setTouchSelection(start ? last : first, start ? first : last)) return false;
-    if (const auto* word = navigator.getSelected()) {
-      // Track the grabbed text edge, even when the starting word is very wide.
-      const bool onLeft = start != word->isRtl;
-      touchDragOffsetX_ = word->screenX + (onLeft ? 0 : std::max(0, word->width - 1)) - x;
-      touchDragOffsetY_ =
-          workingSet_.rows[word->row].yPos + word->heightOr(renderer.getLineHeight(SETTINGS.getReaderFontId())) / 2 - y;
-    }
-  } else {
-    resetCrossPageSelection();
-    pendingTouchPhrase_.clear();
-    bool hit = false;
-    navigator.selectWordAtPoint(x, y, renderer.getLineHeight(SETTINGS.getReaderFontId()), &hit);
-    if (!hit || !navigator.beginTouchMultiSelect()) return false;
-  }
-
-  // A failed page advance may have cached the old phrase. A live endpoint
-  // edit must use its new range when the user chooses Look Up.
-  pendingTouchPhrase_.clear();
-  touchSelectionActive_ = touchDragLookup_ = true;
-  touchPageEndIndex_ = -1;
-  forceFullRepaintOnNextRender();
-  requestUpdate();
-  return true;
-}
-#endif
-
 void DictionaryWordSelectActivity::loop() {
   if (ignoreInitialBackRelease_) {
     if (mappedInput.wasReleased(MappedInputManager::Button::Back) ||
@@ -1352,10 +1032,6 @@ void DictionaryWordSelectActivity::loop() {
     }
     return;
   }
-
-#if CROSSINK_APP_CAP_TOUCH
-  if (handleTouchSelection()) return;
-#endif
 
   if (navigator.isEmpty()) {
     if (mappedInput.wasReleased(MappedInputManager::Button::Back)) {
@@ -1460,9 +1136,6 @@ void DictionaryWordSelectActivity::render(RenderLock&&) {
         navigator.renderHighlight(renderer, lineHeight, foregroundBlack);
       }
       DictUtils::drawWordSelectButtonHints(renderer, mappedInput, navigator);
-#if CROSSINK_APP_CAP_TOUCH
-      drawTouchSelection();
-#endif
       renderer.displayBuffer(HalDisplay::FAST_REFRESH);
       prevHighlightIdx_ = currIdx;
       nextRenderMode_ = snapshotPrimed ? RenderMode::Differential : RenderMode::FullPage;
@@ -1482,9 +1155,6 @@ void DictionaryWordSelectActivity::render(RenderLock&&) {
   }
 
   if (!page) {
-#if CROSSINK_APP_CAP_TOUCH
-    drawTouchSelection();
-#endif
     renderer.displayBuffer(HalDisplay::FAST_REFRESH);
     return;
   }
@@ -1529,9 +1199,6 @@ void DictionaryWordSelectActivity::render(RenderLock&&) {
   }
 
   DictUtils::drawWordSelectButtonHints(renderer, mappedInput, navigator);
-#if CROSSINK_APP_CAP_TOUCH
-  drawTouchSelection();
-#endif
   renderer.displayBuffer(HalDisplay::FAST_REFRESH);
 
   prevHighlightIdx_ = currIdx;

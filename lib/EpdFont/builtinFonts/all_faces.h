@@ -2,7 +2,6 @@
 
 #include <builtinFonts/ui_symbols_10.h>
 
-#if !CROSSINK_SCALABLE_FONTS
 // Built-in reading fonts retain the PHM fallback ranges but exclude emoticons.
 #include <builtinFonts/bitter_10_bold.h>
 #include <builtinFonts/bitter_10_bolditalic.h>
@@ -53,7 +52,6 @@
 #include <builtinFonts/lexenddeca_20_italic.h>
 #include <builtinFonts/lexenddeca_20_regular.h>
 
-#endif
 
 // UI fonts - no emoji or PHM variants.
 #include <builtinFonts/inter_10_bold.h>

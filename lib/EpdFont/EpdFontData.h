@@ -240,19 +240,6 @@ typedef struct EpdFontData {
   /// answer from RAM-resident data without storage I/O.  Shares glyphMissCtx.
   /// nullptr for fonts whose interval table is already complete (built-ins).
   bool (*coverageHandler)(void* ctx, uint32_t codepoint);
-#if CROSSINK_SCALABLE_FONTS
-  // Optional scalable backend. Metrics never rasterize; bitmap is consumed
-  // before the next bitmap request. These are null for legacy bitmap fonts.
-  const EpdGlyph* (*dynamicGlyphHandler)(void*, uint32_t) = nullptr;
-  const uint8_t* (*bitmapHandler)(void*, const EpdGlyph*) = nullptr;
-  int8_t (*kerningHandler)(void*, uint32_t, uint32_t) = nullptr;
-  uint32_t (*ligatureHandler)(void*, uint32_t, uint32_t) = nullptr;
-#endif
-#if CROSSINK_SCALABLE_FONTS
-  // Non-owning identity shared by all sizes of one scalable face.
-  const void* sizeFamily = nullptr;
-  uint8_t pointSize = 0;
-#endif
   /// Complex-script shaping (ComplexShaper). When non-null, the renderer hands
   /// it any text containing a complex-script run and draws the ShapingTokens.h
   /// stream written to `out` instead. Returns false to draw the text unshaped.

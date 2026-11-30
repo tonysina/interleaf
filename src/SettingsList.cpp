@@ -105,11 +105,6 @@ void forEachBaseSetting(SettingVisitor visitor, void* context) {
       StrId::STR_PARA_ALIGNMENT, &CrossPointSettings::paragraphAlignment,
       {StrId::STR_JUSTIFY, StrId::STR_DIR_LEFT, StrId::STR_CENTER, StrId::STR_DIR_RIGHT, StrId::STR_BOOK_S_STYLE},
       "paragraphAlignment", StrId::STR_CAT_READER));
-#if CROSSINK_SCALABLE_FONTS
-  add(SettingInfo::Enum(StrId::STR_PUBLISHER_FONTS, &CrossPointSettings::publisherFonts,
-                        {StrId::STR_OFF, StrId::STR_PUBLISHER_FONTS_ACCENTS, StrId::STR_PUBLISHER_FONTS_ALL},
-                        "publisherFonts", StrId::STR_CAT_READER));
-#endif
   add(SettingInfo::Toggle(StrId::STR_EMBEDDED_STYLE, &CrossPointSettings::embeddedStyle, "embeddedStyle",
                           StrId::STR_CAT_READER));
   add(SettingInfo::Toggle(StrId::STR_HYPHENATION, &CrossPointSettings::hyphenationEnabled, "hyphenationEnabled",
@@ -144,11 +139,6 @@ void forEachBaseSetting(SettingVisitor visitor, void* context) {
                         StrId::STR_CAT_READER));
 
   // --- Controls ---
-#if CROSSINK_APP_CAP_TOUCH
-  add(SettingInfo::Enum(StrId::STR_WORD_HOLD_ACTION, &CrossPointSettings::wordHoldAction,
-                        {StrId::STR_LOOKUP_SHORT, StrId::STR_CLIP, StrId::STR_ASK}, "wordHoldAction",
-                        StrId::STR_CAT_CONTROLS));
-#endif
   add(SettingInfo::Toggle(StrId::STR_PINCH_FONT_RESIZE, &CrossPointSettings::pinchFontResizeEnabled,
                           "pinchFontResizeEnabled", StrId::STR_CAT_CONTROLS));
   add(SettingInfo::Toggle(StrId::STR_TWO_FINGER_ROTATION, &CrossPointSettings::twoFingerRotationEnabled,
@@ -195,20 +185,6 @@ void forEachBaseSetting(SettingVisitor visitor, void* context) {
   add(SettingInfo::Enum(StrId::STR_TWO_FINGER_SWIPE_RIGHT, &CrossPointSettings::twoFingerSwipeRight,
                         twoFingerSwipeActions, "twoFingerSwipeRight", StrId::STR_CAT_CONTROLS)
           .withEnumRawValues(twoFingerSwipeActionValues));
-#if defined(CROSSINK_APP_CAP_TOUCH) && CROSSINK_APP_CAP_TOUCH
-  add(SettingInfo::Enum(StrId::STR_LEFT_EDGE_UP, &CrossPointSettings::leftEdgeUp, twoFingerSwipeActions, "leftEdgeUp",
-                        StrId::STR_CAT_CONTROLS)
-          .withEnumRawValues(twoFingerSwipeActionValues));
-  add(SettingInfo::Enum(StrId::STR_LEFT_EDGE_DOWN, &CrossPointSettings::leftEdgeDown, twoFingerSwipeActions,
-                        "leftEdgeDown", StrId::STR_CAT_CONTROLS)
-          .withEnumRawValues(twoFingerSwipeActionValues));
-  add(SettingInfo::Enum(StrId::STR_RIGHT_EDGE_UP, &CrossPointSettings::rightEdgeUp, twoFingerSwipeActions,
-                        "rightEdgeUp", StrId::STR_CAT_CONTROLS)
-          .withEnumRawValues(twoFingerSwipeActionValues));
-  add(SettingInfo::Enum(StrId::STR_RIGHT_EDGE_DOWN, &CrossPointSettings::rightEdgeDown, twoFingerSwipeActions,
-                        "rightEdgeDown", StrId::STR_CAT_CONTROLS)
-          .withEnumRawValues(twoFingerSwipeActionValues));
-#endif
   add(SettingInfo::Toggle(StrId::STR_ORIENTATION_AWARE, &CrossPointSettings::sideButtonOrientationAware,
                           "sideButtonOrientationAware", StrId::STR_CAT_CONTROLS));
   add(buildSideButtonActionSetting(StrId::STR_SHORT_PWR_BTN, &CrossPointSettings::sideButtonUpShort,

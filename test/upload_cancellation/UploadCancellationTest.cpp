@@ -11,7 +11,6 @@
 
 #define LOG_DBG(...) ((void)0)
 #define LOG_ERR(...) ((void)0)
-#define CROSSINK_SCALABLE_FONTS 1
 
 class String : public std::string {
  public:
@@ -263,7 +262,7 @@ int main() {
   assert(published.empty());
 
   // Exercise production font WRITE/END handlers, not only validation cleanup.
-  for (const char* extension : {".ttf", ".OTF", ".cpfont"}) {
+  for (const char* extension : {".cpfont"}) {
     for (int failure = 0; failure < 5; ++failure) {
       Storage.removed.clear();
       published.clear();
@@ -294,19 +293,6 @@ int main() {
   assert(!incompleteFont.fontUpload.valid && !incompleteFont.fontUpload.file.isOpen());
   assert(Storage.removed == std::vector<std::string>{incompleteFont.fontUpload.stagePath});
   assert(published.empty());
-  for (const char* extension : {".ttf", ".OtF"}) {
-    Storage.removed.clear();
-    published.clear();
-    CrossPointWebServer oversized;
-    oversized.fontUpload.filePath = std::string("/fonts/Test/Regular") + extension;
-    oversized.fontUpload.stagePath = std::string(FilePublication::DIRECTORY) + "/font" + extension;
-    oversized.fontUpload.bytesWritten = 2 * 1024 * 1024;
-    send(oversized, true, UPLOAD_FILE_WRITE, 1, 1);
-    send(oversized, true, UPLOAD_FILE_END, 0, 1);
-    assert(!oversized.fontUpload.valid && !oversized.fontUpload.file.isOpen());
-    assert(Storage.removed.front() == oversized.fontUpload.stagePath);
-    assert(published.empty());
-  }
   // A refused collision owns no file and must never delete the existing book.
   Storage.removed.clear();
   CrossPointWebServer collision;

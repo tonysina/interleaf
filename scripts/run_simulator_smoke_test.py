@@ -463,14 +463,6 @@ def run_smoke(args: argparse.Namespace) -> int:
             env["CROSSINK_HYPHENATION_SMOKE_UI"] = code if args.language_file else "EN"
         if args.hyphenation_captures:
             env["CROSSINK_SIMULATOR_SMOKE_STATUS_BAR_CAPTURES"] = str(Path(args.hyphenation_captures).resolve())
-        if args.filename_font_dir:
-            shutil.copytree(Path(args.filename_font_dir), temp_root / "fs_" / ".crossink" / "languages" / "fonts", dirs_exist_ok=True)
-        if args.filename_font_family:
-            env["CROSSINK_SIMULATOR_SMOKE_FILENAME_FONT"] = args.filename_font_family
-        if args.filename_font_error_family:
-            env["CROSSINK_SIMULATOR_SMOKE_FILENAME_FONT_ERROR"] = args.filename_font_error_family
-        if args.filename_font_captures:
-            env["CROSSINK_SIMULATOR_SMOKE_STATUS_BAR_CAPTURES"] = str(Path(args.filename_font_captures).resolve())
         if args.screen_calibration or args.theme_calibration:
             env["CROSSINK_SIMULATOR_SMOKE_CALIBRATION"] = "1"
             env["CROSSINK_CALIBRATION_PATH"] = str(temp_root / "device-calibration.nvs")
@@ -509,9 +501,7 @@ def run_smoke(args: argparse.Namespace) -> int:
             env["CROSSINK_SIMULATOR_SMOKE_STATUS_BAR_FEATURE"] = "1"
         if args.status_bar_captures:
             env["CROSSINK_SIMULATOR_SMOKE_STATUS_BAR_CAPTURES"] = str(Path(args.status_bar_captures).resolve())
-        if args.clipping_selection:
-            env["CROSSINK_SIMULATOR_SMOKE_CLIPPING_SELECTION"] = "1"
-        if args.dictionary or args.clipping_selection:
+        if args.dictionary:
             dictionary = temp_root / "fs_" / "dictionary-smoke"
             dictionary.mkdir()
             words = sorted(["accord", "aime", "après", "d'accord", "est", "histoire", "inspecteur", "école"])
@@ -530,16 +520,7 @@ def run_smoke(args: argparse.Namespace) -> int:
                 "StarDict's dict ifo file\nversion=2.4.2\nbookname=French smoke\n"
                 f"wordcount={len(words)}\nidxfilesize={len(index)}\nsametypesequence=m\n"
             )
-            if args.clipping_selection:
-                fallback = temp_root / "fs_" / "Fallback"
-                fallback.mkdir()
-                definition = b"Definition from the fallback dictionary."
-                (fallback / "dict.dict").write_bytes(definition)
-                (fallback / "dict.idx").write_bytes(b"the\0" + struct.pack(">II", 0, len(definition)))
-                (fallback / "dict.syn").write_bytes(b"bottom\0" + struct.pack(">I", 0))
-                (fallback / "dict.ifo").write_text("StarDict's dict ifo file\nsametypesequence=m\n")
-            if args.dictionary and not args.clipping_selection:
-                env["CROSSINK_SIMULATOR_SMOKE_DICTIONARY"] = "1"
+            env["CROSSINK_SIMULATOR_SMOKE_DICTIONARY"] = "1"
         if args.dictionary_dictzip:
             env["CROSSINK_SIMULATOR_SMOKE_DICTZIP"] = "1"
             compressed_dictionary = temp_root / "fs_" / ".dictionaries" / "Dictzip"
@@ -609,13 +590,6 @@ def run_smoke(args: argparse.Namespace) -> int:
         if args.next_chapter_prefetch:
             env["CROSSINK_SIMULATOR_SMOKE_NEXT_CHAPTER_PREFETCH"] = "1"
         env["CROSSINK_SIMULATOR_SMOKE_PAGE_TURNS"] = str(args.page_turns)
-        if args.context_menu_sync_return:
-            env["CROSSINK_SIMULATOR_SMOKE_CONTEXT_MENU_SYNC_RETURN"] = args.context_menu_sync_return
-            env["CROSSINK_SIMULATOR_SMOKE_FILE_BROWSER_SYNC_RETURN"] = "1"
-        if args.file_browser_sync_return:
-            env["CROSSINK_SIMULATOR_SMOKE_FILE_BROWSER_SYNC_RETURN"] = "1"
-        if args.reader_top_drawer:
-            env["CROSSINK_SIMULATOR_SMOKE_READER_TOP_DRAWER"] = "1"
         if args.opds_catalog:
             env["CROSSINK_SIMULATOR_SMOKE_OPDS_CATALOG"] = "1"
         if args.support_export:
@@ -652,7 +626,7 @@ def run_smoke(args: argparse.Namespace) -> int:
             text=True,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
-            timeout=args.timeout if args.timeout is not None else (300 if args.asset_downloads else 180 if args.about or args.support_export or args.filename_font_family else 120),
+            timeout=args.timeout if args.timeout is not None else (300 if args.asset_downloads else 180 if args.about or args.support_export else 120),
         )
 
         if factory_flash and factory_flash.read_bytes() != b"\xa5" * 0x14000:
@@ -739,10 +713,6 @@ def run_smoke(args: argparse.Namespace) -> int:
 
     if args.read_folder and f"Simulator smoke test passed: read folder {args.read_folder}" not in proc.stdout:
         print("Simulator did not complete the read folder checks", file=sys.stderr)
-        return 2
-
-    if args.clipping_selection and "Simulator smoke test passed: touch clipping actions" not in proc.stdout:
-        print("Simulator did not complete the touch clipping checks", file=sys.stderr)
         return 2
 
     asset_marker = ("Simulator smoke test passed: empty catalog" if args.asset_empty_catalog else
@@ -839,7 +809,6 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--asset-captures", help="Directory for asset-download framebuffer captures (PGM)")
     parser.add_argument("--hyphenation", action="store_true", help="Check SD pack management, pinned flash banks, restart activation and deletion")
     parser.add_argument("--hyphenation-captures", help="Directory for hyphenation manager framebuffer captures (PGM)")
-    parser.add_argument("--clipping-selection", action="store_true", help="Check floating text actions, selection handles, dismissal and saving")
     parser.add_argument("--dictionary", action="store_true", help="Check French contractions and exact dictionary matches")
     parser.add_argument("--dictionary-dictzip", action="store_true", help="Use dictzip fixtures with dictionary lookup/paging checks")
     parser.add_argument("--dictionary-paging", action="store_true", help="Check power-button dictionary page turns")
@@ -850,10 +819,6 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--font-size-book", action="store_true", help="Also render every page of --book with C3 fonts, checking its opening drop cap")
     parser.add_argument("--font-size-initial", default="R", help="Expected drop-cap text in --font-size-book (default: R)")
     parser.add_argument("--font-dir", help="Font fixtures copied into isolated /fonts")
-    parser.add_argument("--filename-font-dir", help="TTF family fixtures copied into /.crossink/languages/fonts")
-    parser.add_argument("--filename-font-family", help="Check filename font picker, mixed glyphs and storage lifecycle (S3)")
-    parser.add_argument("--filename-font-error-family", help="Family that must remain visible with a load error and preserve the previous choice")
-    parser.add_argument("--filename-font-captures", help="Directory for filename font framebuffer captures (PGM)")
     parser.add_argument("--ruled-lines", action="store_true", help="Check line shades on the same EPUB or TXT page; captures via --about-captures")
     parser.add_argument("--text-darkness", action="store_true", help="Check text darkness persistence, reader menu and bitmap/TTF shading (S3); captures via --about-captures")
     parser.add_argument("--font-recovery", action="store_true", help="Check reader selection recovery after font catalog memory pressure")
@@ -862,9 +827,6 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--timeout", type=int, help="Seconds before the simulator run is treated as hung (default: 120; 180 for about, support export or filename fonts; 300 for frontlight layout or asset downloads)")
     parser.add_argument("--page-turns", type=int, default=2, help="Number of EPUB page-forward taps to run")
     parser.add_argument("--theme", choices=sorted(THEMES), help="UI theme to use during the smoke test")
-    parser.add_argument("--context-menu-sync-return", choices=["file-browser", "library"], help="Check context-menu sync return across network reboots")
-    parser.add_argument("--file-browser-sync-return", action="store_true", help="Check browser sync return across network reboots")
-    parser.add_argument("--reader-top-drawer", action="store_true", help="Check capability-based reader top drawer, details/light controls, dismissal, bottom menu and Home action")
     parser.add_argument("--opds-catalog", action="store_true", help="Check OPDS catalog release and download return flows")
     parser.add_argument("--support-export", action="store_true", help="Check support export privacy, scopes, cancellation and failure preservation")
     parser.add_argument("--bookmarks", action="store_true", help="Check long bookmark lists from Home and the reader, scrolling, deletion and jumps; captures via --about-captures")

@@ -81,15 +81,9 @@ class MappedInputManager {
   void setMenuMode(bool enabled);
   bool isMenuMode() const { return navigationContext.load(std::memory_order_relaxed) & MENU_MODE; }
   void setPowerAsConfirmInReaderMode(bool enabled) { powerAsConfirmInReaderMode = enabled; }
-#if CROSSINK_APP_CAP_TOUCH
-  void setReaderTouchscreenOverride(bool enabled) { readerTouchscreenOverride = enabled; }
-  void setTouchscreenRecoveryOverride(bool enabled) { touchscreenRecoveryOverride = enabled; }
-  bool isTouchscreenRecoveryOverrideEnabled() const { return touchscreenRecoveryOverride; }
-#else
   constexpr void setReaderTouchscreenOverride(bool) {}
   constexpr void setTouchscreenRecoveryOverride(bool) {}
   constexpr bool isTouchscreenRecoveryOverrideEnabled() const { return false; }
-#endif
 
   void update() const;
   void suppressNextBackRelease() { releaseSuppression.suppressBack(); }
@@ -111,88 +105,6 @@ class MappedInputManager {
   bool isPhysicalPressed(Button button) const;
   const GfxRenderer& getRenderer() const { return renderer; }
   enum class RowTouch : uint8_t { None, Down, Tap };
-#if CROSSINK_APP_CAP_TOUCH
-  bool hasTouch() const;
-  bool hasTouchHardware() const;
-  // Multi-touch follows the same touch gate as all other screen input,
-  // so it cannot bypass the Disable Touchscreen setting.
-  bool supportsMultiTouch() const;
-  bool getTwoFingerTouch(int& x1, int& y1, int& x2, int& y2) const;
-  bool wasCompletedMultiTouchSwipe(CompletedSwipe& swipe) const;
-  bool wasCompletedMultiTouchRotation(CompletedRotation& rotation) const;
-  // Report a side-band drag while held and once on release/cancellation.
-  bool getEdgeSlideProgress(EdgeSlideProgress& progress);
-  void resetEdgeSlide() { edgeSlideSide = EdgeSlide::None; }
-  // True on boards with a capacitive home key (X4 Pro), where the bottom-edge
-  // up-swipe is the reader-menu gesture rather than the exit-to-home gesture.
-  // The Home key has its own reader lock setting, so it remains available when
-  // "Disable Touchscreen" turns off only screen touch input.
-  bool hasHomeKey() const { return hasHomeKeyHardware(); }
-  // Capability is deliberately separate from this reader-only input gate so
-  // Home-key layouts remain available while the key is locked on reader pages.
-  bool isHomeButtonLockedInReader() const;
-  bool wasScreenTapped(int& x, int& y) const;
-  // Also reports how long the finger was held before release.
-  bool wasScreenTapped(int& x, int& y, unsigned long& heldMs) const;
-  bool isScreenTouchLongPress(int& x, int& y, unsigned long thresholdMs) const;
-  bool wasScreenLongPress(int& x, int& y) const;
-  bool wasScreenTouchDown(int& x, int& y) const;
-  bool isScreenTouchTapCandidate(int& x, int& y, unsigned long& heldMs) const;
-  bool isScreenTouchHeld(int& x, int& y) const;
-  // Ignore the remainder of the active contact when a touch-down action
-  // replaces the current activity before the finger lifts.
-  void suppressCurrentTouchContact() {
-    suppressNextTouchTap();
-    gpio.suppressTouchContact();
-#ifdef SIMULATOR
-    suppressSimulatedTouchContact = simulatorTouch.pressed || simulatorTouch.releasedThisFrame;
-#endif
-  }
-  bool wasItemTapped(int& id) const;
-  bool wasItemTouchedDown(int& id) const;
-  bool wasTabTapped(int& id) const;
-  bool wasTabTouchedDown(int& id) const;
-  bool wasCoverTapped(int& id) const;
-  bool wasCoverTouchedDown(int& id) const;
-  // Raw release edge, also true when the contact ended in a swipe or drag-off
-  // (which wasScreenTapped never reports). InputSnapshot builders forward it
-  // off-target so FreeInkUI routing clears its pressed-element state.
-  bool wasScreenTouchReleased() const;
-  bool wasTapInRect(int x, int y, int width, int height) const;
-  bool wasListItemTapped(int& index, int itemCount, int selectedIndex, int listTop, int listHeight,
-                         bool hasSubtitle) const;
-  bool wasListItemTouchedDown(int& index, int itemCount, int selectedIndex, int listTop, int listHeight,
-                              bool hasSubtitle) const;
-  bool isListItemTouchLongPressed(int& index, int itemCount, int selectedIndex, int listTop, int listHeight,
-                                  bool hasSubtitle, unsigned long thresholdMs) const;
-  void suppressNextTouchTap() { suppressTouchTap = true; }
-  RowTouch rowTouch(int& row, int top, int rowStep, int rowCount, int xStart = 0, int xEnd = INT32_MAX,
-                    int rowHeight = 0) const;
-  RowTouch colTouch(int& col, int left, int colStep, int colCount, int yStart, int yEnd, int colWidth = 0) const;
-  SwipeDir wasSwipe() const;
-  bool wasSwipeWithPoints(SwipeDir& direction, int& startX, int& startY, int& endX, int& endY) const;
-  bool wasLeftEdgeGesture() const;
-  // An upward swipe that starts in the lower edge band.
-  bool wasBottomEdgeUpSwipe() const;
-  // Exit-to-home intent. Boards with a capacitive home key (X4 Pro) use the
-  // key's press edge; everywhere else it's the bottom-edge up-swipe.
-  bool wasHomeGesture() const;
-  // Deliver a delayed capacitive Home-key tap through the usual activity route.
-  void queueDeferredHomeGesture() { deferredHomeGesture = true; }
-  void clearDeferredHomeGesture() const { deferredHomeGesture = false; }
-  // Contextual menu intent: X4 Pro and Picco use the bottom-edge up-swipe;
-  // other boards keep the top-edge down-swipe.
-  bool wasMenuGesture() const;
-  // Frontlight quick panel: top-edge down-swipe on X4 Pro and Picco.
-  bool wasLightPanelGesture() const;
-  // Full-screen vertical reader gestures. These preserve each board's existing
-  // action mapping, but intentionally do not apply to reader submenus or lists.
-  bool wasReaderMenuGesture() const;
-  bool wasReaderHomeGesture() const;
-  bool wasReaderLightPanelGesture() const;
-  // Reader-menu shortcut: a long press of the capacitive home key.
-  bool wasReaderMenuHold() const;
-#else
   constexpr bool hasTouch() const { return false; }
   constexpr bool hasTouchHardware() const { return false; }
   constexpr bool supportsMultiTouch() const { return false; }
@@ -241,7 +153,6 @@ class MappedInputManager {
   constexpr bool wasReaderHomeGesture() const { return false; }
   constexpr bool wasReaderLightPanelGesture() const { return false; }
   constexpr bool wasReaderMenuHold() const { return false; }
-#endif
   // Directions for tabbed menus, derived from the physical button layout.
   Button menuButton(Button direction) const;
   // Upper increases on vertical layouts; right increases on horizontal layouts.
@@ -270,11 +181,6 @@ class MappedInputManager {
   void simulatorInjectPress(Button button);
   void simulatorInjectRelease(Button button);
   void simulatorClearInputFrame();
-#if CROSSINK_APP_CAP_TOUCH
-  void simulatorInjectTouchDown(int x, int y);
-  void simulatorInjectTouchMove(int x, int y);
-  void simulatorInjectTouchRelease(int x, int y);
-#endif
 #endif
 
  private:
@@ -286,17 +192,6 @@ class MappedInputManager {
   std::atomic<uint8_t> navigationContext{0};
   uint8_t menuOrientation() const { return navigationContext.load(std::memory_order_relaxed) & (MENU_MODE - 1); }
   bool powerAsConfirmInReaderMode = false;
-#if CROSSINK_APP_CAP_TOUCH
-  bool usesFrontlightSwipeLayout() const;
-  bool readerTouchscreenOverride = false;
-  bool touchscreenRecoveryOverride = false;
-  EdgeSlide edgeSlideSide = EdgeSlide::None;
-  int edgeSlideStartX = 0;
-  int edgeSlideStartY = 0;
-  int edgeSlideLastX = 0;
-  int edgeSlideLastY = 0;
-  bool edgeSlideQualified = false;
-#endif
   mutable ReleaseSuppression releaseSuppression;
   mutable uint8_t suppressedFrontReleases = 0;
 #ifdef SIMULATOR
@@ -309,31 +204,12 @@ class MappedInputManager {
   // One-frame synthetic releases let a chord route through the existing
   // activity navigation path without allocating an event object.
   mutable std::array<bool, BUTTON_COUNT> injectedReleases{};
-#if CROSSINK_APP_CAP_TOUCH
-  mutable bool suppressTouchTap = false;
-  mutable bool deferredHomeGesture = false;
-#endif
 #ifdef SIMULATOR
   std::array<bool, BUTTON_COUNT> simulatorPressed{};
   std::array<bool, BUTTON_COUNT> simulatorReleased{};
   std::array<bool, BUTTON_COUNT> simulatorHeld{};
   std::array<unsigned long, BUTTON_COUNT> simulatorPressStart{};
   std::array<unsigned long, BUTTON_COUNT> simulatorReleasedHeldTime{};
-#if CROSSINK_APP_CAP_TOUCH
-  struct SimulatorTouch {
-    bool pressed = false;
-    bool pressedThisFrame = false;
-    bool releasedThisFrame = false;
-    bool longPressFired = false;
-    int startX = 0;
-    int startY = 0;
-    int currentX = 0;
-    int currentY = 0;
-    unsigned long startedAt = 0;
-  };
-  mutable SimulatorTouch simulatorTouch;
-  mutable bool suppressSimulatedTouchContact = false;
-#endif
 #endif
 
   bool mapButton(Button button, bool (HalGPIO::*fn)(uint8_t) const) const;
@@ -343,26 +219,7 @@ class MappedInputManager {
   uint8_t mappedFrontButtonFor(Button button) const;
   bool shouldUsePowerAsConfirmFallback() const;
   bool shouldMirrorPowerAsConfirmHold() const;
-#if CROSSINK_APP_CAP_TOUCH
-  bool touchInputEnabled() const;
-  bool hasHomeKeyHardware() const;
-  bool wasBackGesture() const;
-  bool wasTopEdgeDownSwipe() const;
-  // Fetch the pending swipe (if any) and map both endpoints to logical screen coords.
-  bool decodeSwipe(int& sx, int& sy, int& ex, int& ey) const;
-  bool listItemFromPoint(int x, int y, int& index, int itemCount, int selectedIndex, int listTop, int listHeight,
-                         bool hasSubtitle) const;
-  bool wasRegistryTargetTapped(uint8_t kind, int& id) const;
-  bool wasRegistryTargetTouchedDown(uint8_t kind, int& id) const;
-  bool wasFrontButtonHintTapped(uint8_t buttonIndex) const;
-  bool wasFrontButtonHintTouchedDown(uint8_t buttonIndex) const;
-  void rememberTouchHeldTime() const;
-  mutable bool touchHeldOverrideValid = false;
-  mutable unsigned long touchHeldOverrideMs = 0;
-  mutable unsigned long touchHeldOverrideAt = 0;
-#else
   constexpr bool wasBackGesture() const { return false; }
   constexpr bool wasFrontButtonHintTapped(uint8_t) const { return false; }
   constexpr bool wasFrontButtonHintTouchedDown(uint8_t) const { return false; }
-#endif
 };

@@ -205,14 +205,6 @@ bool TxtReaderActivity::handleFrontlightPanelResult(const FrontlightPanelResult&
 
 void TxtReaderActivity::loop() {
   if (quickActionsPopup.handleInput(mappedInput, [this] { requestUpdate(); })) return;
-#if CROSSINK_APP_CAP_TOUCH
-  // TXT has no reader drawer: the bottom edge exits directly on every touch device.
-  if (mappedInput.wasBottomEdgeUpSwipe()) {
-    onGoHome();
-    return;
-  }
-  if (handlePinchFontResize()) return;
-#endif
   const auto touch = ReaderUtils::detectTouchPageTurn(renderer, mappedInput);
   if (SETTINGS.tapToHideStatusBar && touch.tapped &&
       (ReaderUtils::isBottomStatusBarTap(renderer, touch.y, UITheme::getInstance().getStatusBarHeight(renderer)) ||
@@ -384,33 +376,6 @@ void TxtReaderActivity::rebuildTextLayout() {
   initialized = false;
   requestUpdate();
 }
-
-#if CROSSINK_APP_CAP_TOUCH
-bool TxtReaderActivity::handlePinchFontResize() {
-  if (!SETTINGS.pinchFontResizeEnabled || !mappedInput.supportsMultiTouch()) {
-    resetPinchFontGesture();
-    return false;
-  }
-
-  int x1 = 0;
-  int y1 = 0;
-  int x2 = 0;
-  int y2 = 0;
-  if (!mappedInput.getTwoFingerTouch(x1, y1, x2, y2)) {
-    resetPinchFontGesture();
-    return false;
-  }
-
-  const auto action = pinchFontGesture.update(x1, y1, x2, y2);
-  if (action == ReaderPinchGesture::Action::None) return true;
-
-  mappedInput.suppressCurrentTouchContact();
-  changeReaderFontSize(action == ReaderPinchGesture::Action::Increase, FontSizeStepMode::Clamp);
-  return true;
-}
-
-void TxtReaderActivity::resetPinchFontGesture() { pinchFontGesture.reset(); }
-#endif
 
 bool TxtReaderActivity::handleTwoFingerSwipeAction(const CrossPointSettings::TWO_FINGER_SWIPE_ACTION action) {
   if (action != CrossPointSettings::TWO_FINGER_SWIPE_INCREASE_FONT_SIZE &&

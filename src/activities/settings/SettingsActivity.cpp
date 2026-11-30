@@ -17,6 +17,7 @@
 #include "AboutActivity.h"
 #include "AppCapabilities.h"
 #include "AppVersion.h"
+#include "AssetDownloadActivity.h"
 #include "BackupStatsActivity.h"
 #include "ButtonRemapActivity.h"
 #include "ClearCacheActivity.h"
@@ -27,13 +28,8 @@
 #include "DeviceCapabilities.h"
 #include "FilenameFontSystem.h"
 #include "FontSelectionActivity.h"
-#include "HyphenationManagerActivity.h"
-#include "activities/home/FileBrowserActivity.h"
-#if CROSSINK_SCALABLE_FONTS
-#include "TtfRenderOptionsActivity.h"
-#endif
-#include "AssetDownloadActivity.h"
 #include "FrontlightTimePickerActivity.h"
+#include "HyphenationManagerActivity.h"
 #include "KOReaderSettingsActivity.h"
 #include "KeyboardLayoutsActivity.h"
 #include "MappedInputManager.h"
@@ -46,6 +42,7 @@
 #include "SettingsList.h"
 #include "SilentRestart.h"
 #include "StatusBarSettingsActivity.h"
+#include "activities/home/FileBrowserActivity.h"
 #include "activities/network/WifiSelectionActivity.h"
 #include "activities/reader/GlobalReadingStats.h"
 #include "activities/util/ConfirmationActivity.h"
@@ -68,23 +65,6 @@ namespace {
 constexpr fui::ActionId ACTION_ROW = 1;
 constexpr fui::ActionId ACTION_TAB = 2;
 constexpr int16_t TOUCH_TAB_BAR_HEIGHT = 50;
-#if CROSSINK_SCALABLE_FONTS
-StrId uiFontErrorString(const FontLoadError error) {
-  switch (error) {
-    case FontLoadError::Memory:
-      return StrId::STR_UI_FONT_MEMORY_ERROR;
-    case FontLoadError::Unsupported:
-      return StrId::STR_UI_FONT_UNSUPPORTED;
-    case FontLoadError::TooLarge:
-      return StrId::STR_UI_FONT_TOO_LARGE;
-    case FontLoadError::InvalidFamily:
-    case FontLoadError::NoFont:
-      return StrId::STR_UI_FONT_FAMILY_ERROR;
-    default:
-      return StrId::STR_FONT_DATA_UNREADABLE;
-  }
-}
-#endif
 }  // namespace
 
 const StrId SettingsActivity::categoryNames[categoryCount] = {StrId::STR_CAT_DISPLAY, StrId::STR_CAT_READER,
@@ -114,11 +94,7 @@ bool useLandscapeTouchLayout(const GfxRenderer& renderer) {
   // Layout is an app capability decision, not a live GT911 probe or SDK board
   // profile result. The simulator supplies touch through its own device
   // profile, while firmware can construct Settings during touch reinitialization.
-#if CROSSINK_APP_CAP_TOUCH
-  return renderer.getScreenWidth() > renderer.getScreenHeight();
-#else
   return false;
-#endif
 }
 
 uint8_t enumDisplayIndexForRawValue(const SettingInfo& setting, uint8_t rawValue) {
@@ -361,15 +337,6 @@ void SettingsActivity::rebuildSettingsLists() {
   displayFrontlightSettings = buildDisplayFrontlightSettingsList(allSettings);
   readerSettings = buildReaderSettingsParentList(allSettings);
   readerFontSettings = buildReaderFontSettingsList(allSettings);
-#if CROSSINK_SCALABLE_FONTS
-  if (needsFonts && sdFontSystem.isScalableFamily(SETTINGS.sdFontFamilyName)) {
-    const auto fontSize =
-        std::find_if(readerFontSettings.begin(), readerFontSettings.end(),
-                     [](const SettingInfo& setting) { return setting.nameId == StrId::STR_FONT_SIZE; });
-    const auto insertAt = fontSize == readerFontSettings.end() ? readerFontSettings.end() : std::next(fontSize);
-    readerFontSettings.insert(insertAt, SettingInfo::Action(StrId::STR_TTF_RENDERING, SettingAction::TtfRendering));
-  }
-#endif
   readerPageLayoutSettings = buildReaderPageLayoutSettingsList(allSettings);
   readerScreenMarginSettings = buildReaderScreenMarginSettingsList(allSettings);
   systemSettings = buildSystemSettingsParentList(allSettings);
@@ -718,49 +685,6 @@ void SettingsActivity::openCharacterSpacingPicker() {
         }
         requestUpdate();
       });
-}
-
-void SettingsActivity::openFilenameFontPicker() {
-#if CROSSINK_SCALABLE_FONTS
-  RenderLock lock(*this);
-  optionPopup.clear();
-  if (!filenameFontSystem.discover(filenameFontNames)) {
-    optionPopup.show(
-        StrId::STR_FILENAME_FALLBACK_FONT, {tr(STR_OK)}, 0, [this](int) { requestUpdate(); },
-        OptionPopup::Note(I18N.get(uiFontErrorString(filenameFontSystem.lastError())), tr(STR_FILENAME_FONT_HINT)));
-    requestUpdate();
-    return;
-  }
-  filenameFontNames.insert(filenameFontNames.begin(), {tr(STR_NONE_OPT), FontLoadError::None});
-  int selected = 0;
-  for (size_t i = 1; i < filenameFontNames.size(); ++i) {
-    if (filenameFontNames[i].name == SETTINGS.filenameFallbackFont) selected = static_cast<int>(i);
-  }
-  optionPopup.showBorrowed(
-      StrId::STR_FILENAME_FALLBACK_FONT,
-      OptionLabels(&filenameFontNames, filenameFontNames.size(),
-                   [](const void* owner, size_t i) {
-                     return (*static_cast<const std::vector<FilenameFontSystem::Family>*>(owner))[i].name.c_str();
-                   }),
-      selected,
-      [this](int index) {
-        if (index < 0 || static_cast<size_t>(index) >= filenameFontNames.size()) return;
-        std::strncpy(pendingFilenameFont, index ? filenameFontNames[index].name.c_str() : "",
-                     sizeof(pendingFilenameFont) - 1);
-        filenameFontSelectionPending = true;
-      },
-      OptionPopup::Note("", tr(STR_FILENAME_FONT_HINT)));
-  // At most 65 borrowed-text notes (~2 KiB), allocated once on this cold path
-  // and owned/reused by the popup; too large for the render-task stack.
-  std::vector<OptionPopup::Note> notes;
-  notes.reserve(filenameFontNames.size());
-  for (const auto& family : filenameFontNames) {
-    notes.emplace_back(family.error == FontLoadError::None ? "" : I18N.get(uiFontErrorString(family.error)),
-                       family.error == FontLoadError::None ? tr(STR_FILENAME_FONT_HINT) : "");
-  }
-  optionPopup.setOptionNotes(std::move(notes));
-  requestUpdate();
-#endif
 }
 
 void SettingsActivity::openLanguagePicker() {
@@ -1118,10 +1042,7 @@ void SettingsActivity::closeRootSettings() {
   }
 }
 
-void SettingsActivity::finishToParent() {
-  setResult(TtfRenderOptionsResult{ttfRenderingChanged});
-  finish();
-}
+void SettingsActivity::finishToParent() { finish(); }
 
 void SettingsActivity::applyUiSettingChange(uint8_t CrossPointSettings::* valuePtr) {
   // Theme and UI-scale changes take effect immediately, on this screen —
@@ -1150,31 +1071,6 @@ void SettingsActivity::applyUiSettingChange(uint8_t CrossPointSettings::* valueP
 }
 
 void SettingsActivity::loop() {
-#if CROSSINK_SCALABLE_FONTS
-  if (filenameFontSelectionPending) {
-    filenameFontSelectionPending = false;
-    RenderLock lock(*this);
-    char previous[sizeof(SETTINGS.filenameFallbackFont)];
-    std::strcpy(previous, SETTINGS.filenameFallbackFont);
-    std::strcpy(SETTINGS.filenameFallbackFont, pendingFilenameFont);
-    filenameFontSystem.invalidate();
-    if (pendingFilenameFont[0]) GUI.drawPopup(renderer, tr(STR_LOADING), true);
-    const bool loaded = filenameFontSystem.ensureLoaded(renderer);
-    if (loaded && SETTINGS.saveToFile()) {
-      // The selected font and persisted setting are ready together.
-    } else {
-      // Restoring the previous family resets the loader's last failure.
-      const StrId error = loaded ? StrId::STR_UI_FONT_SAVE_ERROR : uiFontErrorString(filenameFontSystem.lastError());
-      std::strcpy(SETTINGS.filenameFallbackFont, previous);
-      filenameFontSystem.ensureLoaded(renderer);
-      optionPopup.show(
-          StrId::STR_FILENAME_FALLBACK_FONT, {tr(STR_OK)}, 0, [this](int) { requestUpdate(); },
-          OptionPopup::Note(I18N.get(error), ""));
-    }
-    requestUpdate();
-    return;
-  }
-#endif
   if (pendingLanguageDownloads) {
     pendingLanguageDownloads = false;
     openLanguageDownloads();
@@ -1289,16 +1185,7 @@ void SettingsActivity::loop() {
   // Swipes scroll the viewport; the selection stays put (it may scroll
   // off-screen) and button navigation pulls the view back to it.
   const auto swipe = mappedInput.wasSwipe();
-#if CROSSINK_APP_CAP_TOUCH
-  // Settings opened from the frontlight panel keeps its quick exit, but only
-  // from the lower-edge gesture band. Ordinary upward swipes scroll the list
-  // in both portrait and landscape.
-  const bool dismissFromBottomEdge =
-      dismissOnUpSwipe && swipe == MappedInputManager::SwipeDir::Up && mappedInput.wasBottomEdgeUpSwipe();
-  if (dismissFromBottomEdge) {
-#else
   if (dismissOnUpSwipe && swipe == MappedInputManager::SwipeDir::Up) {
-#endif
     SETTINGS.saveToFile();
     finishToParent();
     return;
@@ -1650,26 +1537,6 @@ void SettingsActivity::toggleCurrentSetting() {
       case SettingAction::DownloadFonts:
         silentRestartToManageFonts();
         break;
-      case SettingAction::TtfRendering: {
-#if CROSSINK_SCALABLE_FONTS
-        auto activity =
-            makeUniqueNoThrow<TtfRenderOptionsActivity>(renderer, mappedInput, SETTINGS.sdFontFamilyName, false);
-        if (!activity) {
-          LOG_ERR("SET", "Failed to allocate TTF rendering settings");
-          break;
-        }
-        startActivityForResult(std::move(activity), [this](const ActivityResult& result) {
-          if (const auto* options = std::get_if<TtfRenderOptionsResult>(&result.data)) {
-            ttfRenderingChanged = ttfRenderingChanged || options->activeFamilyChanged;
-          }
-          rebuildSettingsLists();
-        });
-#endif
-        break;
-      }
-      case SettingAction::FilenameFallbackFont:
-        openFilenameFontPicker();
-        break;
       case SettingAction::ManageHyphenation:
         if (auto manager = makeUniqueNoThrow<HyphenationManagerActivity>(renderer, mappedInput)) {
           startActivityForResult(std::move(manager), [](const ActivityResult&) {});
@@ -1851,9 +1718,6 @@ std::string SettingsActivity::settingValueText(const SettingInfo& setting) {
   if (setting.type == SettingType::VALUE && (setting.valuePtr != nullptr || setting.value16Ptr != nullptr)) {
     return formatSettingValue(setting);
   }
-  if (setting.type == SettingType::ACTION && setting.action == SettingAction::FilenameFallbackFont) {
-    return SETTINGS.filenameFallbackFont[0] ? SETTINGS.filenameFallbackFont : tr(STR_NONE_OPT);
-  }
   if (setting.type == SettingType::ACTION && setting.action == SettingAction::Language) {
     return I18N.getName();
   }
@@ -1871,9 +1735,6 @@ void SettingsActivity::settingsScreen(UiApp::ScreenType& screen, void* user) {
 
 void SettingsActivity::buildSettingsScreen(UiApp::ScreenType& screen) {
   const auto& metrics = UITheme::getInstance().getMetrics();
-#if CROSSINK_APP_CAP_TOUCH
-  const bool landscapeTouch = useLandscapeTouchLayout(renderer);
-#endif
   const fui::Rect safe = screen.frame().safeRect();
   // Draw and lay out against the same header. The tab's top rule shares the
   // header's final underline pixel rather than leaving a second divider above it.
@@ -1988,31 +1849,6 @@ void SettingsActivity::buildSettingsScreen(UiApp::ScreenType& screen) {
     tabStyles.active = tabStyles.selected;
     tabProps.tabStyles = tabStyles;
   }
-#if CROSSINK_APP_CAP_TOUCH
-  if (landscapeTouch) {
-    // Landscape has width to spare but little vertical room. Keep categories
-    // in a left rail so the settings list can use the full remaining height.
-    const fui::Rect body = screen.body();
-    const int16_t railWidth = static_cast<int16_t>(body.width / 4);
-    int16_t tabY = body.y;
-    for (int i = 0; i < categoryCount; ++i) {
-      const int16_t tabHeight =
-          static_cast<int16_t>(i == categoryCount - 1 ? body.bottom() - tabY : body.height / categoryCount);
-      const fui::Rect tabRect{body.x, tabY, railWidth, tabHeight};
-      fui::TabBarProps railProps = tabProps;
-      railProps.tabs = &tabs[i];
-      railProps.count = 1;
-      if (!roundedRaffTabs && !borderedTabs && tabsFocused) {
-        screen.target().fill(tabRect, fui::Paint::dither(fui::Color::LightGray));
-      }
-      drawUiTabBar(screen, railProps, tabRect, metrics.tabBarAppearance);
-      tabY = static_cast<int16_t>(tabY + tabHeight);
-    }
-    screen.target().fill(fui::Rect{static_cast<int16_t>(body.x + railWidth - 1), body.y, 1, body.height},
-                         fui::Paint::solid(fui::Color::Black));
-    screen.insetContent(fui::Insets{0, 0, 0, static_cast<int16_t>(railWidth + metrics.verticalSpacing)});
-  } else
-#endif
   {
     const fui::Rect tabRect = screen.takeTop(tabBand);
     if (!roundedRaffTabs && !borderedTabs && tabsFocused) {

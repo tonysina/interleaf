@@ -138,10 +138,6 @@ const fui::KeyboardLayout URL_SNIPPET_LAYOUT{URL_SNIP_ROWS, 4};
 void KeyboardEntryActivity::onEnter() {
   Activity::onEnter();
   inputLineHeight = renderer.getLineHeight(UI_12_FONT_ID);
-#if CROSSINK_APP_CAP_TOUCH
-  pendingFeedback = 0;
-  feedbackSequence = 0;
-#endif
   cursorPos = text.length();
   layoutId = inputType == InputType::Url ? fui::KeyboardLayoutId::QwertyEn : keyboard_layouts::startingLayout();
   const uint16_t enabledLayouts = keyboard_layouts::enabled();
@@ -170,16 +166,6 @@ void KeyboardEntryActivity::onEnter() {
 }
 
 void KeyboardEntryActivity::onExit() { Activity::onExit(); }
-
-#if CROSSINK_APP_CAP_TOUCH
-void KeyboardEntryActivity::showTouchFeedback(const int16_t value) {
-  // Keep zero reserved for no feedback, including after sequence wraparound.
-  feedbackSequence = feedbackSequence == UINT16_MAX ? 1 : feedbackSequence + 1;
-  pendingFeedback.store((static_cast<uint32_t>(feedbackSequence) << 16) | static_cast<uint16_t>(value));
-  requestUpdate();
-}
-
-#endif
 
 const fui::KeyboardLayout& KeyboardEntryActivity::currentLayout() const {
   if (symbols) return fui::builtinKeyboardLayout(layoutId, shifted, true);
@@ -572,76 +558,6 @@ fui::Rect KeyboardEntryActivity::keyboardRect() const {
 }
 
 void KeyboardEntryActivity::loop() {
-#if CROSSINK_APP_CAP_TOUCH
-  if (TouchHeaderBackButton::wasTapped(mappedInput, renderer)) {
-    onCancel();
-    return;
-  }
-
-  int tx = 0;
-  int ty = 0;
-
-  if (mappedInput.wasScreenTapped(tx, ty)) {
-    size_t touchedCursorPos = 0;
-    const InputFieldTouchTarget inputTarget = inputFieldTouchTargetFromPoint(tx, ty, touchedCursorPos);
-    if (inputTarget == InputFieldTouchTarget::PasswordToggle) {
-      buttonSelectionVisible = false;
-      passwordVisible = !passwordVisible;
-      togglePos = false;
-      hintVisible = false;
-      requestUpdate();
-      return;
-    }
-    if (inputTarget == InputFieldTouchTarget::Cursor) {
-      buttonSelectionVisible = false;
-      cursorPos = std::min(touchedCursorPos, text.length());
-      cursorMode = false;
-      togglePos = false;
-      hintVisible = false;
-      // The masked text field maps taps per byte; snap back to a boundary so
-      // the cursor never lands inside a multi-byte character.
-      while (cursorPos > 0 && cursorPos < text.length() && (static_cast<uint8_t>(text[cursorPos]) & 0xC0) == 0x80) {
-        cursorPos--;
-      }
-      touchRouter.reset();
-      requestUpdate();
-      return;
-    }
-  }
-
-  if (!cursorMode && interactionsReady.load(std::memory_order_acquire)) {
-    unsigned long touchHeldMs = 0;
-    const bool tapCandidate = mappedInput.isScreenTouchTapCandidate(tx, ty, touchHeldMs);
-    int tapX = 0;
-    int tapY = 0;
-    const bool tapped = mappedInput.wasScreenTapped(tapX, tapY);
-    int hx = 0;
-    int hy = 0;
-    const bool inContact = mappedInput.isScreenTouchHeld(hx, hy);
-
-    const fui::TouchHoldRouter::Result result =
-        touchRouter.update(interactions, tapCandidate, static_cast<int16_t>(tx), static_cast<int16_t>(ty), tapped,
-                           static_cast<int16_t>(tapX), static_cast<int16_t>(tapY), inContact, millis());
-    if (result.activeChanged && interactions.activeIndex() >= 0) {
-      buttonSelectionVisible = false;
-      showTouchFeedback(interactions.publishedData()[interactions.activeIndex()].value);
-    }
-    if (result.event) {
-      buttonSelectionVisible = false;
-      showTouchFeedback(result.event.value);
-      syncSelectionToValue(result.event.value);
-      if (activateValue(result.event.value, result.event.longPress)) {
-        requestUpdate();
-      }
-      return;
-    }
-    // Feedback requests coalesce while the panel is busy; input keeps polling.
-    if (tapCandidate || tapped) {
-      return;
-    }
-  }
-#endif
-
   if (!cursorMode && mappedInput.wasPressed(MappedInputManager::Button::Up)) {
     upHeld = true;
     upLongHandled = false;
@@ -801,9 +717,6 @@ void KeyboardEntryActivity::loop() {
 }
 
 void KeyboardEntryActivity::render(RenderLock&&) {
-#if CROSSINK_APP_CAP_TOUCH
-  const uint32_t feedback = pendingFeedback.load();
-#endif
   renderer.clearScreen();
 
   const auto pageWidth = renderer.getScreenWidth();
@@ -1049,16 +962,8 @@ void KeyboardEntryActivity::render(RenderLock&&) {
   target.setFont(fui::GfxRendererTarget::FONT_BODY, UI_12_FONT_ID);
   const fui::DeviceContext device = target.deviceContext();
   const fui::InputSnapshot noInput{};
-#if CROSSINK_APP_CAP_TOUCH
-  auto& frameInteractions = paintInteractions;
-  frameInteractions.clearFlash();
-  if (feedback && !cursorMode && !buttonSelectionVisible.load()) {
-    frameInteractions.setFlash(ACTION_KEY, static_cast<int16_t>(feedback & 0xFFFF));
-  }
-#else
   auto& frameInteractions = interactions;
   frameInteractions.beginPublishCycle();
-#endif
   fui::Frame<56> frame(target, device, noInput, frameInteractions);
 
   fui::KeyboardProps props;
@@ -1135,13 +1040,6 @@ void KeyboardEntryActivity::render(RenderLock&&) {
   const int calibratedBottom = safeBottom.y + safeBottom.height;
   props.bottomHitOverflow = static_cast<int16_t>(std::max(0, calibratedBottom - keysRect.bottom()));
   fui::keyboard(frame, keysRect, props);
-#if CROSSINK_APP_CAP_TOUCH
-  interactions.beginPublishCycle();
-  interactions.clear();
-  for (size_t i = 0; i < frameInteractions.count(); ++i) {
-    interactions.addInteraction(frameInteractions.data()[i]);
-  }
-#endif
   interactions.publish();
   interactionsReady.store(true, std::memory_order_release);
 
@@ -1152,14 +1050,6 @@ void KeyboardEntryActivity::render(RenderLock&&) {
   GUI.drawSideButtonHints(renderer, ">", "<");
 
   renderer.displayBuffer();
-#if CROSSINK_APP_CAP_TOUCH
-  // Only acknowledge the frame actually displayed. A newer press (including
-  // the same key again) must survive an older refresh completing.
-  uint32_t expected = feedback;
-  if (feedback && pendingFeedback.compare_exchange_strong(expected, 0)) {
-    requestUpdate();  // Remove the flash even if typing has stopped.
-  }
-#endif
 }
 
 void KeyboardEntryActivity::onComplete(std::string text) {

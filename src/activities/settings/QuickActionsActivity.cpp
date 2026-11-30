@@ -39,11 +39,6 @@ std::string triggerLabel(const QuickActions::Trigger trigger) {
 std::vector<QuickActions::Trigger> availableTriggers() {
   std::vector<QuickActions::Trigger> triggers = {QuickActions::Trigger::None, QuickActions::Trigger::ShortPower,
                                                  QuickActions::Trigger::LongPower, QuickActions::Trigger::PowerUp};
-#if CROSSINK_APP_CAP_TOUCH
-  if (deviceSupportsSideButtonChord(gpio)) {
-    triggers.push_back(QuickActions::Trigger::UpDown);
-  }
-#endif
   triggers.push_back(QuickActions::Trigger::SideUpShort);
   triggers.push_back(QuickActions::Trigger::SideUpLong);
   triggers.push_back(QuickActions::Trigger::SideDownShort);
@@ -57,15 +52,8 @@ std::vector<QuickActions::Trigger> availableTriggers() {
     triggers.push_back(QuickActions::Trigger::LongPressHome);
     triggers.push_back(QuickActions::Trigger::DoubleTapHome);
   }
-#if CROSSINK_APP_CAP_TOUCH
-  if (!gpio.hasTouch()) {
-    triggers.push_back(QuickActions::Trigger::LongBack);
-    triggers.push_back(QuickActions::Trigger::LongMenu);
-  }
-#else
   triggers.push_back(QuickActions::Trigger::LongBack);
   triggers.push_back(QuickActions::Trigger::LongMenu);
-#endif
   return triggers;
 }
 

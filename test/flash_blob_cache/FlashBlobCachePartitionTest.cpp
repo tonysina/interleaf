@@ -44,14 +44,6 @@ int main(int argc, char** argv) {
   close(fd);
   unlink(path);
   assert(setenv("CROSSINK_LANGUAGE_FLASH", path, 1) == 0);
-#if !CROSSINK_SHAPING_FLASH_CACHE
-  assert(asset_flash_layout::shapingReserve(0x340000) == 0);
-  assert(!FlashBlobCache::canHold(1, 100));
-  assert(!FlashBlobCache::acquire(1, 100, blobSource, nullptr));
-  assert(access(path, F_OK) != 0);
-  std::puts("PASS PSRAM profile leaves shaping flash unused");
-  return 0;
-#endif
   HalFlashPartition flash;
   assert(flash.begin(true));
   const size_t capacity = flash.size() - asset_flash_layout::LanguageBytes;

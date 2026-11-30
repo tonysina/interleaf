@@ -4,7 +4,7 @@
 #include <cstring>
 
 namespace fontfiles {
-// Extension selects a candidate only; HalScalableFont validates the outline format.
+// Names TTF/OTF/TTC files by extension only; the C3 build refuses them.
 inline bool isScalable(const char* name) {
   if (!name) return false;
   const size_t length = std::strlen(name);

@@ -1,9 +1,5 @@
 #include "ActivityManager.h"
 
-#if CROSSINK_SCALABLE_FONTS
-#include <HalScalableFont.h>
-#endif
-
 #include <CrossInkHalFrontlight.h>
 #include <Epub.h>
 #include <FontCacheManager.h>
@@ -233,47 +229,6 @@ bool isLightSwipeAction(const uint8_t action) {
          action == CrossPointSettings::TWO_FINGER_SWIPE_DECREASE_WARMTH;
 }
 
-#if CROSSINK_APP_CAP_TOUCH
-void finishLiveLightSwipe(LiveLightSwipeState& state, ActivityManager& activityManager) {
-  if (state.changed) activityManager.persistGlobalSettings();
-  state = {};
-}
-
-void updateLiveLightSwipe(Activity& activity, ActivityManager& activityManager, LiveLightSwipeState& state,
-                          const int amount) {
-  const bool brightness = state.action == CrossPointSettings::TWO_FINGER_SWIPE_INCREASE_BRIGHTNESS ||
-                          state.action == CrossPointSettings::TWO_FINGER_SWIPE_DECREASE_BRIGHTNESS;
-  const int sign = state.action == CrossPointSettings::TWO_FINGER_SWIPE_INCREASE_BRIGHTNESS ||
-                           state.action == CrossPointSettings::TWO_FINGER_SWIPE_INCREASE_WARMTH
-                       ? 1
-                       : -1;
-  const int target = SwipeAdjustment::targetValue(state.initialValue, sign > 0, amount);
-  const int current = brightness ? Frontlight.brightness() : Frontlight.warmth();
-  const int difference = sign * (target - current);
-  if (difference != 0 || (brightness && amount > 0 && !Frontlight.isOn()))
-    applyConfiguredSwipeAction(activity, activityManager, state.action, difference, false);
-  if (brightness && amount == 0 && Frontlight.isOn() != state.initialOn) {
-    Frontlight.setOn(state.initialOn);
-    SETTINGS.frontlightOn = state.initialOn ? 1 : 0;
-    activity.onExternalFrontlightChange();
-  }
-  state.changed = (brightness ? Frontlight.brightness() : Frontlight.warmth()) != state.initialValue ||
-                  Frontlight.isOn() != state.initialOn;
-}
-
-void cancelLiveLightSwipe(Activity& activity, ActivityManager& activityManager, LiveLightSwipeState& state) {
-  updateLiveLightSwipe(activity, activityManager, state, 0);
-  if (Frontlight.isOn() != state.initialOn) {
-    Frontlight.setOn(state.initialOn);
-    SETTINGS.frontlightOn = state.initialOn ? 1 : 0;
-    activity.onExternalFrontlightChange();
-  }
-  state.active = false;
-  state.blocked = true;
-  state.changed = false;
-}
-#endif
-
 uint8_t actionForTwoFingerDirection(const TwoFingerSwipe::Direction direction) {
   switch (direction) {
     case TwoFingerSwipe::Direction::Up:
@@ -289,87 +244,6 @@ uint8_t actionForTwoFingerDirection(const TwoFingerSwipe::Direction direction) {
   }
   return CrossPointSettings::TWO_FINGER_SWIPE_NOT_SET;
 }
-
-#if CROSSINK_APP_CAP_TOUCH
-bool applyLiveTwoFingerLightSwipe(Activity& activity, MappedInputManager& mappedInput, GfxRenderer& renderer,
-                                  ActivityManager& activityManager, LiveLightSwipeState& state,
-                                  LiveLightSwipeState& edgeState) {
-  int x1 = 0;
-  int y1 = 0;
-  int x2 = 0;
-  int y2 = 0;
-  if (!mappedInput.getTwoFingerTouch(x1, y1, x2, y2)) {
-    if (!state.tracking) return false;
-    const bool consumed = state.active;
-    if (consumed) {
-      MappedInputManager::CompletedRotation rotation;
-      if (mappedInput.wasCompletedMultiTouchRotation(rotation)) {
-        cancelLiveLightSwipe(activity, activityManager, state);
-        state = {};
-        return false;  // Let the SDK's completed rotation keep its priority.
-      }
-      finishLiveLightSwipe(state, activityManager);
-    } else {
-      state = {};
-    }
-    return consumed;
-  }
-
-  mappedInput.resetEdgeSlide();
-  if (edgeState.active) finishLiveLightSwipe(edgeState, activityManager);
-  const int centerX = (x1 + x2) / 2;
-  const int centerY = (y1 + y2) / 2;
-  const TwoFingerSwipe::FingerPair rawCurrent = {x1, y1, x2, y2};
-  if (!state.tracking || state.owner != &activity) {
-    state = {};
-    state.owner = &activity;
-    state.tracking = true;
-    state.startX = centerX;
-    state.startY = centerY;
-    state.firstX = x1;
-    state.firstY = y1;
-    state.secondX = x2;
-    state.secondY = y2;
-    return false;
-  }
-
-  if (state.blocked) return false;
-  const TwoFingerSwipe::FingerPair start = {state.firstX, state.firstY, state.secondX, state.secondY};
-  const TwoFingerSwipe::FingerPair current = TwoFingerSwipe::alignedPair(start, rawCurrent);
-  if (!TwoFingerSwipe::hasTranslationGeometry(start, current)) {
-    if (state.active)
-      cancelLiveLightSwipe(activity, activityManager, state);
-    else
-      state.blocked = true;
-    return false;
-  }
-
-  if (!state.active) {
-    const TwoFingerSwipe::CompletedSwipe swipe = {2, state.startX, state.startY, centerX, centerY, 0};
-    const auto direction = TwoFingerSwipe::directionFor(swipe, renderer.getScreenWidth(), renderer.getScreenHeight());
-    const uint8_t action = actionForTwoFingerDirection(direction);
-    if (!isLightSwipeAction(action) || !TwoFingerSwipe::fingersMovedTogether(start, current, direction)) {
-      return false;
-    }
-    state.active = true;
-    state.action = action;
-    state.direction = static_cast<int>(direction);
-    state.vertical = direction == TwoFingerSwipe::Direction::Up || direction == TwoFingerSwipe::Direction::Down;
-    state.movementSign =
-        direction == TwoFingerSwipe::Direction::Up || direction == TwoFingerSwipe::Direction::Left ? -1 : 1;
-    state.initialOn = Frontlight.isOn();
-    state.initialValue = action == CrossPointSettings::TWO_FINGER_SWIPE_INCREASE_BRIGHTNESS ||
-                                 action == CrossPointSettings::TWO_FINGER_SWIPE_DECREASE_BRIGHTNESS
-                             ? Frontlight.brightness()
-                             : Frontlight.warmth();
-  }
-
-  const int displacement = state.movementSign * (state.vertical ? centerY - state.startY : centerX - state.startX);
-  const int axisSize = state.vertical ? renderer.getScreenHeight() : renderer.getScreenWidth();
-  updateLiveLightSwipe(activity, activityManager, state, SwipeAdjustment::amount(std::max(0, displacement), axisSize));
-  return true;
-}
-#endif
 
 bool applyTwoFingerSwipeAction(Activity& activity, MappedInputManager& mappedInput, const GfxRenderer& renderer,
                                ActivityManager& activityManager) {
@@ -388,68 +262,6 @@ bool applyTwoFingerSwipeAction(Activity& activity, MappedInputManager& mappedInp
   return applyConfiguredSwipeAction(activity, activityManager, action, SwipeAdjustment::amount(distance, axisSize));
 }
 
-#if CROSSINK_APP_CAP_TOUCH
-bool applyEdgeSlideAction(Activity& activity, MappedInputManager& mappedInput, ActivityManager& activityManager,
-                          LiveLightSwipeState& state) {
-  MappedInputManager::EdgeSlideProgress progress;
-  if (!mappedInput.getEdgeSlideProgress(progress)) return false;
-  uint8_t action = CrossPointSettings::TWO_FINGER_SWIPE_NOT_SET;
-  switch (progress.direction) {
-    case MappedInputManager::EdgeSlide::LeftUp:
-      action = SETTINGS.leftEdgeUp;
-      break;
-    case MappedInputManager::EdgeSlide::LeftDown:
-      action = SETTINGS.leftEdgeDown;
-      break;
-    case MappedInputManager::EdgeSlide::RightUp:
-      action = SETTINGS.rightEdgeUp;
-      break;
-    case MappedInputManager::EdgeSlide::RightDown:
-      action = SETTINGS.rightEdgeDown;
-      break;
-    case MappedInputManager::EdgeSlide::None:
-      break;
-  }
-  if (state.active) {
-    // Drifting inward ends the slide at its last applied value.
-    if (!progress.leftEdgeBand) {
-      const int amount = state.direction == static_cast<int>(progress.direction)
-                             ? SwipeAdjustment::amount(progress.distance, mappedInput.getRenderer().getScreenHeight())
-                             : 0;
-      updateLiveLightSwipe(activity, activityManager, state, amount);
-    }
-    if (progress.finished) {
-      mappedInput.suppressCurrentTouchContact();
-      finishLiveLightSwipe(state, activityManager);
-    }
-    return true;
-  }
-  if (action == CrossPointSettings::TWO_FINGER_SWIPE_NOT_SET) return false;
-  if (isLightSwipeAction(action)) {
-    state = {};
-    state.owner = &activity;
-    state.active = true;
-    state.action = action;
-    state.direction = static_cast<int>(progress.direction);
-    state.initialOn = Frontlight.isOn();
-    state.initialValue = action == CrossPointSettings::TWO_FINGER_SWIPE_INCREASE_BRIGHTNESS ||
-                                 action == CrossPointSettings::TWO_FINGER_SWIPE_DECREASE_BRIGHTNESS
-                             ? Frontlight.brightness()
-                             : Frontlight.warmth();
-    updateLiveLightSwipe(activity, activityManager, state,
-                         SwipeAdjustment::amount(progress.distance, mappedInput.getRenderer().getScreenHeight()));
-    if (progress.finished) {
-      mappedInput.suppressCurrentTouchContact();
-      finishLiveLightSwipe(state, activityManager);
-    }
-    return true;
-  }
-  if (!progress.finished) return false;
-  mappedInput.suppressCurrentTouchContact();
-  return applyConfiguredSwipeAction(activity, activityManager, action);
-}
-#endif
-
 bool applyTwoFingerRotation(Activity& activity, MappedInputManager& mappedInput) {
   if (!SETTINGS.twoFingerRotationEnabled) return false;
   MappedInputManager::CompletedRotation completed;
@@ -462,12 +274,6 @@ bool applyTwoFingerRotation(Activity& activity, MappedInputManager& mappedInput)
 
 void ActivityManager::begin(const uint32_t renderTaskStackBytes) {
   hasReaderRenderStack = renderTaskStackBytes >= ReaderRenderStackBytes;
-#if CROSSINK_APP_CAP_TOUCH
-  touchHardwareAvailable = mappedInput.hasTouchHardware();
-#endif
-#if CROSSINK_SCALABLE_FONTS
-  ScalableFontAccess::configure(renderingMutex);
-#endif
 #if defined(configNUM_CORES) && configNUM_CORES > 1
   constexpr BaseType_t renderTaskCore = 1;
 #else
@@ -548,22 +354,6 @@ void ActivityManager::loop() {
     }
   }
 
-#if CROSSINK_APP_CAP_TOUCH
-  // Touch firmware can finish loading after the first wake render (EEGO A4).
-  // Rebuild the screen and its touch targets when readiness changes, without
-  // waiting for a navigation action or delaying the rest of boot.
-  const bool touchAvailable = mappedInput.hasTouchHardware();
-  if (touchHardwareAvailable != touchAvailable) {
-    touchHardwareAvailable = touchAvailable;
-    LOG_INF("ACT", "Touch hardware %s; refreshing activity", touchAvailable ? "ready" : "unavailable");
-    requestUpdate();
-  }
-  if (edgeLightSwipe.active && edgeLightSwipe.owner != currentActivity.get())
-    finishLiveLightSwipe(edgeLightSwipe, *this);
-  if (twoFingerLightSwipe.tracking && twoFingerLightSwipe.owner != currentActivity.get())
-    finishLiveLightSwipe(twoFingerLightSwipe, *this);
-#endif
-
   if (currentActivity) {
     if (mappedInput.isMenuMode() != currentActivity->usesMenuButtonOrientation()) {
       RenderLock lock;
@@ -572,20 +362,9 @@ void ActivityManager::loop() {
     mappedInput.setPowerAsConfirmInReaderMode(currentActivity->allowPowerAsConfirmInReaderMode());
 
     if (currentActivity->blocksGlobalInput()) {
-#if CROSSINK_APP_CAP_TOUCH
-      if (edgeLightSwipe.active) finishLiveLightSwipe(edgeLightSwipe, *this);
-      if (twoFingerLightSwipe.tracking) finishLiveLightSwipe(twoFingerLightSwipe, *this);
-#endif
       mappedInput.resetEdgeSlide();
       currentActivity->loop();
     } else {
-#if CROSSINK_APP_CAP_TOUCH
-      if (currentActivity->name != "FrontlightPanel" &&
-          applyLiveTwoFingerLightSwipe(*currentActivity, mappedInput, renderer, *this, twoFingerLightSwipe,
-                                       edgeLightSwipe)) {
-        return;
-      }
-#endif
       // Completed two-finger gestures are recognized before normal one-finger
       // activity gestures. A rotation has priority over translation in the SDK,
       // so a contact sequence can trigger at most one action here.
@@ -598,12 +377,6 @@ void ActivityManager::loop() {
           applyTwoFingerSwipeAction(*currentActivity, mappedInput, renderer, *this)) {
         return;
       }
-
-#if CROSSINK_APP_CAP_TOUCH
-      if (applyEdgeSlideAction(*currentActivity, mappedInput, *this, edgeLightSwipe)) {
-        return;
-      }
-#endif
 
       // Frontlight quick panel: top-edge down-swipe on drawer-layout boards, except
       // that the open EPUB reader exposes the same action across the whole page.

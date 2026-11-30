@@ -45,28 +45,6 @@ class Activity;    // forward declaration
 class RenderLock;  // forward declaration
 class ChargingBookPreparation;
 
-#if CROSSINK_APP_CAP_TOUCH
-struct LiveLightSwipeState {
-  Activity* owner = nullptr;
-  bool tracking = false;
-  bool active = false;
-  bool blocked = false;
-  bool changed = false;
-  bool initialOn = false;
-  uint8_t action = 0;
-  int startX = 0;
-  int startY = 0;
-  int firstX = 0;
-  int firstY = 0;
-  int secondX = 0;
-  int secondY = 0;
-  int direction = 0;
-  int movementSign = 0;
-  bool vertical = false;
-  uint8_t initialValue = 0;
-};
-#endif
-
 enum class RequestUpdateResult { Rendered, Rejected };
 enum class HomeMenuItem { NONE, FILE_BROWSER, LIBRARY, FILE_TRANSFER, SETTINGS_MENU };
 
@@ -92,10 +70,6 @@ class ActivityManager {
   MappedInputManager& mappedInput;
   std::vector<std::unique_ptr<Activity>> stackActivities;
   std::unique_ptr<Activity> currentActivity;
-#if CROSSINK_APP_CAP_TOUCH
-  LiveLightSwipeState edgeLightSwipe;
-  LiveLightSwipeState twoFingerLightSwipe;
-#endif
 
   void exitActivity(const RenderLock& lock);
   // Apply navigation and render requests without polling the outgoing activity.
@@ -135,9 +109,6 @@ class ActivityManager {
   // with requestUpdateAndWait(), but stale/asynchronous notifications must wait.
   bool enteringActivity = false;
   bool entryRenderRequested = false;
-#if CROSSINK_APP_CAP_TOUCH
-  bool touchHardwareAvailable = false;
-#endif
   void enterCurrentActivity();
   static void renderTaskTrampoline(void* param);
   [[noreturn]] virtual void renderTaskLoop();

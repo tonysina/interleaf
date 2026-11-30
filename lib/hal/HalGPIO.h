@@ -92,33 +92,6 @@ class HalGPIO {
   bool wasAnyReleased() const;
   unsigned long getHeldTime() const;
   unsigned long getPowerButtonHeldTime() const;
-#if CROSSINK_APP_CAP_TOUCH
-  bool hasTouch() const;
-  bool supportsMultiTouch() const;
-  TouchSnapshot getTouchSnapshot() const;
-  bool wasCompletedMultiTouchSwipe(CompletedMultiTouchSwipe& swipe) const;
-  bool wasCompletedMultiTouchRotation(CompletedMultiTouchRotation& rotation) const;
-  // Capacitive home key under the bezel, reported by the touch controller
-  // (e.g. X4 Pro's GT911 key). Tap = short press (fires on release, the primary
-  // "home" action); LongPress = held ~700ms (a hold shortcut, e.g. reader menu).
-  bool hasHomeKey() const;
-  bool wasHomeKeyPressed() const;
-  bool wasHomeKeyTapped() const;
-  bool wasHomeKeyLongPressed() const;
-  bool wasTouchTap(float& nx, float& ny) const;
-  bool wasTouchDown(float& nx, float& ny) const;
-  // Raw release edge, reported even when the contact was not a tap (swipe end,
-  // drag-off). Snapshot builders forward it so interaction routing can clear
-  // pressed state.
-  bool wasTouchReleased() const;
-  bool isTouchTapCandidate(float& nx, float& ny, unsigned long& heldMs) const;
-  bool wasTouchLongPress(float& nx, float& ny) const;
-  void suppressTouchContact();
-  bool isTouchHeldAt(float& nx, float& ny) const;
-  unsigned long lastTouchHeldMs() const;
-  bool wasSwipe(float& nxStart, float& nyStart, float& nxEnd, float& nyEnd) const;
-  bool wasTouchActivity() const;
-#else
   constexpr bool hasTouch() const { return false; }
   constexpr bool supportsMultiTouch() const { return false; }
   constexpr TouchSnapshot getTouchSnapshot() const { return {}; }
@@ -128,7 +101,6 @@ class HalGPIO {
   constexpr bool wasHomeKeyPressed() const { return false; }
   constexpr bool wasHomeKeyTapped() const { return false; }
   constexpr bool wasHomeKeyLongPressed() const { return false; }
-#endif
   void setSharedConfirmPowerShortPressEmitsPower(bool enabled);
 
   // Verify the physical power button through debounce, then require a long

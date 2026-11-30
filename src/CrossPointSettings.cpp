@@ -9,7 +9,6 @@
 #include <Logging.h>
 #include <ObfuscationUtils.h>
 #include <PersistableStore.h>
-#include <ScalableBuiltins.h>
 #include <Serialization.h>
 #include <WifiTransmitPower.h>
 
@@ -133,7 +132,6 @@ CrossPointSettings::FONT_SIZE firstAvailableReaderFontSize() {
   return (it != std::end(READER_FONT_SIZE_STORAGE_ORDER)) ? *it : CrossPointSettings::TINY;
 }
 
-#if !CROSSINK_SCALABLE_FONTS
 int getFallbackReaderFontIdForFamily(const CrossPointSettings::FONT_FAMILY family) {
   switch (family) {
     case CrossPointSettings::BITTER:
@@ -143,8 +141,6 @@ int getFallbackReaderFontIdForFamily(const CrossPointSettings::FONT_FAMILY famil
       return LEXENDDECA_10_FONT_ID;
   }
 }
-
-#endif
 
 // Convert legacy front button layout into explicit logical->hardware mapping.
 void applyLegacyFrontButtonLayout(CrossPointSettings& settings) {
@@ -1332,11 +1328,6 @@ ReaderRenderSpec CrossPointSettings::readerRenderSpec(const uint16_t viewportWid
   spec.wordSpacing = wordSpacing;
   spec.characterSpacing = characterSpacingLevel(characterSpacing);
   spec.renderMode = renderMode;
-#if CROSSINK_SCALABLE_FONTS
-  if (spec.embeddedStyle && renderMode != EpubRenderMode::Light &&
-      publisherFonts <= static_cast<uint8_t>(PublisherFonts::All))
-    spec.publisherFonts = static_cast<PublisherFonts>(publisherFonts);
-#endif
   return spec;
 }
 
@@ -1495,9 +1486,6 @@ int CrossPointSettings::getReaderFontId() const {
 }
 
 int CrossPointSettings::getBuiltInReaderFontId() const {
-#if CROSSINK_SCALABLE_FONTS
-  return scalableBuiltinReaderFontId(fontFamily == BITTER ? 1 : 0, closestBuiltinReaderPointSize(readerFontPointSize));
-#else
   const FONT_SIZE effectiveSize = getEffectiveReaderFontSize();
 
   switch (fontFamily) {
@@ -1538,7 +1526,6 @@ int CrossPointSettings::getBuiltInReaderFontId() const {
       return getFallbackReaderFontIdForFamily(BITTER);
   }
   return getFallbackReaderFontIdForFamily(static_cast<FONT_FAMILY>(fontFamily));
-#endif
 }
 
 void CrossPointSettings::formatCharacterSpacing(const int value, char* buffer, const size_t length) {

@@ -4,11 +4,6 @@
 #include <Epub/Section.h>
 #include <I18nKeys.h>
 #include <Memory.h>
-
-#include "BackgroundBuildMemoryGuard.h"
-#if CROSSINK_SCALABLE_FONTS
-#include <FontCacheManager.h>
-#endif
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 
@@ -18,6 +13,7 @@
 #include <optional>
 #include <string>
 
+#include "BackgroundBuildMemoryGuard.h"
 #include "BookLoadingFeedback.h"
 #include "BookPageEstimate.h"
 #include "BookReadingStats.h"
@@ -41,9 +37,6 @@
 #include "components/OptionPopup.h"
 #include "sync/KeptPosition.h"
 #include "sync/SyncPending.h"
-#if CROSSINK_APP_CAP_TOUCH
-#include "activities/reader/ReaderPinchGesture.h"
-#endif
 
 struct ToastRect {
   int x = 0;
@@ -61,15 +54,8 @@ class EpubReaderActivity final : public Activity {
   friend struct ReaderMenuOrientationSmokeTest;
   friend struct EpubReaderCompletionSmokeTest;
   friend struct ScreenCalibrationSmokeTest;
-  friend struct ClippingSelectionSmokeTest;
 #endif
  public:
-#if CROSSINK_SCALABLE_FONTS
-  void requestUpdate(bool immediate = false) override {
-    idleTtfReady.store(false, std::memory_order_relaxed);
-    Activity::requestUpdate(immediate);
-  }
-#endif
   bool usesFullScreenReaderVerticalSwipes() const override { return true; }
 
   struct ReaderSettingsSnapshot {
@@ -212,17 +198,6 @@ class EpubReaderActivity final : public Activity {
   void applyKeptPosition(const KeptPosition::Offer& offer);
   unsigned long pageShownAtMs = 0UL;
   unsigned long lastRenderCompleteMs = 0UL;
-#if CROSSINK_SCALABLE_FONTS
-  // One fixed ~2 KiB job replaces retaining deserialized pages across loop ticks.
-  FontCacheManager::IdleScalableJob idleTtfJob;
-  std::atomic<bool> idleTtfReady{false};
-  const Section* idleTtfSection = nullptr;
-  int idleTtfSpine = -1;
-  int idleTtfVisiblePage = -1;
-  int idleTtfFont = 0;
-  uint8_t idleTtfOffset = 1;
-  void idlePrewarmTtf(int fontId, FontCacheManager& manager);
-#endif
   int idlePrewarmSpine = -1;
   int idlePrewarmPage = -1;
   int idlePrewarmFontId = 0;
@@ -275,9 +250,6 @@ class EpubReaderActivity final : public Activity {
   void commitReadingStatsSession();
   void finalizeReadingStatsOnExit();
   uint32_t globalStatsResetRevisionAtPanelOpen = 0;
-  uint32_t ttfRenderGenerationAtPanelOpen = 0;
-  bool pendingTtfRenderRelayout = false;
-  void relayoutAfterTtfRenderChange();
   // Signals that the next render should reposition within the newly loaded section
   // based on a cross-book percentage jump.
   bool pendingPercentJump = false;
@@ -289,10 +261,6 @@ class EpubReaderActivity final : public Activity {
   std::optional<uint16_t> pendingResolvedReferencePage;
   uint16_t pendingParagraphIndex = UINT16_MAX;
   ReaderDrawerState touchReaderDrawerState{};
-#if CROSSINK_APP_CAP_TOUCH
-  std::unique_ptr<TouchReaderPreviewModel> touchReaderPreviewModel;
-  bool touchReaderPreviewAllocationAttempted = false;
-#endif
   uint16_t pendingClippingIndex = UINT16_MAX;
   bool pendingScreenshot = false;
   static constexpr uint32_t NO_PENDING_SAVE_ERROR = static_cast<uint32_t>(StrId::_COUNT);
@@ -361,19 +329,6 @@ class EpubReaderActivity final : public Activity {
 
   // Footnote support
   std::vector<FootnoteEntry> currentPageFootnotes;
-#if CROSSINK_APP_CAP_TOUCH
-  ReaderPinchGesture pinchFontGesture;
-  std::atomic<int> topStatusBarTapHeight{0};
-  std::atomic<int> bottomStatusBarTapHeight{0};
-  FootnoteLinkTargets currentPageFootnoteTouchTargets{};
-  uint16_t footnoteTouchFrame = 0;
-  struct DeferredFootnoteTap {
-    int x;
-    int y;
-    uint16_t frame;
-  };
-  std::optional<DeferredFootnoteTap> deferredFootnoteTap;
-#endif
   using SavedPosition = EpubLinkReturnState::Position;
   static constexpr int MAX_FOOTNOTE_DEPTH = EpubLinkReturnState::MAX_DEPTH;
   SavedPosition savedPositions[MAX_FOOTNOTE_DEPTH] = {};
@@ -571,14 +526,6 @@ class EpubReaderActivity final : public Activity {
   void openQuickActionsPopup();
   void executeFootnoteQuickAction(bool suppressInitialPowerRelease = false);
   void openFootnoteSelect(bool returnToReaderMenu);
-#if CROSSINK_APP_CAP_TOUCH
-  bool handlePinchFontResize();
-  void resetPinchFontGesture();
-  void buildFootnoteTouchTargets(const Page& page, int fontId, int orientedMarginTop, int orientedMarginLeft);
-  bool handleTouchFootnoteLink(int touchX, int touchY);
-  bool replayDeferredFootnoteTap();
-  bool openFootnoteAt(int touchX, int touchY);
-#endif
   void suppressPowerShortcutRelease();
   bool consumeLongPowerButtonRelease();
   bool consumeLongPowerButtonHold();

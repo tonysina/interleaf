@@ -193,7 +193,6 @@ static void logBootHeap(const char* stage) {
 }
 
 // Fonts
-#if !CROSSINK_SCALABLE_FONTS
 EpdFont lexenddeca10RegularFont(&lexenddeca_10_regular);
 EpdFont lexenddeca10BoldFont(&lexenddeca_10_bold);
 EpdFont lexenddeca10ItalicFont(&lexenddeca_10_italic);
@@ -261,7 +260,6 @@ EpdFont bitter20ItalicFont(&bitter_20_italic);
 EpdFont bitter20BoldItalicFont(&bitter_20_bolditalic);
 EpdFontFamily bitter20FontFamily(&bitter20RegularFont, &bitter20BoldFont, &bitter20ItalicFont, &bitter20BoldItalicFont);
 
-#endif
 EpdFont smallFont(&inter_8_regular);
 EpdFontFamily smallFontFamily(&smallFont);
 
@@ -1184,7 +1182,6 @@ void setupDisplayAndFonts(const bool seamless, const bool loadReaderResources, b
   fontCacheManager.setFontDecompressor(&fontDecompressor);
   renderer.setFontCacheManager(&fontCacheManager);
 
-#if !CROSSINK_SCALABLE_FONTS
   renderer.insertFont(LEXENDDECA_10_FONT_ID, lexenddeca10FontFamily.withSize(LEXENDDECA_10_FONT_ID, 10));
   renderer.insertFont(LEXENDDECA_12_FONT_ID, lexenddeca12FontFamily.withSize(LEXENDDECA_10_FONT_ID, 12));
   renderer.insertFont(LEXENDDECA_14_FONT_ID, lexenddeca14FontFamily.withSize(LEXENDDECA_10_FONT_ID, 14));
@@ -1197,7 +1194,6 @@ void setupDisplayAndFonts(const bool seamless, const bool loadReaderResources, b
   renderer.insertFont(BITTER_16_FONT_ID, bitter16FontFamily.withSize(BITTER_10_FONT_ID, 16));
   renderer.insertFont(BITTER_18_FONT_ID, bitter18FontFamily.withSize(BITTER_10_FONT_ID, 18));
   renderer.insertFont(BITTER_20_FONT_ID, bitter20FontFamily.withSize(BITTER_10_FONT_ID, 20));
-#endif
   renderer.insertFont(UI_10_FONT_ID, ui10FontFamily);
   renderer.insertFont(UI_12_FONT_ID, ui12FontFamily);
   renderer.insertFont(SMALL_FONT_ID, smallFontFamily);
@@ -1723,11 +1719,7 @@ void loop() {
 
   // Notify the active activity before global shortcut and gesture routes consume
   // the input and skip its loop() for this frame.
-  const bool userInputReceived = gpio.wasAnyPressed() || gpio.wasAnyReleased()
-#if CROSSINK_APP_CAP_TOUCH
-                                 || gpio.wasTouchActivity()
-#endif
-                                 || halTiltSensor.hadActivity();
+  const bool userInputReceived = gpio.wasAnyPressed() || gpio.wasAnyReleased() || halTiltSensor.hadActivity();
   // Match upstream after all input sources have been sampled, before shortcut returns.
   idleDisplayWhileAwake();
 
@@ -1924,11 +1916,6 @@ void loop() {
 
   const unsigned long activityStartTime = millis();
   activityManager.loop();
-#if CROSSINK_APP_CAP_TOUCH
-  // A delayed Home event is valid for this activity dispatch only. If an
-  // unrelated gesture took priority, do not carry it into the next activity.
-  mappedInputManager.clearDeferredHomeGesture();
-#endif
   const unsigned long activityDuration = millis() - activityStartTime;
   // A blocking activity (for example an OPDS download) is not idle time.
   lastActivityTime += activityDuration;

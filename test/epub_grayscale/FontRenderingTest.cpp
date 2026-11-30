@@ -11,13 +11,11 @@
 #include <string>
 #include <vector>
 
-#if !CROSSINK_SCALABLE_FONTS
 // This memory-only display fixture draws the registered font without an external drop-cap strike.
 DropCapStrikeCache::Bitmap DropCapStrikeCache::locate(int, const char*, uint8_t, uint32_t, uint8_t, uint16_t, uint8_t,
                                                       uint8_t) {
   return {};
 }
-#endif
 
 namespace {
 // Raw DEFLATE stored blocks keep the compressed fixtures readable and deterministic.
@@ -333,12 +331,7 @@ TEST(VerticalGlyphBounds, ConsumesOneLookupAndKeepsFallbackMetrics) {
 
 TEST(ScaledFallback, MatchesDrawingFromTheOwningFont) {
   fakeheap::reset(false);
-  // Include the runtime TTF bitmap callback in the scalable-enabled test target.
-#if CROSSINK_SCALABLE_FONTS
-  constexpr int sourceCount = 3;
-#else
   constexpr int sourceCount = 2;
-#endif
   for (int source = 0; source < sourceCount; ++source) {
     const bool compressed = source == 1;
     // Primary A is blank; fallback Z has ink. Identical metrics isolate ownership.
@@ -363,13 +356,6 @@ TEST(ScaledFallback, MatchesDrawingFromTheOwningFont) {
     fallbackData.bitmap = compressed ? encoded.data() : packed;
     fallbackData.groups = compressed ? &group : nullptr;
     fallbackData.groupCount = compressed ? 1 : 0;
-#if CROSSINK_SCALABLE_FONTS
-    if (source == 2) {
-      fallbackData.bitmap = nullptr;
-      fallbackData.glyphMissCtx = const_cast<uint8_t*>(packed);
-      fallbackData.bitmapHandler = [](void* context, const EpdGlyph*) { return static_cast<const uint8_t*>(context); };
-    }
-#endif
     EpdFont primary(&primaryData), fallback(&fallbackData);
     HalDisplay display(80, 80);
     GfxRenderer renderer(display);

@@ -793,16 +793,7 @@ void renderEditBookDatesPage(GfxRenderer& renderer, const MappedInputManager* ma
   drawStatsHeader(renderer, mappedInput, tr(STR_READING_STATS), showButtonHints);
   const auto& metrics = UITheme::getInstance().getMetrics();
   const auto safe = statsSafeArea(renderer, showButtonHints);
-#if CROSSINK_APP_CAP_TOUCH
-  const bool landscape = statsLandscape(renderer);
-  const bool showTouchControls = mappedInput && mappedInput->hasTouch();
-  const int actionTotalHeight =
-      showTouchControls ? (landscape ? TouchActionButtons::kDefaultHeight
-                                     : TouchActionButtons::kDefaultHeight * 2 + TouchActionButtons::kDefaultGap)
-                        : 0;
-#else
   const int actionTotalHeight = 0;
-#endif
   const int titleY =
       std::max(safe.y + 96 + UITheme::getDisplayStatusBarHeightIncrease(), safe.y + CompactHeader::contentTop(metrics));
   const int cardY = titleY + renderer.getLineHeight(UI_12_FONT_ID) + 12;
@@ -825,15 +816,7 @@ void renderEditBookDatesPage(GfxRenderer& renderer, const MappedInputManager* ma
   const int yearW = 68;
   const int gap = 14;
   const int totalFieldW = monthW + gap + dayW + gap + yearW;
-#if CROSSINK_APP_CAP_TOUCH
-  constexpr int adjustButtonSize = 60;
-  constexpr int adjustButtonRightPadding = 34;
-  constexpr int adjustButtonGap = 24;
-  const int adjustButtonX = cardX + cardW - adjustButtonRightPadding - adjustButtonSize;
-  const int fieldAreaW = showTouchControls ? adjustButtonX - cardX - adjustButtonGap : cardW;
-#else
   const int fieldAreaW = cardW;
-#endif
   const int fieldStartX = cardX + (std::max(totalFieldW, fieldAreaW) - totalFieldW) / 2;
 
   char monthBuf[8];
@@ -872,33 +855,6 @@ void renderEditBookDatesPage(GfxRenderer& renderer, const MappedInputManager* ma
                 BookStatsTouchTarget::dateField(4));
   drawDateField(renderer, fieldStartX + monthW + gap + dayW + gap, row2Y, yearW, yearBuf, selectedField == 5,
                 BookStatsTouchTarget::dateField(5));
-
-#if CROSSINK_APP_CAP_TOUCH
-  if (showTouchControls) {
-    const int fieldH = renderer.getLineHeight(UI_12_FONT_ID) + 10;
-    drawDateAdjustButton(renderer, adjustButtonX, row1Y + (fieldH - adjustButtonSize) / 2, adjustButtonSize,
-                         icon_chevron_up_32, BookStatsTouchTarget::DateAdjustUp);
-    drawDateAdjustButton(renderer, adjustButtonX, row2Y + (fieldH - adjustButtonSize) / 2, adjustButtonSize,
-                         icon_chevron_down_32, BookStatsTouchTarget::DateAdjustDown);
-
-    const Rect actionArea{safe.x + metrics.contentSidePadding,
-                          safe.y + safe.height - metrics.verticalSpacing - actionTotalHeight,
-                          safe.width - metrics.contentSidePadding * 2, actionTotalHeight};
-    auto actions = TouchActionButtons::vertical(actionArea, 2);
-    if (landscape) {
-      const int width = (actionArea.width - TouchActionButtons::kDefaultGap) / 2;
-      actions.container = actionArea;
-      actions.count = 2;
-      actions.buttons[0] = Rect{actionArea.x, actionArea.y, width, actionArea.height};
-      actions.buttons[1] = Rect{actionArea.x + width + TouchActionButtons::kDefaultGap, actionArea.y,
-                                actionArea.width - width - TouchActionButtons::kDefaultGap, actionArea.height};
-    }
-    const char* labels[] = {tr(STR_SAVE), tr(STR_CANCEL)};
-    TouchActionButtons::draw(renderer, actions, labels, 0, -1, UI_10_FONT_ID);
-    TouchRegistry::getInstance().add(actions.buttons[0], BookStatsTouchTarget::DateSave, TouchRegistry::Item);
-    TouchRegistry::getInstance().add(actions.buttons[1], BookStatsTouchTarget::DateCancel, TouchRegistry::Item);
-  }
-#endif
 
   if (showButtonHints && mappedInput) {
     const auto labels = mappedInput->mapLabels(mappedInput->withBackArrow(tr(STR_BACK)), tr(STR_NEXT_FIELD),

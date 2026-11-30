@@ -23,7 +23,6 @@ class DictionaryDefinitionActivity final : public Activity {
 #ifdef SIMULATOR
   friend struct ScreenCalibrationSmokeTest;
   friend struct DictionaryPagingSmokeTest;
-  friend struct ClippingSelectionSmokeTest;
 #endif
  public:
   bool usesMenuButtonOrientation() const override { return false; }
@@ -196,10 +195,6 @@ class DictionaryDefinitionActivity final : public Activity {
   // the same bounded storage only if the user enters definition word-select.
   std::unique_ptr<WordSelectNavigator::HighlightSnapshotStorage> ownedHighlightSnapshotStorage_;
   DictionaryLookupController controller;
-#if CROSSINK_APP_CAP_TOUCH
-  bool touchDragLookup_ = false;
-  bool touchDictionaryLookupHandled_ = false;
-#endif
 
   // Differential repaint state for in-definition word-select mode. Only consulted
   // when isWordSelectMode is true; reset on every view-mode render.
@@ -221,17 +216,8 @@ class DictionaryDefinitionActivity final : public Activity {
   static void collectSpanForAdvances(void* ctx, const StyledSpan& span);
   void extractWordsFromLayout();
   void openDictionarySwitch(const std::string& displayedDictionary = {});
-#if CROSSINK_APP_CAP_TOUCH
-  bool showTouchDictionarySwitch() const;
-  bool dictionarySwitchButtonContains(int x, int y) const;
-  bool dictionaryCreateClippingButtonContains(int x, int y) const;
-  bool modalContains(int x, int y) const;
-#endif
   int dictionaryTitleHeight() const;
   Rect definitionHeaderRect() const;
-#if CROSSINK_APP_CAP_TOUCH
-  Rect closeButtonRect() const;
-#endif
   int dictionaryFooterHeight() const;
   bool hasModalBackground() const { return backgroundContext_ && backgroundRender_; }
   void sizeModalForCurrentPage();
@@ -248,9 +234,6 @@ class DictionaryDefinitionActivity final : public Activity {
   // Span sink bridge: sanitizes and forwards each streamed span into the DictLayout::Wrapper.
   static void feedSpanToWrapper(void* ctx, const StyledSpan& span);
   bool handleLongPressExitAll(bool enabled);
-#if CROSSINK_APP_CAP_TOUCH
-  bool handleTouchDictionaryLookup();
-#endif
   int getDefinitionFontId(bool isIpa = false) const;
   void useBuiltInDefinitionFontFallback();
   void reflowForDefinitionFontChange();

@@ -1,4 +1,4 @@
-foreach(target IN ITEMS ComplexShaperTest ComplexShaperPsramTest)
+foreach(target IN ITEMS ComplexShaperTest)
   add_executable(${target}
     ComplexShaperTest.cpp
     ${REPO_ROOT}/lib/EpdFont/ComplexShaper.cpp
@@ -22,10 +22,5 @@ foreach(target IN ITEMS ComplexShaperTest ComplexShaperPsramTest)
     GTest::gtest_main
   )
 
-  if(target STREQUAL ComplexShaperPsramTest)
-    target_compile_definitions(${target} PRIVATE CROSSINK_SCALABLE_FONTS=1)
-    gtest_discover_tests(${target} TEST_PREFIX "S3.")
-  else()
-    gtest_discover_tests(${target})
-  endif()
+  gtest_discover_tests(${target})
 endforeach()

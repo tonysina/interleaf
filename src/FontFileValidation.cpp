@@ -2,12 +2,10 @@
 #include <HalStorage.h>
 #include <Logging.h>
 
-#include "FontInstaller.h"
-#if CROSSINK_SCALABLE_FONTS
-#include <HalScalableFont.h>
-#endif
 #include <cctype>
 #include <cstring>
+
+#include "FontInstaller.h"
 
 namespace {
 bool isSafeFontPathChar(const char c) {
@@ -25,13 +23,6 @@ bool FontInstaller::isValidCpfontFilename(const char* name) {
   if (strchr(name, '/') != nullptr) return false;
   if (strchr(name, '\\') != nullptr) return false;
 
-#if CROSSINK_SCALABLE_FONTS
-  if (fontfiles::isScalable(name)) {
-    for (const char* p = name; *p; ++p)
-      if (!isSafeFontPathChar(*p)) return false;
-    return true;
-  }
-#endif
   // Must end with ".cpfont" exactly.
   static constexpr char kExt[] = ".cpfont";
   static constexpr size_t kExtLen = sizeof(kExt) - 1;
@@ -69,12 +60,6 @@ bool FontInstaller::validateCpfontFile(const char* path) {
     return false;
   }
 
-#if CROSSINK_SCALABLE_FONTS
-  if (scalable) {
-    HalScalableFont::Info info;
-    return HalScalableFont::inspectFile(path, info);
-  }
-#endif
   if (scalable || memcmp(magic, "CPFONT\0\0", CPFONT_MAGIC_LEN) != 0) {
     LOG_ERR("FONT", "Bad magic in: %s", path);
     return false;

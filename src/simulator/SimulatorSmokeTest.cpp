@@ -2,8 +2,12 @@
 
 #include "SimulatorSmokeTest.h"
 
+#include <AppVersion.h>
+#include <ArduinoJson.h>
+#include <Bitmap.h>
 #include <Epub.h>
 #include <Epub/WordSpacing.h>
+#include <Epub/hyphenation/Hyphenator.h>
 #include <Epub/parsers/ChapterHtmlSlimParser.h>
 #include <HalScreenCalibration.h>
 #include <HalStorage.h>
@@ -13,6 +17,7 @@
 #include <Logging.h>
 #include <SDL.h>
 #include <SdCardFont.h>
+#include <SupportInfo.h>
 #include <Utf8.h>
 #include <WiFi.h>
 
@@ -24,37 +29,11 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
-
-#include "AssetDownloadSmokeTest.h"
-#include "BookFontSystem.h"
-#include "BookmarkListSmokeTest.h"
-#include "ClippingSelectionSmokeTest.h"
-#include "OpdsCatalogSmokeTest.h"
-#include "ReadingUploadSmokeTest.h"
-#include "SilentRestart.h"
-#include "StatsUploadSmokeTest.h"
-#include "UpstreamFeatureSmokeTest.h"
-#include "util/DictionaryRegistry.h"
-#include "util/FolderBookIterator.h"
-#include "util/ImageDisplayMode.h"
-#include "util/WordSelectNavigator.h"
-#if CROSSINK_SCALABLE_FONTS
-#include <HalScalableFont.h>
-#include <ScalableBuiltins.h>
-#include <builtinFonts/bitter_12_regular.h>
-
-#include "FontInstaller.h"
-#include "TtfRenderProfileStore.h"
-#endif
-#include <AppVersion.h>
-#include <ArduinoJson.h>
-#include <Bitmap.h>
-#include <Epub/hyphenation/Hyphenator.h>
-#include <SupportInfo.h>
-
 #include <memory>
 #include <vector>
 
+#include "AssetDownloadSmokeTest.h"
+#include "BookmarkListSmokeTest.h"
 #include "ClippingStore.h"
 #include "CrossPointSettings.h"
 #include "CrossPointState.h"
@@ -62,11 +41,16 @@
 #include "FilenameFontSystem.h"
 #include "HyphenationPackStore.h"
 #include "MappedInputManager.h"
+#include "OpdsCatalogSmokeTest.h"
+#include "ReadingUploadSmokeTest.h"
 #include "RecentBooksStore.h"
 #include "ReleaseNotes.h"
 #include "SdCardFontSystem.h"
 #include "SettingsList.h"
+#include "SilentRestart.h"
+#include "StatsUploadSmokeTest.h"
 #include "SupportInfoExport.h"
+#include "UpstreamFeatureSmokeTest.h"
 #include "WifiCredentialStore.h"
 #include "activities/Activity.h"
 #include "activities/ActivityManager.h"
@@ -143,6 +127,10 @@
 #include "sync/SyncState.h"
 #include "util/ButtonShortcutController.h"
 #include "util/Dictionary.h"
+#include "util/DictionaryRegistry.h"
+#include "util/FolderBookIterator.h"
+#include "util/ImageDisplayMode.h"
+#include "util/WordSelectNavigator.h"
 
 extern ActivityManager activityManager;
 extern GfxRenderer renderer;
@@ -217,7 +205,6 @@ struct EpubReaderCompletionSmokeTest {
     return fontId && SETTINGS.getReaderFontId() == fontId && reader.section && !reader.section->isBuilding() &&
            reader.activeSectionFontId == fontId;
   }
-#if !CROSSINK_SCALABLE_FONTS
   static bool fontReload(EpubReaderActivity& reader) {
     RenderLock lock;
     if (!reader.section || reader.section->isBuilding()) return false;
@@ -236,7 +223,6 @@ struct EpubReaderCompletionSmokeTest {
         page + 1 < reader.section->pageCount ? reader.section->getVisibleTextOffsetForPage(page + 1) : std::nullopt;
     return !anchor || (start && *start <= *anchor && (!next || *next > *anchor));
   }
-#endif
   static bool openStatusSettings(EpubReaderActivity& reader) {
     Section* original = nullptr;
     const bool firstEdit = !statusAnchor;
@@ -708,180 +694,6 @@ struct SliderOrientationSmokeTest {
 };
 
 struct ReaderDrawerLayoutSmokeTest {
-#if CROSSINK_SCALABLE_FONTS
-  template <typename Capture>
-  static bool verifyTextDarkness(const Capture& capture) {
-    RenderLock lock;
-    JsonDocument original;
-    SETTINGS.toJson(original);
-    bool valid = true;
-    const auto settings = buildReaderFontSettingsList(getBaseSettingsList());
-    valid &= std::any_of(settings.begin(), settings.end(), [](const SettingInfo& info) {
-      return settingKeyIs(info, "textDarkness") && info.enumValues.size() == 3;
-    });
-    for (uint8_t level = 0; level <= 2; ++level) {
-      SETTINGS.textDarkness = level;
-      valid &= SETTINGS.saveToFile();
-      SETTINGS.textDarkness = 255;
-      SETTINGS.loadFromFile();
-      valid &= SETTINGS.textDarkness == level;
-    }
-    EpubReaderDrawerActivity drawer(renderer, mappedInputManager, {}, nullptr, 0.0f, 0, 0, false, false, false, false,
-                                    false, false, false, false, true, true, 0, 0, 5, false);
-    drawer.onEnter();
-    drawer.state.tab = ReaderDrawerTab::Font;
-    for (uint8_t level = 0; level <= 2; ++level) {
-      drawer.showEnumOptions(ReaderDrawerCatalogItem::TextDarkness);
-      valid &= drawer.enumOptionValues.size() == 3;
-      drawer.selectEnumOption(level);
-      valid &= drawer.draft.textDarkness == level;
-    }
-    drawer.showEnumOptions(ReaderDrawerCatalogItem::TextDarkness);
-    drawer.render(std::move(lock));
-    capture("text-darkness-menu");
-    drawer.onExit();
-
-    // Test real bitmap and TTF glyphs through the same renderer. Host-only
-    // vectors reconstruct the display's three passes for visual comparison.
-    EpdFont bitmapFont(&bitter_12_regular);
-    constexpr int bitmapId = 29000;
-    renderer.insertFont(bitmapId, EpdFontFamily(&bitmapFont));
-    const int ttfId = sdFontSystem.ensureBuiltInReaderFont(renderer);
-    const int width = renderer.getScreenWidth(), height = renderer.getScreenHeight();
-    const size_t count = static_cast<size_t>(width) * height;
-    const char* output = std::getenv("CROSSINK_SIMULATOR_SMOKE_STATUS_BAR_CAPTURES");
-    for (const int fontId : {bitmapId, ttfId}) {
-      std::vector<uint8_t> previous;
-      for (uint8_t level = 0; level <= 2; ++level) {
-        std::vector<uint8_t> pixels(count, 255), msb(count);
-        {
-          const GfxRenderer::TextDarknessScope darkness(renderer, level);
-          for (const auto plane : {GfxRenderer::BW, GfxRenderer::GRAYSCALE_MSB, GfxRenderer::GRAYSCALE_LSB}) {
-            renderer.setRenderMode(plane);
-            renderer.clearScreen(plane == GfxRenderer::BW ? 0xff : 0x00);
-            renderer.drawText(fontId, 24, 70, "The quick brown fox jumps.");
-            renderer.drawText(fontId, 24, 115, "Smooth curves: a e g o s 012345");
-            for (int y = 0; y < height; ++y) {
-              for (int x = 0; x < width; ++x) {
-                const size_t i = static_cast<size_t>(y) * width + x;
-                const bool black = renderer.isPixelBlack(x, y);
-                if (plane == GfxRenderer::BW)
-                  pixels[i] = black ? 0 : 255;
-                else if (plane == GfxRenderer::GRAYSCALE_MSB)
-                  msb[i] = !black;
-                else if (pixels[i] == 0 && msb[i])
-                  pixels[i] = black ? 170 : 85;
-              }
-            }
-          }
-        }
-        valid &= renderer.getTextDarkness() == 0;
-        valid &= std::find(pixels.begin(), pixels.end(), 85) != pixels.end();
-        if (!previous.empty()) {
-          bool darker = false;
-          for (size_t i = 0; i < count; ++i) {
-            valid &= pixels[i] <= previous[i];
-            darker |= pixels[i] < previous[i];
-          }
-          valid &= darker;
-        }
-        previous = pixels;
-        if (output) {
-          const auto path = std::filesystem::path(output) /
-                            (std::string(fontId == bitmapId ? "bitmap-" : "ttf-") + std::to_string(level) + ".pgm");
-          FILE* file = std::fopen(path.c_str(), "wb");
-          if (!file) {
-            valid = false;
-            continue;
-          }
-          std::fprintf(file, "P5\n%d %d\n255\n", width, height);
-          valid &= std::fwrite(pixels.data(), 1, pixels.size(), file) == pixels.size();
-          std::fclose(file);
-        }
-      }
-    }
-    renderer.setRenderMode(GfxRenderer::BW);
-    renderer.removeFont(bitmapId);
-    SETTINGS.fromJson(original.as<JsonVariantConst>());
-    valid &= SETTINGS.saveToFile();
-    return valid;
-  }
-#endif
-
-#if CROSSINK_SCALABLE_FONTS
-  template <typename Capture>
-  static bool verifyPublisherBodyFont(RenderLock& lock, Epub& book, Section& section, const uint8_t mode,
-                                      const Capture& capture) {
-    const auto family = section.publisherBodyFontFamily();
-    if (family != CssParser::hashFontFamily("Publisher Body")) return false;
-    auto borrowedBook = std::shared_ptr<Epub>(&book, [](Epub*) {});
-    EpubReaderDrawerActivity editor(renderer, mappedInputManager, borrowedBook, nullptr, 0.0f, 0, 0, false, false,
-                                    false, false, false, false, false, false, true, true, 0, 0, 5, false);
-    struct Probe {
-      uint32_t family;
-      unsigned calls = 0;
-    } probe{family};
-    editor.setPublisherBodyFontProbe(
-        [](void* context) {
-          auto& probe = *static_cast<Probe*>(context);
-          ++probe.calls;
-          return probe.family;
-        },
-        &probe);
-    const auto requestedBeforeMenu = bookFontSystem.requestedFaces();
-    const auto loadedBeforeMenu = bookFontSystem.loadedFaces();
-    editor.onEnter();
-    editor.render(std::move(lock));
-    if (probe.calls) return false;
-    editor.openPane(ReaderDrawerPane::ReaderFont);
-    editor.render(std::move(lock));
-    char buffer[64];
-    bool valid = editor.publisherBodyFontActive() == (mode == 2) && probe.calls == (mode == 2 ? 1U : 0U) &&
-                 bookFontSystem.requestedFaces() == requestedBeforeMenu &&
-                 bookFontSystem.loadedFaces() == loadedBeforeMenu;
-    if (mode == 2) {
-      valid &= std::strcmp(editor.rowValue(ReaderDrawerCatalogItem::FontFamily, buffer, sizeof(buffer)), "Bitter") == 0;
-      // A disabled row publishes no touch target, and direct/button activation is inert.
-      freeink::ui::Interaction hit;
-      for (int y = 0; y < renderer.getScreenHeight(); y += 2) {
-        if (editor.app.hitPublished(renderer.getScreenWidth() / 2, y, EpubReaderDrawerActivity::ACTION_ROW, hit) &&
-            hit.value == 0)
-          valid = false;
-      }
-      editor.activateRow(ReaderDrawerCatalogItem::FontFamily);
-      valid &= editor.state.pane == ReaderDrawerPane::ReaderFont;
-      capture("publisher-body-font-" + std::to_string(renderer.getOrientation()));
-      editor.draft.publisherFonts = 0;
-      valid &= !editor.publisherBodyFontActive();
-      editor.draft.publisherFonts = 2;
-      editor.draft.embeddedStyle = false;
-      valid &= !editor.publisherBodyFontActive();
-      editor.draft.embeddedStyle = true;
-      editor.draft.epubRenderMode = static_cast<uint8_t>(EpubRenderMode::Light);
-      valid &= !editor.publisherBodyFontActive();
-      editor.draft.epubRenderMode = 0;
-    }
-    editor.draft.publisherFonts = 0;
-    editor.render(std::move(lock));
-    freeink::ui::Interaction fallbackHit;
-    bool fallbackTouchable = false;
-    for (int y = 0; y < renderer.getScreenHeight(); y += 2) {
-      if (editor.app.hitPublished(renderer.getScreenWidth() / 2, y, EpubReaderDrawerActivity::ACTION_ROW,
-                                  fallbackHit) &&
-          fallbackHit.value == 0)
-        fallbackTouchable = true;
-    }
-    valid &= fallbackTouchable;
-    editor.publisherBodyFontName[0] = '\0';
-    editor.publisherBodyFontNameResolved = false;
-    probe.family = CssParser::hashFontFamily("Missing Body");
-    editor.draft.publisherFonts = 2;
-    editor.resolvePublisherBodyFontName();
-    valid &= !editor.publisherBodyFontActive();
-    editor.onExit();
-    return valid;
-  }
-#endif
   template <typename Capture>
   static bool verifyImageDisplay(const Capture& capture) {
     JsonDocument original;
@@ -6199,11 +6011,6 @@ class SimulatorSmokeTest {
     const int baseFont = renderer.getFontIdForSize(readerFontId, 12);
     if (renderer.getFontPointSize(baseFont) != 12) fail("Missing body size");
     for (const uint8_t points : {8, 12, 24, 32, 44}) {
-#if CROSSINK_SCALABLE_FONTS
-      if (!renderer.isSdCardFont(baseFont) &&
-          renderer.getFontPointSize(renderer.getFontIdForSize(baseFont, points)) != points)
-        fail("Missing scalable content size %u", unsigned(points));
-#endif
       const int chosen = renderer.getFontIdForSize(baseFont, points);
       if (!renderer.getFontPointSize(chosen)) fail("Bitmap size missing");
     }
@@ -6416,597 +6223,6 @@ class SimulatorSmokeTest {
     LOG_INF("SMOKE", "CSS toggle loaded styles on demand and built full/incremental sections");
   }
 
-#if CROSSINK_SCALABLE_FONTS
-  void verifyScalableDropCaps() {
-    const std::string htmlPath = "/scalable-drop-cap.xhtml";
-    if (!Storage.writeFile(htmlPath.c_str(),
-                           "<html><body><p><span style=\"float:left;font-size:2em\">R</span>"
-                           "eading should start with a sharp letter. This paragraph wraps alongside the opening "
-                           "letter for two lines before returning to the left margin.</p></body></html>"))
-      fail("Cannot write scalable drop-cap excerpt");
-
-    Epub book("/scalable-drop-cap.epub", "/.crosspoint");
-    CssParser css(book.getCachePath());
-    ensureScalableBuiltinFamily(renderer, CrossPointSettings::BITTER);
-    for (const uint8_t points : {14, 16, 22}) {
-      const int body = scalableBuiltinReaderFontId(CrossPointSettings::BITTER, points);
-      if (renderer.getFontPointSize(body) != points) fail("Bitter body font is unavailable at %u pt", unsigned(points));
-      const unsigned expected = points == 14 ? 42 : ScalableContentMaxPointSize;
-      unsigned caps = 0;
-      ChapterHtmlSlimParser parser(
-          book, htmlPath, renderer, body, 1.0f, false, false, CrossPointSettings::BOOK_STYLE,
-          renderer.getScreenWidth() - 40, renderer.getScreenHeight() - 40, false, false, false, 0,
-          [&](std::unique_ptr<Page> page, uint16_t, uint16_t, uint32_t, uint32_t) {
-            for (const auto& element : page->elements) {
-              if (element->getTag() != TAG_PageDropCap) continue;
-              const auto& cap = static_cast<const PageDropCap&>(*element);
-              if (std::strcmp(cap.getText(), "R") || cap.getFontSize() != expected)
-                fail("Bitter %u pt drop cap used a %u pt glyph, expected %u pt", unsigned(points),
-                     unsigned(cap.getFontSize()), expected);
-              ++caps;
-            }
-            renderer.setRenderMode(GfxRenderer::BW);
-            renderer.clearScreen();
-            page->renderText(renderer, body, 20, 20);
-            char name[32];
-            std::snprintf(name, sizeof(name), "bitter-drop-cap-%u-pt", unsigned(points));
-            captureStatusBarScreen(name);
-          },
-          true, "", "", 0, {}, nullptr, &css);
-      if (!parser.parseAndBuildPages() || caps != 1) fail("Expected one Bitter %u pt drop cap", unsigned(points));
-    }
-    LOG_INF("SMOKE", "Bitter drop caps use 42/44/44 pt glyphs at 14/16/22 pt body sizes");
-  }
-
-  void verifyPublisherFonts() {
-    RenderLock lock;
-    verifyScalableDropCaps();
-    const auto savedMode = SETTINGS.publisherFonts;
-    if (savedMode != static_cast<uint8_t>(PublisherFonts::Accents))
-      fail("Fresh settings did not default to Ignore Body Font");
-    Epub book(std::getenv("CROSSINK_SIMULATOR_SMOKE_BOOK"), "/.crosspoint");
-    if (!book.load()) fail("Cannot open publisher-font fixture");
-    const auto publisherFontCachePath = book.getCachePath();
-    const auto cleanupPublisherFontCache = [&]() {
-      for (const auto& entry : Storage.listFiles(publisherFontCachePath.c_str(), 200)) {
-        const std::string name(entry.c_str());
-        if (name.rfind("publisher-font-", 0) == 0 || name.rfind(".publisher-font-", 0) == 0)
-          Storage.remove((publisherFontCachePath + "/" + name).c_str());
-      }
-    };
-    const auto publisherFontSlotExists = [&](const unsigned faceIndex) {
-      char name[48];
-      std::snprintf(name, sizeof(name), "/publisher-font-%u.", faceIndex);
-      const std::string prefix = name + 1;
-      for (const auto& entry : Storage.listFiles(publisherFontCachePath.c_str(), 200))
-        if (std::string(entry.c_str()).rfind(prefix, 0) == 0) return true;
-      return false;
-    };
-    const auto readPublisherMarker = [&](const std::string& path, std::array<uint8_t, 52>& bytes) {
-      HalFile marker;
-      if (!Storage.openFileForRead("SMOKE", path, marker)) return false;
-      const bool ok = marker.fileSize() == bytes.size() && marker.read(bytes.data(), bytes.size()) == bytes.size();
-      const bool closed = marker.close();
-      return ok && closed;
-    };
-    const auto hashPublisherSlot = [&](const std::string& path) {
-      HalFile font;
-      if (!Storage.openFileForRead("SMOKE", path, font)) return uint32_t{0};
-      uint8_t buffer[256];
-      uint32_t hash = 2166136261U;
-      bool readOk = true;
-      while (true) {
-        const int read = font.read(buffer, sizeof(buffer));
-        if (read < 0) {
-          readOk = false;
-          break;
-        }
-        if (read == 0) break;
-        for (int i = 0; i < read; ++i) hash = (hash ^ buffer[i]) * 16777619U;
-      }
-      const bool closed = font.close();
-      return readOk && closed ? hash : 0U;
-    };
-    const auto markerU32 = [](const uint8_t* bytes) {
-      return uint32_t(bytes[0]) | uint32_t(bytes[1]) << 8 | uint32_t(bytes[2]) << 16 | uint32_t(bytes[3]) << 24;
-    };
-    const auto damagePublisherMarker = [&](const std::string& path, std::array<uint8_t, 52>& bytes,
-                                           const size_t offset) {
-      bytes[offset] ^= 1;
-      uint32_t checksum = 2166136261U;
-      for (size_t i = 0; i < 48; ++i) checksum = (checksum ^ bytes[i]) * 16777619U;
-      for (size_t i = 0; i < 4; ++i) bytes[48 + i] = uint8_t(checksum >> (i * 8));
-      auto marker = Storage.open(path.c_str(), O_WRONLY | O_TRUNC);
-      if (!marker) return false;
-      const bool written = marker.write(bytes.data(), bytes.size()) == bytes.size();
-      const bool synced = marker.sync();
-      const bool closed = marker.close();
-      return written && synced && closed;
-    };
-    cleanupPublisherFontCache();
-    const auto settingsPath = book.getCachePath() + "/reader_settings.bin";
-    uint8_t record[160]{};
-    record[0] = 13;
-    record[1] = 1;
-    record[155] = 32;  // Publisher-font override bit 21.
-    record[159] = 2;
-    auto writeSettingsFixture = [&](size_t bytes) {
-      auto file = Storage.open(settingsPath.c_str(), O_WRONLY | O_CREAT | O_TRUNC);
-      if (!file || file.write(record, bytes) != bytes || !file.sync()) fail("Publisher settings fixture write failed");
-      file.close();
-    };
-    writeSettingsFixture(sizeof(record));
-    if (EpubReaderActivity::readBookReaderSettings(book).readerSettings.publisherFonts != 2 ||
-        !EpubReaderActivity::saveBookRenderMode(book.getPath(), 0) ||
-        EpubReaderActivity::readBookReaderSettings(book).readerSettings.publisherFonts != 2)
-      fail("Publisher book setting did not survive reload/save");
-    record[0] = 12;
-    record[155] = 16;  // Existing character-spacing override bit 20.
-    record[158] = 3;
-    SETTINGS.publisherFonts = 1;
-    writeSettingsFixture(sizeof(record) - 1);
-    const auto legacy = EpubReaderActivity::readBookReaderSettings(book);
-    if (legacy.readerSettings.characterSpacing != 3 || legacy.readerSettings.publisherFonts != 1 ||
-        (legacy.readerSettingsOverrideMask & (1U << 21)))
-      fail("Publisher mode broke version 12 inheritance");
-    Storage.remove(settingsPath.c_str());
-    // Heading/root fonts and inline overrides must not be mistaken for body prose.
-    auto* bodyCss = book.getCssParser();
-    if (!bodyCss || !bodyCss->loadFromCache()) fail("Cannot load body-font probe CSS");
-    const auto probePath = book.getCachePath() + "/body-font-probe.xhtml";
-    for (const auto html :
-         {"<html><body style=\"font-family:'Publisher Accent'\"><h1>Decorative title</h1>"
-          "<p style=\"font-family:'Publisher Body'\">Ordinary paragraph body text.</p></body></html>",
-          "<html><body><h1 style=\"font-family:'Publisher Accent'\">Decorative title</h1>"
-          "<p><span style=\"font-family:'Publisher Body'\">Ordinary paragraph body text.</span></p></body></html>",
-          "<html><body><div style=\"font-family:'Publisher Body'\">Ordinary body text without a p tag.</div>"
-          "</body></html>"}) {
-      if (!Storage.writeFile(probePath.c_str(), html) ||
-          ChapterHtmlSlimParser::publisherBodyFontFamily(probePath, *bodyCss) !=
-              CssParser::hashFontFamily("Publisher Body"))
-        fail("Body probe selected a decorative font");
-    }
-    for (const auto html :
-         {"<html><body><h1 style=\"font-family:'Publisher Accent'\">Decorative title</h1>"
-          "<p style=\"font-family:serif\">Ordinary reader-font body text.</p></body></html>",
-          "<html><body style=\"font-family:'Publisher Accent'\"><h1>Heading only</h1></body></html>"}) {
-      if (!Storage.writeFile(probePath.c_str(), html) ||
-          ChapterHtmlSlimParser::publisherBodyFontFamily(probePath, *bodyCss) != 0)
-        fail("Body probe invented a publisher body font");
-    }
-    Storage.remove(probePath.c_str());
-    bodyCss->clear();
-    const int readerFont = sdFontSystem.ensureBuiltInReaderFont(renderer);
-    bool publisherCacheIntegrityTested = false;
-    for (const auto orientation : {GfxRenderer::Portrait, GfxRenderer::LandscapeClockwise}) {
-      renderer.setOrientation(orientation);
-      for (uint8_t mode = 0; mode < 3; ++mode) {
-        SETTINGS.publisherFonts = mode;
-        bookFontSystem.close();
-        bookFontSystem.ensure(book, renderer, mode != 0);
-        if (bookFontSystem.requestedFaces()) fail("Opening book eagerly requested fonts");
-        if (mode == 2) {
-          const auto bodyFamily = CssParser::hashFontFamily("Publisher Body");
-          const size_t before = renderer.getFontMap().size();
-          const int firstSize = bookFontSystem.resolve(bodyFamily, 18);
-          if (!firstSize || renderer.getFontMap().size() != before + 1 ||
-              bookFontSystem.resolve(bodyFamily, 18) != firstSize || renderer.getFontMap().size() != before + 1 ||
-              !bookFontSystem.resolve(bodyFamily, 22) || renderer.getFontMap().size() != before + 2)
-            fail("Publisher fonts registered unused sizes eagerly or duplicated a size");
-          LOG_INF("SMOKE", "Publisher live size registrations: 2 requested sizes -> 2 renderer entries");
-        }
-        auto spec = SETTINGS.readerRenderSpec(renderer.getScreenWidth() - 40, renderer.getScreenHeight() - 40);
-        spec.publisherFontSignature = mode ? bookFontSystem.signature() : 0;
-        Section section(book, 0, renderer, "-publisher-smoke");
-        if (!section.createSectionFile(spec) || !section.loadSectionFile(spec)) fail("Publisher layout/cache failed");
-        if (!ReaderDrawerLayoutSmokeTest::verifyPublisherBodyFont(
-                lock, book, section, mode, [&](const std::string& name) { captureStatusBarScreen(name.c_str()); }))
-          fail("Publisher body font name, disabled row or reader fallback failed");
-        bool publisherWord = false, readerWord = false;
-        for (uint16_t index = 0; index < section.pageCount; ++index) {
-          section.currentPage = index;
-          auto page = section.loadPageFromSectionFile();
-          if (!page) fail("Publisher page cache failed");
-          for (const auto& element : page->elements) {
-            if (element->getTag() != TAG_PageLine) continue;
-            const auto& text = *static_cast<const PageLine&>(*element).getBlock();
-            for (uint16_t word = 0; word < text.wordCount(); ++word) {
-              const int id = text.wordFontId(renderer, readerFont, word);
-              const uint8_t points = renderer.getFontPointSize(id);
-              const bool isReader = id == renderer.getFontIdForSize(readerFont, points);
-              publisherWord |= !isReader;
-              readerWord |= isReader;
-            }
-          }
-          renderer.setRenderMode(GfxRenderer::BW);
-          renderer.clearScreen();
-          page->renderText(renderer, readerFont, 20, 20);
-          char capture[72];
-          std::snprintf(capture, sizeof(capture), "publisher-mode-%u-orientation-%u-page-%u", unsigned(mode),
-                        unsigned(orientation), unsigned(index));
-          captureStatusBarScreen(capture);
-        }
-        if (mode == 0 && (publisherWord || !readerWord)) fail("Off changed the reader font");
-        if (mode == 1 && (!publisherWord || !readerWord)) fail("Ignore Body Font did not retain the reader body font");
-        if (mode == 2 && (!publisherWord || readerWord)) fail("All Text did not use publisher fonts");
-        if (mode == 1 && bookFontSystem.hasLoadedFamily(CssParser::hashFontFamily("Publisher Body")))
-          fail("Ignore Body Font extracted the ignored body face");
-        if (mode == 2) {
-          Section incremental(book, 0, renderer, "-publisher-body-incremental");
-          if (!incremental.startBuild(spec) || !incremental.buildSomeMore(1) ||
-              incremental.publisherBodyFontFamily() != CssParser::hashFontFamily("Publisher Body"))
-            fail("Incremental body font probe failed");
-          while (incremental.isBuilding()) {
-            if (!incremental.buildSomeMore(1)) fail("Body font probe prevented incremental build resume");
-          }
-          if (!incremental.loadSectionFile(spec) || incremental.pageCount != section.pageCount)
-            fail("Body font probe changed incremental pages");
-        }
-        const uint32_t requested = bookFontSystem.requestedFaces();
-        std::array<std::array<uint8_t, 52>, 2> bodyMarkerBefore{};
-        std::array<bool, 2> hasBodyMarkerBefore{};
-        if (mode == 2) {
-          for (size_t slotIndex = 0; slotIndex < 2; ++slotIndex) {
-            const char slot = slotIndex == 0 ? 'a' : 'b';
-            const auto markerPath = book.getCachePath() + "/publisher-font-0." + slot + ".meta";
-            hasBodyMarkerBefore[slotIndex] = readPublisherMarker(markerPath, bodyMarkerBefore[slotIndex]);
-          }
-          if (!hasBodyMarkerBefore[0] && !hasBodyMarkerBefore[1])
-            fail("Publisher font extraction did not publish a verified cache marker");
-        }
-        bookFontSystem.close();
-        bookFontSystem.ensure(book, renderer, mode != 0);
-        const size_t rendererFontsBeforeRestore = renderer.getFontMap().size();
-        if (bookFontSystem.requestedFaces() || !section.loadSectionFile(spec) ||
-            bookFontSystem.requestedFaces() != requested)
-          fail("Publisher cache did not restore its demanded families");
-        if (mode == 2) {
-          if (renderer.getFontMap().size() != rendererFontsBeforeRestore)
-            fail("Publisher section replay eagerly registered sizes before page rendering");
-          LOG_INF("SMOKE", "Publisher section-cache replay restored families with 0 eager size entries");
-
-          // Cache replay marks the historical family representative but must
-          // not claim a point-size ID occupied by an unrelated font.
-          const auto bodyFamily = CssParser::hashFontFamily("Publisher Body");
-          const auto rendererReaderFont = renderer.getFontMap().find(readerFont);
-          if (rendererReaderFont == renderer.getFontMap().end()) fail("Reader font missing for collision probe");
-          uint8_t collisionPoints = 0;
-          int collisionId = 0;
-          for (uint8_t points = ScalableContentMinPointSize; points <= ScalableContentMaxPointSize; ++points) {
-            collisionId = static_cast<int>((bodyFamily * 16777619U ^ points ^ 0x424b4600U) | 0x80000000U);
-            if (!renderer.getFontMap().count(collisionId)) {
-              collisionPoints = points;
-              break;
-            }
-          }
-          if (!collisionPoints) fail("Could not reserve an ID for the publisher font collision probe");
-          renderer.insertFont(collisionId, rendererReaderFont->second);
-          if (bookFontSystem.resolve(bodyFamily, collisionPoints) != 0)
-            fail("Publisher font ID collision returned the other font instead of falling back");
-          renderer.removeFont(collisionId);
-
-          bool restoredBody = false, restoredAccent = false, restoredHeadingStyle = false;
-          const auto accentFamily = CssParser::hashFontFamily("Publisher Accent");
-          section.currentPage = 0;
-          const auto cachedPage = section.loadPageFromSectionFile();
-          if (!cachedPage) fail("Could not reopen a publisher page after cache replay");
-          for (const auto& element : cachedPage->elements) {
-            if (element->getTag() != TAG_PageLine) continue;
-            const auto& text = *static_cast<const PageLine&>(*element).getBlock();
-            for (uint16_t word = 0; word < text.wordCount(); ++word) {
-              const char* content = text.wordText(word);
-              if (std::strcmp(content, "stays") == 0 || std::strcmp(content, "phrase") == 0 ||
-                  std::strcmp(content, "Publisher") == 0) {
-                const int id = text.wordFontId(renderer, readerFont, word);
-                uint8_t points = text.wordFontSize(word);
-                if (!points) points = renderer.getFontPointSize(text.resolvedFontId(renderer, readerFont));
-                const uint8_t resolvedPoints = renderer.getFontPointSize(id);
-                if (!points || resolvedPoints != points) {
-                  LOG_ERR("SMOKE", "Cached publisher word '%s': stored=%u reader=%u resolved=%u id=%d", content,
-                          unsigned(text.wordFontSize(word)),
-                          unsigned(renderer.getFontPointSize(text.resolvedFontId(renderer, readerFont))),
-                          unsigned(resolvedPoints), id);
-                  fail("Publisher cache replay lost a word's requested point size");
-                }
-                if (std::strcmp(content, "stays") == 0)
-                  restoredBody = id == bookFontSystem.resolve(bodyFamily, points);
-                else {
-                  restoredAccent = id == bookFontSystem.resolve(accentFamily, points);
-                  restoredHeadingStyle |=
-                      std::strcmp(content, "Publisher") == 0 && (text.wordStyle(word) & EpdFontFamily::BOLD);
-                }
-              }
-            }
-          }
-          if (!restoredBody || !restoredAccent || !restoredHeadingStyle)
-            fail("Publisher cache replay did not preserve body/accent families or heading style");
-          const size_t replaySizes = renderer.getFontMap().size() - rendererFontsBeforeRestore;
-          constexpr size_t AllPublisherSizes = (ScalableContentMaxPointSize - ScalableContentMinPointSize + 1) * 2;
-          if (!replaySizes || replaySizes >= AllPublisherSizes)
-            fail("Publisher page replay did not register only the sizes it used");
-          LOG_INF("SMOKE", "Publisher page replay registered %u on-demand size entries for body/accent text",
-                  unsigned(replaySizes));
-          bool unchanged = false;
-          for (size_t slotIndex = 0; slotIndex < 2; ++slotIndex) {
-            if (!hasBodyMarkerBefore[slotIndex]) continue;
-            const char slot = slotIndex == 0 ? 'a' : 'b';
-            const auto markerPath = book.getCachePath() + "/publisher-font-0." + slot + ".meta";
-            std::array<uint8_t, 52> after{};
-            if (readPublisherMarker(markerPath, after) && after == bodyMarkerBefore[slotIndex])
-              unchanged = true;
-            else
-              fail("Warm publisher-font restore changed its cache marker");
-          }
-          if (!unchanged) fail("Warm publisher-font restore repeated extraction instead of reusing its cache");
-          if (!publisherCacheIntegrityTested) {
-            size_t damagedSlot = 0;
-            if (!hasBodyMarkerBefore[0] || (hasBodyMarkerBefore[1] && markerU32(bodyMarkerBefore[1].data() + 28) >
-                                                                          markerU32(bodyMarkerBefore[0].data() + 28)))
-              damagedSlot = 1;
-            const char damagedName = damagedSlot == 0 ? 'a' : 'b';
-            auto damaged = bodyMarkerBefore[damagedSlot];
-            const uint32_t originalCrc = markerU32(damaged.data() + 8);
-            const uint32_t originalSequence = markerU32(damaged.data() + 28);
-            const auto damagedPath = book.getCachePath() + "/publisher-font-0." + damagedName + ".meta";
-            if (!damagePublisherMarker(damagedPath, damaged, 20)) fail("Could not damage publisher font marker");
-
-            bookFontSystem.close();
-            bookFontSystem.ensure(book, renderer, true);
-            const auto bodyFamily = CssParser::hashFontFamily("Publisher Body");
-            if (!bookFontSystem.resolve(bodyFamily, 18)) fail("Damaged publisher font cache was not rebuilt");
-            const size_t rebuiltSlot = 1 - damagedSlot;
-            const char rebuiltName = rebuiltSlot == 0 ? 'a' : 'b';
-            const auto rebuiltPath = book.getCachePath() + "/publisher-font-0." + rebuiltName + ".meta";
-            std::array<uint8_t, 52> rebuilt{};
-            if (!readPublisherMarker(rebuiltPath, rebuilt) || markerU32(rebuilt.data() + 8) != originalCrc ||
-                markerU32(rebuilt.data() + 28) <= originalSequence)
-              fail("Damaged publisher font cache did not rebuild into the spare slot");
-
-            // Damage both cached identities while leaving the font files
-            // intact. Neither marker may be trusted, so rebuild into the older
-            // slot only after parsing and fingerprinting a fresh extraction.
-            auto changedIdentity = rebuilt;
-            const uint32_t rebuiltSequence = markerU32(rebuilt.data() + 28);
-            if (!damagePublisherMarker(rebuiltPath, changedIdentity, 8))
-              fail("Could not change publisher font cache identity");
-            std::array<uint8_t, 52> fallbackIdentity{};
-            if (!readPublisherMarker(damagedPath, fallbackIdentity) ||
-                !damagePublisherMarker(damagedPath, fallbackIdentity, 8))
-              fail("Could not change publisher font fallback identity");
-            bookFontSystem.close();
-            bookFontSystem.ensure(book, renderer, true);
-            if (!bookFontSystem.resolve(bodyFamily, 18)) fail("Changed publisher font cache was not rejected");
-            const char replacedName = damagedName;
-            const auto replacedPath = book.getCachePath() + "/publisher-font-0." + replacedName + ".meta";
-            std::array<uint8_t, 52> repairedIdentity{};
-            if (!readPublisherMarker(replacedPath, repairedIdentity) ||
-                markerU32(repairedIdentity.data() + 8) != originalCrc ||
-                markerU32(repairedIdentity.data() + 28) <= rebuiltSequence)
-              fail("Changed publisher font identity did not rebuild its cache");
-            publisherCacheIntegrityTested = true;
-          }
-        }
-        auto changed = spec;
-        changed.publisherFontSignature ^= 1;
-        if (section.loadSectionFile(changed)) fail("Publisher font identity did not invalidate section cache");
-      }
-    }
-    bookFontSystem.close();
-    SETTINGS.publisherFonts = 1;
-    if (!EpubReaderActivity::drawCurrentPageToBuffer(book.getPath(), renderer))
-      fail("Publisher sleep-page reconstruction failed");
-    bool extracted = false;
-    for (unsigned i = 1; i < 32; ++i) extracted |= publisherFontSlotExists(i);
-    if (!extracted || bookFontSystem.signature() || bookFontSystem.requestedFaces())
-      fail("Sleep reconstruction did not load and release publisher fonts");
-    const auto sleepPageHash = hashBytes(renderer.getFrameBuffer(), renderer.getBufferSize());
-    if (!EpubReaderActivity::drawCurrentPageToBuffer(book.getPath(), renderer) ||
-        sleepPageHash != hashBytes(renderer.getFrameBuffer(), renderer.getBufferSize()))
-      fail("Publisher sleep page changed when reopening its cache");
-    if (const char* keyChangeBook = std::getenv("CROSSINK_SIMULATOR_SMOKE_ADOBE_KEY_CHANGE_BOOK")) {
-      // The host runner verifies these archives contain identical body-font
-      // ZIP bytes and sizes but a different package UUID. Replace the same
-      // mounted path so its existing cache directory is reused.
-      std::array<bool, 2> priorSlotPresent{};
-      std::array<std::array<uint8_t, 52>, 2> priorMarkers{};
-      std::array<uint32_t, 2> priorFontHashes{};
-      for (size_t slot = 0; slot < 2; ++slot) {
-        const char suffix = slot == 0 ? 'a' : 'b';
-        const auto slotBase = book.getCachePath() + "/publisher-font-0." + suffix;
-        priorSlotPresent[slot] = readPublisherMarker(slotBase + ".meta", priorMarkers[slot]);
-        if (priorSlotPresent[slot]) priorFontHashes[slot] = hashPublisherSlot(slotBase);
-        if (priorSlotPresent[slot] && !priorFontHashes[slot])
-          fail("Could not snapshot the valid publisher-font cache before the Adobe-key change");
-      }
-      if (!priorSlotPresent[0] && !priorSlotPresent[1]) fail("No valid publisher-font cache before Adobe-key change");
-      bookFontSystem.close();
-      const std::string mountedBookPath = "fs_" + book.getPath();
-      std::error_code copyError;
-      std::filesystem::copy_file(keyChangeBook, mountedBookPath, std::filesystem::copy_options::overwrite_existing,
-                                 copyError);
-      if (copyError) fail("Could not install Adobe key-change fixture");
-      Epub changedBook(book.getPath(), "/.crosspoint");
-      if (!changedBook.load()) fail("Could not load Adobe key-change fixture at the existing path");
-      bookFontSystem.ensure(changedBook, renderer, true);
-      const auto bodyFamily = CssParser::hashFontFamily("Publisher Body");
-      if (bookFontSystem.resolve(bodyFamily, 18) || bookFontSystem.hasLoadedFamily(bodyFamily))
-        fail("Publisher font cache ignored a changed Adobe key for an identical ZIP member");
-      for (size_t slot = 0; slot < 2; ++slot) {
-        if (!priorSlotPresent[slot]) continue;
-        const char suffix = slot == 0 ? 'a' : 'b';
-        const auto slotBase = changedBook.getCachePath() + "/publisher-font-0." + suffix;
-        std::array<uint8_t, 52> markerAfter{};
-        if (!readPublisherMarker(slotBase + ".meta", markerAfter) || markerAfter != priorMarkers[slot] ||
-            hashPublisherSlot(slotBase) != priorFontHashes[slot])
-          fail("Failed extraction after Adobe-key change damaged the last valid publisher-font cache");
-      }
-      LOG_INF("SMOKE", "Adobe key change rejected cached font for unchanged ZIP member");
-      bookFontSystem.close();
-    }
-    const char* recoveryInitialBook = std::getenv("CROSSINK_SIMULATOR_SMOKE_PUBLISHER_RECOVERY_INITIAL_BOOK");
-    const char* recoveryBook = std::getenv("CROSSINK_SIMULATOR_SMOKE_PUBLISHER_RECOVERY_BOOK");
-    if (bool(recoveryInitialBook) != bool(recoveryBook)) fail("Publisher recovery fixtures were incomplete");
-    if (recoveryInitialBook) {
-      constexpr const char* RecoveryBookPath = "/books/publisher-font-recovery.epub";
-      const std::string mountedRecoveryBook = "fs_" + std::string(RecoveryBookPath);
-      const auto installRecoveryBook = [&](const char* source) {
-        std::error_code copyError;
-        std::filesystem::copy_file(source, mountedRecoveryBook, std::filesystem::copy_options::overwrite_existing,
-                                   copyError);
-        return !copyError;
-      };
-      if (!installRecoveryBook(recoveryInitialBook)) fail("Could not install bold-only publisher recovery book");
-      SETTINGS.publisherFonts = static_cast<uint8_t>(PublisherFonts::All);
-      {
-        Epub initialBook(RecoveryBookPath, "/.crosspoint");
-        if (!initialBook.load()) fail("Could not open bold-only publisher recovery book");
-        bookFontSystem.close();
-        bookFontSystem.ensure(initialBook, renderer, true);
-        const auto bodyFamily = CssParser::hashFontFamily("Publisher Body");
-        auto recoverySpec = SETTINGS.readerRenderSpec(renderer.getScreenWidth() - 40, renderer.getScreenHeight() - 40);
-        recoverySpec.publisherFontSignature = bookFontSystem.signature();
-        Section initialSection(initialBook, 0, renderer, "-publisher-recovery");
-        if (!initialSection.createSectionFile(recoverySpec) || !initialSection.loadSectionFile(recoverySpec))
-          fail("Could not build initial bold-only publisher section");
-        const uint32_t initiallyLoaded = bookFontSystem.loadedFaces();
-        if ((initiallyLoaded & 1U) || !(initiallyLoaded & 2U) || !bookFontSystem.resolve(bodyFamily, 18))
-          fail("Initial publisher recovery did not use the available bold face");
-        bookFontSystem.close();
-      }
-
-      if (!installRecoveryBook(recoveryBook)) fail("Could not install repaired publisher recovery book");
-      {
-        Epub repairedBook(RecoveryBookPath, "/.crosspoint");
-        if (!repairedBook.load()) fail("Could not open repaired publisher recovery book");
-        bookFontSystem.close();
-        bookFontSystem.ensure(repairedBook, renderer, true);
-        const auto bodyFamily = CssParser::hashFontFamily("Publisher Body");
-        auto recoverySpec = SETTINGS.readerRenderSpec(renderer.getScreenWidth() - 40, renderer.getScreenHeight() - 40);
-        recoverySpec.publisherFontSignature = bookFontSystem.signature();
-        Section repairedSection(repairedBook, 0, renderer, "-publisher-recovery");
-        if (repairedSection.loadSectionFile(recoverySpec))
-          fail("Changed regular face unexpectedly reused the bold-only section signature");
-        if (!repairedSection.createSectionFile(recoverySpec) || !repairedSection.loadSectionFile(recoverySpec))
-          fail("Could not rebuild the section after regular publisher face recovery");
-        const uint32_t repairedLoaded = bookFontSystem.loadedFaces();
-        if (!(repairedLoaded & 1U) || !(repairedLoaded & 2U) || !bookFontSystem.resolve(bodyFamily, 18))
-          fail("Rebuilt publisher section did not admit both recovered body styles");
-
-        bookFontSystem.close();
-        bookFontSystem.ensure(repairedBook, renderer, true);
-        const size_t fontsBeforeReplay = renderer.getFontMap().size();
-        Section warmSection(repairedBook, 0, renderer, "-publisher-recovery");
-        if (!warmSection.loadSectionFile(recoverySpec))
-          fail("Repaired publisher section signature was not reusable on the next open");
-        if (renderer.getFontMap().size() != fontsBeforeReplay)
-          fail("Repaired publisher cache replay eagerly registered point sizes");
-        LOG_INF("SMOKE", "Publisher recovery rebuilt once from bold-only to regular; next cache replay passed");
-        bookFontSystem.close();
-      }
-      SETTINGS.publisherFonts = static_cast<uint8_t>(PublisherFonts::Accents);
-    }
-    cleanupPublisherFontCache();
-    const auto globalRows = buildReaderSettingsParentList(getSettingsList());
-    if (std::any_of(globalRows.begin(), globalRows.end(),
-                    [](const auto& row) { return row.valuePtr == &CrossPointSettings::publisherFonts; }))
-      fail("Publisher fonts remained in the global Reader parent menu");
-    const auto fontRows = buildReaderFontSettingsList(getSettingsList());
-    const auto publisherRow = std::find_if(fontRows.begin(), fontRows.end(), [](const auto& row) {
-      return row.valuePtr == &CrossPointSettings::publisherFonts;
-    });
-    if (publisherRow == fontRows.end()) fail("Global Publisher fonts setting is missing from Font Options");
-    const int publisherIndex = static_cast<int>(std::distance(fontRows.begin(), publisherRow)) + 1;
-    const std::string savedFamily = SETTINGS.sdFontFamilyName;
-    lock.unlock();  // Opening Font Options takes its own render lock.
-    for (const auto orientation : {GfxRenderer::Portrait, GfxRenderer::LandscapeClockwise}) {
-      for (const bool useTtf : {false, true}) {
-        const char* family = std::getenv("CROSSINK_SIMULATOR_SMOKE_FONT_FAMILY");
-        if (useTtf && !family) continue;
-        std::snprintf(SETTINGS.sdFontFamilyName, sizeof(SETTINGS.sdFontFamilyName), "%s", useTtf ? family : "");
-        renderer.setOrientation(orientation);
-        SETTINGS.publisherFonts = 1;
-        SettingsActivity globalSettings(renderer, mappedInputManager);
-        globalSettings.onEnter();
-        const auto release = [&](MappedInputManager::Button button) {
-          mappedInputManager.simulatorInjectRelease(button);
-          globalSettings.loop();
-          mappedInputManager.simulatorClearInputFrame();
-        };
-        release(MappedInputManager::Button::Confirm);  // Display tab to Reader tab.
-        release(mappedInputManager.menuButton(MappedInputManager::Button::Down));
-        release(MappedInputManager::Button::Confirm);  // Reader > Font Options.
-        RenderLock globalLock;
-        globalSettings.render(std::move(globalLock));
-        const int expectedIndex = publisherIndex + (useTtf ? 1 : 0);
-        for (int i = 1; i < expectedIndex; ++i)
-          release(mappedInputManager.menuButton(MappedInputManager::Button::Down));
-        if (globalSettings.simulatorCategoryIndex() != 1 || globalSettings.simulatorSelectedIndex() != expectedIndex)
-          fail("Global Publisher fonts row was not reachable in Font Options");
-        globalSettings.render(std::move(globalLock));
-        char globalCapture[72];
-        std::snprintf(globalCapture, sizeof(globalCapture), "publisher-global-ttf-%u-orientation-%u", unsigned(useTtf),
-                      unsigned(orientation));
-        captureStatusBarScreen(globalCapture);
-        release(MappedInputManager::Button::Confirm);
-        if (!globalSettings.simulatorOptionPopupActive()) fail("Global Publisher fonts picker did not open");
-        globalSettings.render(std::move(globalLock));
-        std::snprintf(globalCapture, sizeof(globalCapture), "publisher-global-options-ttf-%u-orientation-%u",
-                      unsigned(useTtf), unsigned(orientation));
-        captureStatusBarScreen(globalCapture);
-        release(mappedInputManager.menuButton(MappedInputManager::Button::Down));
-        mappedInputManager.simulatorInjectPress(MappedInputManager::Button::Confirm);
-        globalSettings.loop();
-        mappedInputManager.simulatorClearInputFrame();
-        release(MappedInputManager::Button::Confirm);
-        if (SETTINGS.publisherFonts != 2) fail("Global Publisher fonts picker did not apply All Text");
-        globalSettings.onExit();
-      }
-      std::snprintf(SETTINGS.sdFontFamilyName, sizeof(SETTINGS.sdFontFamilyName), "%s", savedFamily.c_str());
-      RenderLock menuLock;
-      renderer.setOrientation(orientation);
-      for (uint8_t mode = 0; mode < 3; ++mode) {
-        SETTINGS.publisherFonts = mode;
-        ReaderDrawerState state;
-        state.tab = ReaderDrawerTab::Font;
-        const auto catalog = makeReaderDrawerCatalog({});
-        const auto& rows = catalog[static_cast<size_t>(state.tab)];
-        state.selectedIndex = 1;
-        state.rootTopIndex[static_cast<size_t>(state.tab)] = 0;
-        if (rows.items[state.selectedIndex] != ReaderDrawerCatalogItem::PublisherFonts)
-          fail("Publisher menu row missing");
-        EpubReaderDrawerActivity editor(renderer, mappedInputManager, {}, nullptr, 0.0f, 0, 0, false, false, false,
-                                        false, false, false, false, false, true, true, 0, 0, 5, false, nullptr, nullptr,
-                                        nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, 0, false,
-                                        nullptr, nullptr, state);
-        editor.onEnter();
-        renderer.clearScreen();
-        editor.render(std::move(menuLock));
-        char capture[64];
-        std::snprintf(capture, sizeof(capture), "publisher-menu-%u-orientation-%u", unsigned(mode),
-                      unsigned(orientation));
-        captureStatusBarScreen(capture);
-        mappedInputManager.simulatorInjectRelease(MappedInputManager::Button::Confirm);
-        editor.loop();
-        mappedInputManager.simulatorClearInputFrame();
-        editor.render(std::move(menuLock));
-        if (editor.simulatorState().pane != ReaderDrawerPane::EnumOptions ||
-            editor.simulatorState().selectedIndex != mode)
-          fail("Publisher menu did not open the current choice");
-        std::snprintf(capture, sizeof(capture), "publisher-options-%u-orientation-%u", unsigned(mode),
-                      unsigned(orientation));
-        captureStatusBarScreen(capture);
-        editor.onExit();
-      }
-    }
-    bookFontSystem.close();
-    if (renderer.resolveBookFont(readerFont, CssParser::hashFontFamily("Publisher Body")) != readerFont)
-      fail("Publisher fonts survived close");
-    SETTINGS.publisherFonts = savedMode;
-    renderer.setOrientation(GfxRenderer::Portrait);
-    LOG_INF("SMOKE", "Publisher fonts: modes, orientations, cache identity and cleanup passed");
-  }
-#endif
-
   void verifyBitmapBook(const int fontId, const char* label) {
     if (!std::getenv("CROSSINK_SIMULATOR_SMOKE_FONT_SIZE_BOOK")) return;
     const char* initial = std::getenv("CROSSINK_SIMULATOR_SMOKE_FONT_SIZE_INITIAL");
@@ -7078,12 +6294,10 @@ class SimulatorSmokeTest {
     if (renderer.getFontPointSize(body) != 10 || renderer.getFontPointSize(renderer.getFontIdForSize(body, 13)) != 13 ||
         renderer.getFontPointSize(renderer.getFontIdForSize(body, 12)) != 12)
       fail("Publisher heading sizes did not match the stylesheet");
-#if !CROSSINK_SCALABLE_FONTS
     // The fixture has larger sizes available on SD. The heading IDs must
     // resolve for measurement and drawing without registering those files.
     if (renderer.getSdCardFonts().size() != 1 || !renderer.isSdCardFont(renderer.getFontIdForSize(body, 13)))
       fail("Publisher heading did not reuse the loaded SD font");
-#endif
     const std::string htmlPath = "/cpfont-headings.xhtml";
     if (!Storage.writeFile(htmlPath.c_str(),
                            "<html><body><h1>Chapter Length</h1>"
@@ -7179,7 +6393,6 @@ class SimulatorSmokeTest {
     LOG_INF("SMOKE", "Font identity: equivalent requests reuse fonts/pages; changed sets and files reload");
   }
 
-#if !CROSSINK_SCALABLE_FONTS
   void verifyEnlargedRuledHeading(const int bodyFont, const char* captureName) {
     RenderLock lock;
     const std::string path = "/ruled-font-size.xhtml";
@@ -7246,13 +6459,9 @@ class SimulatorSmokeTest {
     Storage.remove(path.c_str());
     LOG_INF("SMOKE", "Ruled heading: 16pt body, 23pt heading, cache and visible glyph height passed");
   }
-#endif
 
   void verifyBitmapFontSizes() {
     const auto orientation = renderer.getOrientation();
-#if CROSSINK_SCALABLE_FONTS
-    verifyBlockFontSizes(sdFontSystem.ensureBuiltInReaderFont(renderer), "s3-scalable");
-#else
     for (const int base : {BITTER_12_FONT_ID, LEXENDDECA_12_FONT_ID}) {
       if (renderer.getFontPointSize(base) != 12) fail("Bitmap body size missing");
       for (const auto pair :
@@ -7270,7 +6479,6 @@ class SimulatorSmokeTest {
       verifyBitmapBook(renderer.getFontIdForSize(base, 16), base == BITTER_12_FONT_ID ? "bitter16" : "lexend16");
       renderer.setOrientation(orientation);
     }
-#endif
     if (renderer.getFontPointSize(UI_12_FONT_ID) != 0 || renderer.getFontIdForSize(UI_12_FONT_ID, 24) != UI_12_FONT_ID)
       fail("Reader sizing changed UI fonts");
     if (const char* family = std::getenv("CROSSINK_SIMULATOR_SMOKE_FONT_FAMILY")) {
@@ -7299,414 +6507,6 @@ class SimulatorSmokeTest {
     }
     renderer.setOrientation(orientation);
     LOG_INF("SMOKE", "Bitmap size snapping, page cache and selection passed");
-  }
-
-  void tickFileBrowserSyncReturn() { fail("Browser sync return smoke requires a touch device"); }
-
-  void tickFilenameFont() {
-#if CROSSINK_SCALABLE_FONTS
-    const char* family = std::getenv("CROSSINK_SIMULATOR_SMOKE_FILENAME_FONT");
-    if (scriptIndex < inputScript.size()) {
-      runReaderInputScript();
-      return;
-    }
-    inputScript.clear();
-    scriptIndex = 0;
-    switch (filenameFontPhase++) {
-      case 0: {
-        RenderLock lock;
-        SETTINGS.filenameFallbackFont[0] = '\0';
-        SETTINGS.uiScale = CrossPointSettings::UI_SCALE_SMALL;
-        SETTINGS.uiTheme = CrossPointSettings::LYRA;
-        UITheme::getInstance().reload();
-        filenameFontSystem.invalidate();
-        if (!filenameFontSystem.ensureLoaded(renderer)) fail("None filename font failed");
-        const auto device = buildSystemDeviceSettingsList(getSettingsList());
-        if (std::none_of(device.begin(), device.end(), [](const SettingInfo& setting) {
-              return setting.action == SettingAction::FilenameFallbackFont;
-            }))
-          fail("Filename setting missing from Device settings");
-        std::vector<FilenameFontSystem::Family> names;
-        if (!filenameFontSystem.discover(names) || std::none_of(names.begin(), names.end(), [&](const auto& entry) {
-              return entry.name == family && entry.error == FontLoadError::None;
-            }))
-          fail("Filename fixture family missing");
-        for (const auto& entry : names) {
-          if (entry.name == "Bitmap Only") fail("Bitmap filename font offered");
-          if ((entry.name == "Variable Only" || entry.name == "Corrupt Only") && entry.error == FontLoadError::None)
-            fail("Unsupported filename font lacks a failure reason");
-        }
-        activityManager.replaceActivity(std::make_unique<SettingsActivity>(renderer, mappedInputManager));
-        queueStep("Filename Settings entry", SmokeStep::Start, 4);
-        break;
-      }
-      case 1: {
-        const auto device = buildSystemDeviceSettingsList(getSettingsList());
-        const auto fontSetting = std::find_if(device.begin(), device.end(), [](const SettingInfo& setting) {
-          return setting.action == SettingAction::FilenameFallbackFont;
-        });
-        for (int i = 0; i < 3; ++i) addTap(MappedInputManager::Button::Confirm);
-        addTap(mappedInputManager.menuButton(MappedInputManager::Button::Down));
-        addTap(MappedInputManager::Button::Confirm);
-        inputScript.push_back(render("Filename Device settings", 4));
-        inputScript.push_back(assertSettingsNavigation(3, 1));
-        for (int i = 0; i < std::distance(device.begin(), fontSetting); ++i)
-          addTap(mappedInputManager.menuButton(MappedInputManager::Button::Down));
-        inputScript.push_back(render("Filename fallback setting", 4));
-        break;
-      }
-      case 2: {
-        RenderLock lock;
-        captureStatusBarScreen("filename-device-setting");
-        addTap(MappedInputManager::Button::Confirm);
-        inputScript.push_back(render("Filename font picker", 4));
-        break;
-      }
-      case 3: {
-        RenderLock lock;
-        const auto* settings = dynamic_cast<SettingsActivity*>(activityManager.simulatorCurrentActivity());
-        if (!settings || !settings->simulatorOptionPopupActive()) fail("Filename picker did not open");
-        const auto& names = settings->simulatorFilenameFontNames();
-        const char* failedFamily = std::getenv("CROSSINK_SIMULATOR_SMOKE_FILENAME_FONT_ERROR");
-        if (!failedFamily) failedFamily = "Corrupt Only";
-        const auto unavailable =
-            std::find_if(names.begin(), names.end(), [&](const auto& entry) { return entry.name == failedFamily; });
-        if (std::getenv("CROSSINK_SIMULATOR_SMOKE_FILENAME_FONT_ERROR") && unavailable == names.end())
-          fail("Expected failing family is missing from picker");
-        if (unavailable != names.end() && filenameFontErrorPhase < 3) {
-          if (unavailable->error == FontLoadError::None) fail("Unavailable picker family lacks a failure reason");
-          switch (filenameFontErrorPhase++) {
-            case 0:
-              for (int i = 0; i < std::distance(names.begin(), unavailable); ++i)
-                addTap(MappedInputManager::Button::Down);
-              inputScript.push_back(render("Unavailable UI font highlighted", 4));
-              break;
-            case 1:
-              captureStatusBarScreen("filename-font-unavailable");
-              addTap(MappedInputManager::Button::Confirm);
-              inputScript.push_back(render("Unavailable UI font selected", 4));
-              break;
-            case 2:
-              if (SETTINGS.filenameFallbackFont[0] || renderer.filenameFontId(UI_10_FONT_ID) != UI_10_FONT_ID)
-                fail("Failed font selection changed the previous None choice");
-              captureStatusBarScreen("filename-font-load-error");
-              addTap(MappedInputManager::Button::Confirm);  // Dismiss the error.
-              addTap(MappedInputManager::Button::Confirm);  // Reopen the picker.
-              inputScript.push_back(render("UI font picker retry", 4));
-              break;
-          }
-          --filenameFontPhase;
-          break;
-        }
-        const auto found =
-            std::find_if(names.begin(), names.end(), [&](const auto& entry) { return entry.name == family; });
-        if (found == names.end()) fail("Filename picker lacks selected family");
-        captureStatusBarScreen("filename-font-picker");
-        for (int i = 0; i < std::distance(names.begin(), found); ++i) addTap(MappedInputManager::Button::Down);
-        addTap(MappedInputManager::Button::Confirm);
-        inputScript.push_back(render("Filename font applied", 5));
-        break;
-      }
-      case 4: {
-        RenderLock lock;
-        if (std::strcmp(SETTINGS.filenameFallbackFont, family) != 0) fail("Filename selection was not applied");
-        const auto& fonts = renderer.getFontMap();
-        for (int id : {SMALL_FONT_ID, UI_10_FONT_ID, UI_12_FONT_ID}) {
-          const int compositeId = renderer.filenameFontId(id);
-          if (compositeId == id) fail("Filename composite missing");
-          const auto& primary = fonts.at(id);
-          const auto& composite = fonts.at(compositeId);
-          for (auto style : {EpdFontFamily::REGULAR, EpdFontFamily::BOLD}) {
-            EpdGlyph decoded;
-            const auto latin = primary.getGlyphData(decoded, 'A', style);
-            const auto compositeLatin = composite.getGlyphData(decoded, 'A', style);
-            if (!latin.glyph || latin.fontData != primary.getData(style) || latin.fontData != compositeLatin.fontData ||
-                latin.index != compositeLatin.index)
-              fail("Filename font replaced built-in Latin");
-            const auto cjk = composite.getGlyphData(decoded, 0x4e00, style);
-            if (!composite.hasCodepoint(0x4e00) || !cjk.glyph || cjk.fontData == primary.getData(style))
-              fail("Missing CJK fallback glyph");
-            const bool covered = primary.hasCodepoint(0x4e00, style);
-            const auto sharedCjk = primary.getGlyphData(decoded, 0x4e00, style);
-            const int sharedWidth = renderer.getTextWidth(id, "Menu 一 Հայերեն", style);
-            const int aliasWidth = renderer.getTextWidth(compositeId, "Menu 一 Հայերեն", style);
-            // Scalable glyph descriptors rotate through scratch slots; compare
-            // their owning font and measured text, not transient addresses.
-            if (!covered || !sharedCjk.glyph || sharedCjk.fontData != cjk.fontData || sharedWidth != aliasWidth) {
-              LOG_ERR("SMOKE", "UI font %d style %d: covered=%d width=%d/%d", id, int(style), covered, sharedWidth,
-                      aliasWidth);
-              fail("Shared UI font does not measure/draw the fallback");
-            }
-          }
-        }
-        JsonDocument saved;
-        SETTINGS.toJson(saved);
-        saved["filenameFallbackFont"] = std::string(family);  // own bytes before mutating the settings buffer
-        SETTINGS.filenameFallbackFont[0] = '\0';
-        SETTINGS.fromJson(saved.as<JsonVariantConst>());
-        if (std::strcmp(SETTINGS.filenameFallbackFont, family) != 0) fail("Filename JSON round trip failed");
-        captureStatusBarScreen("filename-device-selected");
-        Storage.mkdir("/books/日本語");
-        if (!Storage.writeFile("/books/日本語/Latin 一丁.txt", "Filename font smoke"))
-          fail("Cannot create mixed title");
-        activityManager.replaceActivity(
-            std::make_unique<FileBrowserActivity>(renderer, mappedInputManager, "/books/日本語"));
-        queueStep("Filename mixed browser small", SmokeStep::Start, 8);
-        break;
-      }
-      case 5: {
-        RenderLock lock;
-        captureStatusBarScreen("filename-browser-small");
-        SETTINGS.uiScale = CrossPointSettings::UI_SCALE_LARGE;
-        UITheme::getInstance().reload();
-        activityManager.replaceActivity(
-            std::make_unique<FileBrowserActivity>(renderer, mappedInputManager, "/books/日本語"));
-        queueStep("Filename mixed browser large", SmokeStep::Start, 8);
-        break;
-      }
-      case 6: {
-        RenderLock lock;
-        captureStatusBarScreen("filename-browser-large");
-        RECENT_BOOKS.addOrUpdateBook("/books/日本語/Latin 一丁.txt", "Latin 一丁 日本語", "Author 日本語", "");
-        SETTINGS.uiTheme = CrossPointSettings::LYRA;
-        UITheme::getInstance().reload();
-        activityManager.replaceActivity(std::make_unique<HomeActivity>(renderer, mappedInputManager));
-        queueStep("Filename mixed Home", SmokeStep::Start, 20);
-        break;
-      }
-      case 7: {
-        RenderLock lock;
-        captureStatusBarScreen("filename-home");
-        auto* home = dynamic_cast<HomeActivity*>(activityManager.simulatorCurrentActivity());
-        if (!home) fail("Filename Home missing");
-        home->onFrontlightPanelOpened();
-        SETTINGS.filenameFallbackFont[0] = '\0';
-        filenameFontSystem.ensureLoaded(renderer);
-        home->onFrontlightPanelClosed();
-        queueStep("Filename Home refreshed after None", SmokeStep::Start, 20);
-        break;
-      }
-      case 8: {
-        RenderLock lock;
-        captureStatusBarScreen("filename-home-none");
-        auto* home = dynamic_cast<HomeActivity*>(activityManager.simulatorCurrentActivity());
-        if (!home || renderer.filenameFontId(UI_10_FONT_ID) != UI_10_FONT_ID) fail("Filename None Home mismatch");
-        home->onFrontlightPanelOpened();
-        std::strncpy(SETTINGS.filenameFallbackFont, family, sizeof(SETTINGS.filenameFallbackFont) - 1);
-        if (!filenameFontSystem.ensureLoaded(renderer)) fail("Filename Home reenable failed");
-        home->onFrontlightPanelClosed();
-        queueStep("Filename Home refreshed after selection", SmokeStep::Start, 20);
-        break;
-      }
-      case 9: {
-        RenderLock lock;
-        captureStatusBarScreen("filename-home-reenabled");
-        SETTINGS.librarySortMethod = 4;  // Recently Read includes TXT fixtures
-        SETTINGS.libraryUseMetadata = 1;
-        SETTINGS.libraryShowTxt = 1;
-        SETTINGS.libraryHideFinishedBooks = 0;
-        activityManager.replaceActivity(std::make_unique<LibraryActivity>(renderer, mappedInputManager));
-        queueStep("Filename mixed Library", SmokeStep::Start, 12);
-        break;
-      }
-      case 10: {
-        RenderLock lock;
-        captureStatusBarScreen("filename-library");
-        activityManager.simulatorCurrentActivity()->startActivityForResult(
-            std::make_unique<StatsUploadActivity>(renderer, mappedInputManager), [](const ActivityResult&) {});
-        queueStep("UI font remains available to network child", SmokeStep::Start, 5);
-        break;
-      }
-      case 11: {
-        RenderLock lock;
-        if (!renderer.getFontMap().at(UI_10_FONT_ID).hasCodepoint(0x4e00))
-          fail("Network child lost translated UI fallback");
-        captureStatusBarScreen("ui-translated-network");
-        addTap(MappedInputManager::Button::Back);
-        inputScript.push_back(render("Filename Library restored after network child", 6));
-        inputScript.push_back(assertActivity("Library"));
-        break;
-      }
-      case 12: {
-        RenderLock lock;
-        if (renderer.filenameFontId(UI_10_FONT_ID) == UI_10_FONT_ID) fail("Network child return lost filename font");
-        captureStatusBarScreen("filename-library-after-network");
-        sdFontSystem.releaseForNetwork(renderer);
-        if (!renderer.getFontMap().at(UI_10_FONT_ID).hasCodepoint(0x4e00))
-          fail("Network release removed shared UI glyphs");
-        filenameFontSystem.suspend(renderer);
-        filenameFontSystem.suspend(renderer);
-        filenameFontSystem.resume();
-        if (filenameFontSystem.ensureLoaded(renderer) || renderer.getFontMap().at(UI_10_FONT_ID).hasCodepoint(0x4e00))
-          fail("Nested storage suspension reloaded UI font");
-        filenameFontSystem.resume();
-        if (!filenameFontSystem.ensureLoaded(renderer)) fail("UI font failed after storage release");
-        const auto identity = filenameFontSystem.fingerprint();
-        sdFontSystem.releaseLoadedFont(renderer);
-        if (renderer.filenameFontId(UI_10_FONT_ID) == UI_10_FONT_ID || filenameFontSystem.fingerprint() != identity)
-          fail("Reader font release changed filename fallback");
-        // Simulate direct entry after a cold resume/network release: reader
-        // metadata screens must load their own fallback, without visiting Home.
-        SETTINGS.uiScale = CrossPointSettings::UI_SCALE_SMALL;
-        UITheme::getInstance().reload();
-        filenameFontSystem.release(renderer);
-        auto epub = std::make_shared<Epub>(std::getenv("CROSSINK_SIMULATOR_SMOKE_BOOK"), "/.crosspoint");
-        if (!epub->load()) fail("Metadata EPUB could not load");
-        activityManager.replaceActivity(std::make_unique<EpubReaderChapterSelectionActivity>(
-            renderer, mappedInputManager, epub, epub->getPath(), 0));
-        queueStep("Metadata chapters after cold entry", SmokeStep::Start, 8);
-        break;
-      }
-      case 13: {
-        RenderLock lock;
-        if (renderer.filenameFontId(UI_10_FONT_ID) == UI_10_FONT_ID) fail("Chapter entry did not load fallback");
-        captureStatusBarScreen("metadata-chapters-small");
-        SETTINGS.uiScale = CrossPointSettings::UI_SCALE_LARGE;
-        UITheme::getInstance().reload();
-        auto epub = std::make_shared<Epub>(std::getenv("CROSSINK_SIMULATOR_SMOKE_BOOK"), "/.crosspoint");
-        if (!epub->load()) fail("Large metadata EPUB could not load");
-        activityManager.replaceActivity(std::make_unique<EpubReaderChapterSelectionActivity>(
-            renderer, mappedInputManager, epub, epub->getPath(), 0));
-        queueStep("Metadata chapters large", SmokeStep::Start, 6);
-        break;
-      }
-      case 14: {
-        RenderLock lock;
-        captureStatusBarScreen("metadata-chapters-large");
-        if (!BOOKMARKS.loadForBook("/books/metadata.epub", "Metadata", "Author", "epub"))
-          fail("Metadata bookmark store failed");
-        BOOKMARKS.clearAll();
-        BOOKMARKS.addBookmark(0, 0.5f, 1, "Chapter 一 Հայերեն", UINT16_MAX, "Latin title 一 Հայերեն");
-        activityManager.replaceActivity(std::make_unique<EpubReaderBookmarkListActivity>(renderer, mappedInputManager));
-        queueStep("Metadata bookmarks", SmokeStep::Start, 6);
-        break;
-      }
-      case 15: {
-        RenderLock lock;
-        captureStatusBarScreen("metadata-bookmarks");
-        if (!CLIPPINGS.loadForBook("/books/metadata.epub", "Latin 一 Հայերեն", "Author", "epub"))
-          fail("Metadata clipping store failed");
-        if (CLIPPINGS.addClipping(0, 0, 0, 1, 0, 4, 5, "Chapter 一 Հայերեն", 0,
-                                  "Latin excerpt 一 Հայերեն with more words for wrapping.", 0,
-                                  0) != ClippingStore::AddResult::Added)
-          fail("Metadata clipping fixture failed");
-        activityManager.replaceActivity(std::make_unique<EpubReaderClippingListActivity>(renderer, mappedInputManager));
-        queueStep("Metadata clippings", SmokeStep::Start, 6);
-        break;
-      }
-      case 16: {
-        RenderLock lock;
-        captureStatusBarScreen("metadata-clippings");
-        addTap(MappedInputManager::Button::Confirm);
-        inputScript.push_back(render("Metadata clipping detail", 6));
-        break;
-      }
-      case 17: {
-        RenderLock lock;
-        captureStatusBarScreen("metadata-clipping-detail");
-        activityManager.replaceActivity(
-            std::make_unique<XtcReaderMenuActivity>(renderer, mappedInputManager, "Latin book title 一 Հայերեն", true,
-                                                    false, true, true, 0, ReaderTimeLeftLabels{}));
-        queueStep("Metadata book menu", SmokeStep::Start, 6);
-        break;
-      }
-      case 18: {
-        RenderLock lock;
-        captureStatusBarScreen("metadata-book-menu");
-        SETTINGS.filenameFallbackFont[0] = '\0';
-        filenameFontSystem.ensureLoaded(renderer);
-        activityManager.simulatorCurrentActivity()->requestUpdate();
-        queueStep("Metadata book menu without fallback", SmokeStep::Start, 6);
-        break;
-      }
-      case 19: {
-        RenderLock lock;
-        captureStatusBarScreen("metadata-book-menu-none");
-        std::strcpy(SETTINGS.filenameFallbackFont, "Missing Family");
-        if (filenameFontSystem.ensureLoaded(renderer) || renderer.filenameFontId(UI_10_FONT_ID) != UI_10_FONT_ID ||
-            std::strcmp(SETTINGS.filenameFallbackFont, "Missing Family") != 0)
-          fail("Missing family did not recover safely");
-        std::strncpy(SETTINGS.filenameFallbackFont, family, sizeof(SETTINGS.filenameFallbackFont) - 1);
-        if (!filenameFontSystem.ensureLoaded(renderer)) fail("Filename reload failed");
-        SETTINGS.filenameFallbackFont[0] = '\0';
-        if (!filenameFontSystem.ensureLoaded(renderer) || renderer.filenameFontId(UI_10_FONT_ID) != UI_10_FONT_ID)
-          fail("None did not remove filename fallback");
-        if (renderer.getFontMap().at(UI_10_FONT_ID).hasCodepoint(0x4e00))
-          fail("None left shared UI fallback registered");
-        // Settings must load the shared UI font even without a Home/Library
-        // visit. --language-file can add missing characters to these labels.
-        std::strncpy(SETTINGS.filenameFallbackFont, family, sizeof(SETTINGS.filenameFallbackFont) - 1);
-        SETTINGS.uiScale = CrossPointSettings::UI_SCALE_SMALL;
-        UITheme::getInstance().reload();
-        activityManager.replaceActivity(std::make_unique<SettingsActivity>(renderer, mappedInputManager));
-        queueStep("Translated Settings cold entry", SmokeStep::Start, 6);
-        break;
-      }
-      case 20: {
-        RenderLock lock;
-        if (!renderer.getFontMap().at(UI_10_FONT_ID).hasCodepoint(0x4e00))
-          fail("Cold Settings entry did not load UI font");
-        captureStatusBarScreen("ui-translated-settings-small");
-        SETTINGS.uiScale = CrossPointSettings::UI_SCALE_LARGE;
-        UITheme::getInstance().reload();
-        activityManager.replaceActivity(std::make_unique<SettingsActivity>(renderer, mappedInputManager));
-        queueStep("Translated Settings large", SmokeStep::Start, 6);
-        break;
-      }
-      case 21: {
-        RenderLock lock;
-        captureStatusBarScreen("ui-translated-settings-large");
-        activityManager.simulatorCurrentActivity()->startActivityForResult(
-            std::make_unique<UsbDriveActivity>(renderer, mappedInputManager), [](const ActivityResult&) {});
-        queueStep("USB Drive suspends UI font", SmokeStep::Start, 6);
-        break;
-      }
-      case 22: {
-        RenderLock lock;
-        if (renderer.getFontMap().at(UI_10_FONT_ID).hasCodepoint(0x4e00) || filenameFontSystem.ensureLoaded(renderer))
-          fail("USB Drive reopened UI font while storage is handed off");
-        activityManager.popActivity();
-        queueStep("Translated Settings restored after USB", SmokeStep::Start, 6);
-        break;
-      }
-      case 23: {
-        RenderLock lock;
-        if (!renderer.getFontMap().at(UI_10_FONT_ID).hasCodepoint(0x4e00))
-          fail("Settings return did not restore UI fallback");
-        captureStatusBarScreen("ui-translated-settings-after-usb");
-        activityManager.simulatorCurrentActivity()->startActivityForResult(
-            std::make_unique<CrossPointWebServerActivity>(renderer, mappedInputManager), [](const ActivityResult&) {});
-        queueStep("File Transfer child keeps UI font suspended", SmokeStep::Start, 6);
-        break;
-      }
-      case 24: {
-        RenderLock lock;
-        if (renderer.getFontMap().at(UI_10_FONT_ID).hasCodepoint(0x4e00) || filenameFontSystem.ensureLoaded(renderer))
-          fail("File Transfer child reloaded the selected UI font");
-        addTap(MappedInputManager::Button::Back);
-        inputScript.push_back(render("Home restored after File Transfer cancellation", 8));
-        break;
-      }
-      case 25: {
-        RenderLock lock;
-        if (!activityManager.simulatorCurrentActivity()->isHomeActivity() ||
-            !renderer.getFontMap().at(UI_10_FONT_ID).hasCodepoint(0x4e00))
-          fail("File Transfer exit did not restore UI fallback");
-        SETTINGS.filenameFallbackFont[0] = '\0';
-        filenameFontSystem.ensureLoaded(renderer);
-        for (int id : {SMALL_FONT_ID, UI_10_FONT_ID, UI_12_FONT_ID}) {
-          if (renderer.getFontMap().at(id).hasCodepoint(0x4e00)) fail("None retained borrowed UI glyphs");
-        }
-        LOG_INF("SMOKE",
-                "Simulator smoke test passed: filename picker, mixed Latin/CJK, both UI sizes, Library, Home refresh, "
-                "chapter lists, bookmarks, clippings, reader-menu titles, cold entry, persistence, storage "
-                "suspension, network labels, shared UI fonts, Settings return and reader independence");
-        std::_Exit(0);
-      }
-    }
-#else
-    fail("Filename font smoke requires S3 scalable fonts");
-#endif
   }
 
   void tickHyphenation() {
@@ -9305,10 +8105,6 @@ class SimulatorSmokeTest {
       tickHyphenation();
       return;
     }
-    if (std::getenv("CROSSINK_SIMULATOR_SMOKE_FILENAME_FONT")) {
-      tickFilenameFont();
-      return;
-    }
     if (tickUpstreamFeatureSmokeTest()) return;
     if (tickAssetDownloadSmokeTest()) return;
     if (tickOpdsCatalogSmokeTest()) return;
@@ -9334,10 +8130,6 @@ class SimulatorSmokeTest {
       tickReleaseNotes();
       return;
     }
-    if (std::getenv("CROSSINK_SIMULATOR_SMOKE_FILE_BROWSER_SYNC_RETURN")) {
-      tickFileBrowserSyncReturn();
-      return;
-    }
 
     switch (step) {
       case SmokeStep::Start:
@@ -9359,16 +8151,6 @@ class SimulatorSmokeTest {
           }
           activityManager.goToReader(book, true);
           queueStep("Reader fixture", SmokeStep::Reader, 8);
-          break;
-        }
-        if (std::getenv("CROSSINK_SIMULATOR_SMOKE_READER_TOP_DRAWER")) {
-          activityManager.goToReader(std::getenv("CROSSINK_SIMULATOR_SMOKE_BOOK"), true);
-          queueStep("Reader before top drawer", SmokeStep::Reader, 12);
-          break;
-        }
-        if (std::getenv("CROSSINK_SIMULATOR_SMOKE_HOME_SWIPE")) {
-          buildHomeSwipeScript();
-          step = SmokeStep::ReaderInput;
           break;
         }
         if (std::getenv("CROSSINK_KOSYNC_SETTINGS_UI")) {
@@ -9658,12 +8440,8 @@ class SimulatorSmokeTest {
               inputScript.push_back(assertActivity("StatsUpload"));
             }
           }
-          if (std::getenv("CROSSINK_READING_TEST_DONE_TOUCH")) {
-            fail("Touch Back test requires a touch simulator");
-          } else {
-            addTap(std::getenv("CROSSINK_READING_TEST_DONE_CONFIRM") ? MappedInputManager::Button::Confirm
-                                                                     : MappedInputManager::Button::Back);
-          }
+          addTap(std::getenv("CROSSINK_READING_TEST_DONE_CONFIRM") ? MappedInputManager::Button::Confirm
+                                                                   : MappedInputManager::Button::Back);
           inputScript.push_back(assertActivity("Home"));
           step = SmokeStep::ReaderInput;
           break;
@@ -9691,26 +8469,6 @@ class SimulatorSmokeTest {
           step = SmokeStep::ReaderInput;
           break;
         }
-#if CROSSINK_SCALABLE_FONTS
-        if (std::getenv("CROSSINK_SIMULATOR_SMOKE_TEXT_DARKNESS")) {
-          if (!ReaderDrawerLayoutSmokeTest::verifyTextDarkness(
-                  [&](const std::string& name) { captureStatusBarScreen(name.c_str()); }))
-            fail("Text darkness persistence, menu or glyph comparison failed");
-          LOG_INF("SMOKE", "Simulator smoke test passed: text darkness");
-          std::_Exit(0);
-        }
-        if (std::getenv("CROSSINK_SIMULATOR_SMOKE_CSS_TOGGLE")) {
-          verifyCssToggle();
-          verifyCssPartialRetry();
-          LOG_INF("SMOKE", "Simulator smoke test passed: CSS toggle");
-          std::_Exit(0);
-        }
-        if (std::getenv("CROSSINK_SIMULATOR_SMOKE_PUBLISHER_FONTS")) {
-          verifyPublisherFonts();
-          LOG_INF("SMOKE", "Simulator smoke test passed: publisher fonts");
-          std::_Exit(0);
-        }
-#endif
         if (std::getenv("CROSSINK_SIMULATOR_SMOKE_FONT_RECOVERY")) {
           // A catalog-only fixture: the detail allocation fails before the
           // deliberately invalid font bytes are opened.
@@ -9868,203 +8626,6 @@ class SimulatorSmokeTest {
         verifyReaderControlsSettings();
         verifyStatusBarSettings();
         verifyMixedPageGestures();
-#if CROSSINK_SCALABLE_FONTS
-        verifyBlockFontSizes(sdFontSystem.ensureBuiltInReaderFont(renderer));
-        if (const char* family = std::getenv("CROSSINK_SIMULATOR_SMOKE_FONT_FAMILY")) {
-          // Exercise the production registry, adapter, size cache, and dictionary
-          // handoff before the normal reader navigation smoke sequence.
-          sdFontSystem.ensureRegistry();
-          sdFontSystem.releaseRegistry();
-          sdFontSystem.ensureRegistry();
-          for (const auto& summary : sdFontSystem.registry().getFamilies()) {
-            if (!summary.files.empty()) fail("Font names eagerly loaded detail paths");
-          }
-          const auto* info = sdFontSystem.registry().findFamily(family);
-          if (!info || !info->isScalable()) fail("TTF family not discovered: %s", family);
-          const auto picker = buildFontFamilySetting(&sdFontSystem.registry());
-          const std::string expectedLabel = std::string(family) + " (8-22pt)";
-          const auto item = std::find(picker.enumStringValues.begin(), picker.enumStringValues.end(), expectedLabel);
-          if (item == picker.enumStringValues.end()) fail("TTF family missing from picker: %s", family);
-          picker.valueSetter(static_cast<uint8_t>(item - picker.enumStringValues.begin()));
-          if (std::strcmp(SETTINGS.sdFontFamilyName, family) != 0) fail("TTF picker selected the wrong family");
-          SETTINGS.readerFontPointSize = 12;
-          sdFontSystem.ensureLoaded(renderer);
-          const int original = SETTINGS.getReaderFontId();
-          verifyBlockFontSizes(original);
-          const TtfRenderProfile initialProfile = TTF_RENDER_PROFILES.profileFor(family);
-          TtfRenderProfile nativeProfile = initialProfile;
-          nativeProfile.hinting = 1;  // TtfRenderProfile: Native
-          nativeProfile.interpreter = 0;
-          if (!TTF_RENDER_PROFILES.setProfile(family, nativeProfile)) fail("TTF native profile was not persisted");
-          if (!sdFontSystem.reloadActiveScalableFamily(renderer, family)) fail("TTF native profile reload failed");
-          const int nativeId = SETTINGS.getReaderFontId();
-          if (nativeId == original || nativeId == SETTINGS.getBuiltInReaderFontId())
-            fail("TTF native profile did not replace the resident font identity");
-          if (!TTF_RENDER_PROFILES.setProfile(family, initialProfile)) fail("TTF initial profile was not restored");
-          if (!sdFontSystem.reloadActiveScalableFamily(renderer, family)) fail("TTF initial profile reload failed");
-          if (SETTINGS.getReaderFontId() != original) fail("TTF profile round trip changed font identity");
-          if (ReaderUtils::shouldShowFontPreviewLoading(family)) {
-            fail("Resident TTF family incorrectly requests loading feedback");
-          }
-          sdFontSystem.releaseLoadedFont(renderer);
-          if (!ReaderUtils::shouldShowFontPreviewLoading(family)) {
-            fail("Released TTF family suppressed loading feedback");
-          }
-          sdFontSystem.ensureLoaded(renderer);
-          if (ReaderUtils::shouldShowFontPreviewLoading(family)) {
-            fail("Reloaded TTF family incorrectly requests loading feedback");
-          }
-          sdFontSystem.releaseRegistry();
-          if (!ReaderUtils::shouldShowFontPreviewLoading(family)) {
-            fail("Released TTF catalog suppressed loading feedback");
-          }
-          sdFontSystem.ensureRegistry();
-          if (ReaderUtils::shouldShowFontPreviewLoading(family)) {
-            fail("Reloaded TTF catalog incorrectly requests loading feedback");
-          }
-          sdFontSystem.markRegistryDirty();
-          if (!ReaderUtils::shouldShowFontPreviewLoading(family)) {
-            fail("Dirty TTF family suppressed loading feedback");
-          }
-          sdFontSystem.ensureLoaded(renderer);
-          if (ReaderUtils::shouldShowFontPreviewLoading(family)) {
-            fail("Reloaded dirty TTF family incorrectly requests loading feedback");
-          }
-          SETTINGS.readerFontPointSize = 22;
-          sdFontSystem.releaseRegistry();
-          if (ReaderUtils::changeReaderFontSizeWithFeedback(renderer, true, FontSizeStepMode::Clamp) ||
-              SETTINGS.readerFontPointSize != 22)
-            fail("Cold resize at maximum size did not remain clamped");
-          SETTINGS.readerFontPointSize = 12;
-          sdFontSystem.releaseRegistry();
-          if (!ReaderUtils::changeReaderFontSizeWithFeedback(renderer, true, FontSizeStepMode::Clamp) ||
-              SETTINGS.readerFontPointSize != 13)
-            fail("Resize did not lazily reload indexed SD sizes");
-          sdFontSystem.ensureLoaded(renderer);
-          if (!ReaderUtils::changeReaderFontSizeWithFeedback(renderer, false, FontSizeStepMode::Clamp) ||
-              SETTINGS.readerFontPointSize != 12)
-            fail("Reverse resize did not use indexed sizes");
-          sdFontSystem.ensureLoaded(renderer);
-          if (original == SETTINGS.getBuiltInReaderFontId()) fail("TTF activation fell back");
-          for (uint8_t points : {uint8_t(14), uint8_t(12)}) {
-            SETTINGS.readerFontPointSize = points;
-            sdFontSystem.ensureLoaded(renderer);
-            if (SETTINGS.getReaderFontId() == SETTINGS.getBuiltInReaderFontId()) fail("TTF size activation failed");
-          }
-          if (SETTINGS.getReaderFontId() != original) fail("TTF size identity changed on reuse");
-          if (std::getenv("CROSSINK_SIMULATOR_SMOKE_ISOLATED_FONTS")) {
-            // A clean resize must use resident metadata, even with the cache temporarily unavailable.
-            namespace fs = std::filesystem;
-            fs::rename("fs_/.crosspoint/font-catalog.bin", "fs_/.crosspoint/font-catalog.saved");
-            if (!ReaderUtils::changeReaderFontSizeWithFeedback(renderer, true, FontSizeStepMode::Clamp))
-              fail("Clean resize failed");
-            sdFontSystem.ensureLoaded(renderer);
-            if (fs::exists("fs_/.crosspoint/font-catalog.bin")) fail("Clean resize reread/rebuilt the index");
-            fs::rename("fs_/.crosspoint/font-catalog.saved", "fs_/.crosspoint/font-catalog.bin");
-            if (!ReaderUtils::changeReaderFontSizeWithFeedback(renderer, false, FontSizeStepMode::Clamp))
-              fail("Clean reverse resize failed");
-            sdFontSystem.ensureLoaded(renderer);
-          }
-          const auto dictionary = sdFontSystem.activateDictionaryFont(renderer, family, 16);
-          if (!dictionary.usingDictionaryFont) fail("TTF dictionary activation failed");
-          if (sdFontSystem.restoreReaderFont(renderer) != original) fail("TTF reader restoration changed identity");
-          // Cold dictionary activation has no persistent book-layout identity.
-          // Restoring that same family must rebuild its normal reader identity.
-          sdFontSystem.releaseLoadedFont(renderer);
-          const auto temporaryDictionary = sdFontSystem.activateDictionaryFont(renderer, family, 12);
-          if (!temporaryDictionary.usingDictionaryFont || temporaryDictionary.fontId == original)
-            fail("Cold TTF dictionary did not use a temporary identity");
-          const auto reusedDictionary = sdFontSystem.activateDictionaryFont(renderer, family, 12);
-          if (reusedDictionary.fontId != temporaryDictionary.fontId)
-            fail("Active TTF dictionary family was not reused");
-          if (sdFontSystem.restoreReaderFont(renderer) != original)
-            fail("Temporary dictionary identity escaped into reader restoration");
-          sdFontSystem.releaseLoadedFont(renderer);
-          if (!sdFontSystem.activateDictionaryFont(renderer, family, 12).usingDictionaryFont)
-            fail("Cold TTF dictionary reload failed");
-          sdFontSystem.ensureLoaded(renderer);
-          if (SETTINGS.getReaderFontId() != original)
-            fail("Reader ensureLoaded reused a temporary dictionary identity");
-          sdFontSystem.releaseLoadedFont(renderer);
-          sdFontSystem.ensureLoaded(renderer);
-          if (SETTINGS.getReaderFontId() != original) fail("TTF reload changed identity");
-          if (std::getenv("CROSSINK_SIMULATOR_SMOKE_ISOLATED_FONTS")) {
-            namespace fs = std::filesystem;
-            // The runner provides disposable copies; never mutate a user's SD tree.
-            const auto* current = sdFontSystem.registry().findFamily(family);
-            const std::string firstPath = "fs_" + current->files.front().path;
-            fs::copy("fs_/fonts", "fs_/font-smoke-backup", fs::copy_options::recursive);
-            sdFontSystem.releaseLoadedFont(renderer);
-            // Budget failures must preserve selection, release partial faces,
-            // and permit a subsequent valid load without stale renderer IDs.
-            const auto originalBytes = fs::file_size(firstPath);
-            fs::resize_file(firstPath, HalScalableFont::MaxFileBytes + 1);
-            sdFontSystem.ensureLoaded(renderer);
-            if (SETTINGS.getReaderFontId() != SETTINGS.getBuiltInReaderFontId() ||
-                std::strcmp(SETTINGS.sdFontFamilyName, family) != 0)
-              fail("Oversized TTF file did not preserve selection and fall back");
-            fs::resize_file(firstPath, originalBytes);
-            if (current->files.size() == 4) {
-              for (const auto& face : current->files) fs::resize_file("fs_" + face.path, HalScalableFont::MaxFileBytes);
-              sdFontSystem.ensureLoaded(renderer);
-              if (SETTINGS.getReaderFontId() != SETTINGS.getBuiltInReaderFontId() ||
-                  std::strcmp(SETTINGS.sdFontFamilyName, family) != 0)
-                fail("Oversized TTF family did not preserve selection and fall back");
-              for (const auto& face : current->files) {
-                const fs::path target = "fs_" + face.path;
-                const auto backup = fs::path("fs_/font-smoke-backup") / fs::relative(target, "fs_/fonts");
-                fs::copy_file(backup, target, fs::copy_options::overwrite_existing);
-              }
-            }
-            sdFontSystem.ensureLoaded(renderer);
-            if (SETTINGS.getReaderFontId() != original) fail("TTF budget failure did not recover");
-            sdFontSystem.releaseLoadedFont(renderer);
-            {
-              std::ofstream changed(firstPath, std::ios::binary | std::ios::app);
-              changed.put('X');
-            }
-            sdFontSystem.markRegistryDirty();
-            sdFontSystem.refreshIfDirty();  // A picker must not consume the active-font reload signal.
-            sdFontSystem.ensureLoaded(renderer);
-            if (SETTINGS.getReaderFontId() == original ||
-                SETTINGS.getReaderFontId() == SETTINGS.getBuiltInReaderFontId())
-              fail("TTF replacement did not change content identity");
-            sdFontSystem.releaseLoadedFont(renderer);
-            // Reproduce the source location without interpreting font metadata as a path.
-            const fs::path sourceFolder = fs::path(firstPath).parent_path();
-            const fs::path duplicateFolder = sourceFolder == fs::path("fs_/fonts")
-                                                 ? fs::path("fs_/.fonts")
-                                                 : fs::path("fs_/.fonts") / sourceFolder.filename();
-            fs::create_directories(duplicateFolder);
-            fs::copy_file(firstPath, duplicateFolder / "duplicate.ttf", fs::copy_options::overwrite_existing);
-            constexpr const char* separateFamily = "TTF Smoke Separate Family";
-            const fs::path separateFolder = fs::path("fs_/fonts") / separateFamily;
-            fs::create_directories(separateFolder);
-            fs::copy_file(firstPath, separateFolder / "same-metadata.ttf");
-            sdFontSystem.markRegistryDirty();
-            sdFontSystem.refreshIfDirty();
-            if (!sdFontSystem.registry().findFamily(separateFamily)) fail("TTF folder name was ignored");
-            FontInstaller installer(sdFontSystem.registry());
-            if (installer.deleteFamily(family) != FontInstaller::Error::OK) fail("TTF family deletion failed");
-            sdFontSystem.markRegistryDirty();
-            sdFontSystem.ensureLoaded(renderer);
-            sdFontSystem.refreshIfDirty();
-            if (sdFontSystem.registry().findFamily(family) || SETTINGS.sdFontFamilyName[0])
-              fail("Deleted TTF family reappeared from duplicate files");
-            if (!sdFontSystem.registry().findFamily(separateFamily) ||
-                !fs::exists(separateFolder / "same-metadata.ttf"))
-              fail("Deleting TTF family removed a different folder with the same metadata");
-            fs::remove_all("fs_/fonts");
-            fs::rename("fs_/font-smoke-backup", "fs_/fonts");
-            sdFontSystem.markRegistryDirty();
-            std::snprintf(SETTINGS.sdFontFamilyName, sizeof(SETTINGS.sdFontFamilyName), "%s", family);
-            sdFontSystem.ensureLoaded(renderer);
-            if (SETTINGS.getReaderFontId() != original) fail("Restored TTF content changed identity");
-            LOG_INF("SMOKE", "TTF replacement, duplicate deletion and restoration passed");
-          }
-          LOG_INF("SMOKE", "TTF discovery, size reuse, dictionary and reload passed");
-        }
-#endif
         applyRequestedTheme();
         homeReaderReaderKind = 0;
         homeReaderCancelledMask = 0;
@@ -10836,11 +9397,6 @@ class SimulatorSmokeTest {
           LOG_INF("SMOKE", "Simulator smoke test passed: next chapter prefetch");
           std::_Exit(0);
         }
-        if (std::getenv("CROSSINK_SIMULATOR_SMOKE_READER_TOP_DRAWER")) {
-          buildReaderTopDrawerScript();
-          step = SmokeStep::ReaderInput;
-          break;
-        }
         if (std::getenv("CROSSINK_SIMULATOR_SMOKE_RULED_LINES")) {
           auto* reader = activityManager.simulatorCurrentActivity();
           if (!reader || !reader->isReaderActivity()) fail("Expected a reader page for ruled lines");
@@ -10927,11 +9483,9 @@ class SimulatorSmokeTest {
           LOG_INF("SMOKE", "Simulator smoke test passed: Unicode spaces and EPUB rendering");
           std::_Exit(0);
         }
-#if !CROSSINK_SCALABLE_FONTS
         if (!EpubReaderCompletionSmokeTest::fontReload(
                 *static_cast<EpubReaderActivity*>(activityManager.simulatorCurrentActivity())))
           fail("Bitmap font reload lost live section or reading position");
-#endif
         if (!EpubReaderCompletionSmokeTest::run(
                 *static_cast<EpubReaderActivity*>(activityManager.simulatorCurrentActivity()),
                 captureStatusBarScreen)) {
@@ -11115,10 +9669,6 @@ class SimulatorSmokeTest {
   static int nearbyFileTransferRows() { return SETTINGS.shouldTrackReadingStats() ? 2 : 1; }
 
   unsigned statusBarReaderPass = 0;
-
-  void buildReaderTopDrawerScript() { fail("Reader drawers require a touch simulator"); }
-
-  void buildHomeSwipeScript() { fail("Home swipe checks require a touch simulator"); }
 
   void buildReaderInputScript() {
     inputScript.clear();
@@ -11440,11 +9990,6 @@ class SimulatorSmokeTest {
         if (SETTINGS.disableReaderTouchscreen) fail("Expected reader touchscreen to be enabled");
         break;
       case ScriptActionType::AssertTtfProfileNative:
-#if CROSSINK_SCALABLE_FONTS
-        if (TTF_RENDER_PROFILES.profileFor(SETTINGS.sdFontFamilyName).hinting != 1) {
-          fail("Expected active TTF profile to use native hinting");
-        }
-#endif
         break;
       case ScriptActionType::OpenBackSwipeBrowser:
         activityManager.replaceActivity(std::make_unique<FileBrowserActivity>(
@@ -11563,16 +10108,6 @@ class SimulatorSmokeTest {
       }
       case ScriptActionType::AssertActivity:
         if (!activityManager.isCurrentActivityNamed(action.label)) fail("Expected current activity: %s", action.label);
-        if (std::getenv("CROSSINK_SIMULATOR_SMOKE_READER_TOP_DRAWER")) {
-          if (auto* panel = dynamic_cast<FrontlightPanelActivity*>(activityManager.simulatorCurrentActivity())) {
-            if (panel->simulatorShowsReaderDetails() == Frontlight.present())
-              fail("Reader top drawer did not match frontlight capability");
-          }
-        }
-        if (std::getenv("CROSSINK_SIMULATOR_SMOKE_HOME_SWIPE")) {
-          RenderLock lock;
-          captureStatusBarScreen(action.label);
-        }
         break;
       case ScriptActionType::Render:
         queueStep(action.label, SmokeStep::ReaderInput, action.settleFrames);

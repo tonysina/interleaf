@@ -6,13 +6,6 @@
 #include <cstddef>
 #include <memory>
 
-#if CROSSINK_APP_CAP_TOUCH
-#include <FreeInkApp.h>
-#include <FreeInkUIGfxRenderer.h>
-
-#include <atomic>
-#endif
-
 #include "IntervalSelectionLayout.h"
 #include "MappedInputManager.h"
 #include "activities/Activity.h"
@@ -81,23 +74,6 @@ class IntervalSelectionActivity final : public Activity {
   bool draggingBar = false;
   ButtonNavigator buttonNavigator;
 
-#if CROSSINK_APP_CAP_TOUCH
-  using UiApp = freeink::ui::FreeInkApp<8, 3>;
-  freeink::ui::GfxRendererTarget uiTarget;
-  UiApp app;
-  std::atomic<bool> uiReady{false};
-  bool sliderTapPending = false;
-  bool draggingSlider = false;
-
-  static constexpr freeink::ui::ActionId ACTION_SLIDER = 1;
-  static constexpr freeink::ui::ActionId ACTION_STEP = 2;
-
-  static void sliderScreen(UiApp::ScreenType& screen, void* user);
-  static void onSliderEvent(const freeink::ui::ActionEvent& event, void* user);
-  static void onStepEvent(const freeink::ui::ActionEvent& event, void* user);
-  void buildSliderScreen(UiApp::ScreenType& screen);
-  void formatEndpoint(int endpoint, char* buf, size_t len) const;
-#endif
   Rect pickerHeaderRect() const;
   Rect legacyBarRect() const;
   IntervalSelectionLayout legacyLayout() const;

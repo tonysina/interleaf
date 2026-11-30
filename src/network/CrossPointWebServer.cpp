@@ -2649,11 +2649,7 @@ void CrossPointWebServer::handleFontList() const {
     yield();
   }
 
-#if CROSSINK_SCALABLE_FONTS
-  json.append("],\"ttfSupported\":true,\"maxFamilies\":");
-#else
   json.append("],\"ttfSupported\":false,\"maxFamilies\":");
-#endif
   json.appendUnsigned(SdCardFontRegistry::MAX_SD_FAMILIES);
   json.append("}");
   json.flush();
@@ -2744,15 +2740,6 @@ void CrossPointWebServer::handleFontUploadData() {
 
       // Validate the complete file after closing it; multipart chunks may
       // split the signature at any byte boundary.
-#if CROSSINK_SCALABLE_FONTS
-      const auto& path = fontUpload.filePath;
-      if (fontfiles::isScalable(path.c_str()) &&
-          fontUpload.bytesWritten + fontUpload.bufferPos + upload.currentSize > 2 * 1024 * 1024) {
-        fontUpload.valid = false;
-        LOG_ERR("WEB", "Scalable font exceeds 2 MiB limit");
-        break;
-      }
-#endif
 
       // Buffer writes for efficiency
       size_t remaining = upload.currentSize;

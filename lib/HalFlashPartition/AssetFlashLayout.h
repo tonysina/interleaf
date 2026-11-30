@@ -4,12 +4,8 @@
 #include <cstddef>
 
 #if defined(SIMULATOR)
-// The simulator's scalable-font profiles model PSRAM-equipped readers.
-#if CROSSINK_SCALABLE_FONTS
-#define CROSSINK_SHAPING_FLASH_CACHE 0
-#else
+// The simulator models the C3: shaping tables use the flash cache.
 #define CROSSINK_SHAPING_FLASH_CACHE 1
-#endif
 #elif defined(ESP_PLATFORM)
 #include <BoardConfig.h>
 #define CROSSINK_SHAPING_FLASH_CACHE FREEINK_MCU_C3

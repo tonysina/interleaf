@@ -36,15 +36,6 @@ struct RenderLock {
 };
 #include "activities/ActivityResult.h"
 
-struct ResultActivity {
-  bool ttfRenderingChanged = false;
-  bool finished = false;
-  ActivityResult result;
-  void setResult(ActivityResult value) { result = std::move(value); }
-  void finish() { finished = true; }
-};
-struct SettingsActivity : ResultActivity { void finishToParent(); };
-
 struct Date {
   int value = 0;
   bool isValid() const { return value != 0; }
@@ -151,27 +142,6 @@ struct ReadingSessionJournalStub {
 bool saveReadingSessionCheckpoint(const BookReadingStats&, const GlobalReadingStats&, uint32_t,
                                   const ReadingSessionDates*, const std::string&) { return true; }
 struct Renderer {} renderer;
-struct FontSystem {
-  uint32_t generation = 0;
-  int reloads = 0;
-  uint32_t scalableRenderOptionsGeneration() const { return generation; }
-  bool reloadActiveScalableFamily(Renderer&, const char*) {
-    ++reloads;
-    ++generation;
-    return true;
-  }
-} sdFontSystem;
-struct Activity {
-  int exits = 0;
-  void onExit() { ++exits; }
-};
-struct TtfRenderOptionsActivity : Activity, ResultActivity {
-  Renderer& renderer = ::renderer;
-  std::string family_ = "Serif";
-  bool changed_ = false, reloadHandled_ = false;
-  void onExit();
-  void finishWithResult();
-};
 struct Book {
   bool chapters = true;
   bool hasChapters() const { return chapters; }
@@ -224,8 +194,6 @@ struct ReaderState {
   void requestUpdate() { ++updates; }
 };
 struct EpubReaderActivity : ReaderState {
-  uint32_t ttfRenderGenerationAtPanelOpen = 0;
-  bool pendingTtfRenderRelayout = false;
   void syncStatsTrackingState();
   void commitReadingStatsSession();
   void finalizeReadingStatsOnExit();
@@ -477,34 +445,6 @@ void checkXtcStatsScreenReturn() {
   assert(Stats::diskBook.totalReadingSeconds == 220);
 }
 
-void checkTtfOptionsExit() {
-  for (bool changed : {false, true}) {
-    for (bool unwound : {false, true}) {
-      sdFontSystem.reloads = 0;
-      TtfRenderOptionsActivity options;
-      options.changed_ = changed;
-      if (!unwound) {
-        options.finishWithResult();
-        assert(std::get<TtfRenderOptionsResult>(options.result.data).activeFamilyChanged == changed);
-      }
-      options.onExit();  // A Home/Reader unwind reaches only onExit().
-      assert(options.exits == 1 && sdFontSystem.reloads == (changed ? 1 : 0));
-    }
-  }
-}
-
-void checkTtfReloadDetection() {
-  EpubReaderActivity reader;
-  sdFontSystem.generation = 7;
-  reader.onFrontlightPanelOpened();
-  reader.onFrontlightPanelClosed();
-  assert(!reader.pendingTtfRenderRelayout);
-  reader.onFrontlightPanelOpened();
-  sdFontSystem.generation++;  // Reloaded while the drawer was open, result lost.
-  reader.onFrontlightPanelClosed();
-  assert(reader.pendingTtfRenderRelayout);
-}
-
 // The panel-open snapshot must track earlier resets so a later drawer session
 // without a reset keeps live counters.
 void checkEpubResetSnapshot() {
@@ -522,18 +462,8 @@ void checkEpubResetSnapshot() {
   assert(reader.globalStats.totalReadingSeconds == 400);
 }
 
-int main(int argc, char**) {
-  if (argc > 1) {
-    for (bool changed : {false, true}) {
-      SettingsActivity settings;
-      settings.ttfRenderingChanged = changed;
-      settings.finishToParent();
-      auto result = std::get<TtfRenderOptionsResult>(settings.result.data);
-      assert(settings.finished && result.activeFamilyChanged == changed);
-    }
-    checkTtfOptionsExit();
-    checkTtfReloadDetection();
-  } else {
+int main() {
+  {
     for (bool global : {false, true}) {
       checkStats<EpubReaderActivity>(global);
       checkStats<XtcReaderActivity>(global);
@@ -563,11 +493,7 @@ int main(int argc, char**) {
 
 
 def main():
-    methods = method("src/activities/settings/SettingsActivity.cpp",
-                     "void SettingsActivity::finishToParent()")
-    ttf = "src/activities/settings/TtfRenderOptionsActivity.cpp"
-    methods += method(ttf, "void TtfRenderOptionsActivity::onExit()")
-    methods += method(ttf, "void TtfRenderOptionsActivity::finishWithResult()")
+    methods = ""
     session = "src/activities/reader/ReadingSessionStats.cpp"
     methods += method(session, "void commitReadingSession(")
     methods += method(session, "void importBookStatsEdits(")
@@ -603,8 +529,7 @@ def main():
         subprocess.run(["c++", "-std=c++20", "-I", directory, "-I", str(ROOT / "src"),
                         str(source), "-o", str(binary)], check=True)
         subprocess.run([str(binary)], check=True)
-        subprocess.run([str(binary), "fonts"], check=True)
-    print("PASS: font results and reload detection; stats toggles, daily intervals, exit ordering, drawer reloads, and failed saves")
+    print("PASS: stats toggles, daily intervals, exit ordering, drawer reloads, and failed saves")
 
 
 if __name__ == "__main__":

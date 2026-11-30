@@ -204,7 +204,7 @@ for kind in ('Epub', 'Xtc'):
     print(f'{kind}: production page-turn persistence order passed')
 
 # Inspecting optional-work readiness must not run stateful tap routing. Compile
-# the production peek in touch/button-only and hardware/simulator variants.
+# the production peek in hardware and simulator variants.
 INPUT_FIXTURE = r'''
 #include <array>
 #include <cassert>
@@ -239,16 +239,6 @@ int main(){
   m.gpio.pending=true;assert(m.hasPendingActivity());m.gpio.pending=false;
 #else
   m.simulatorReleased[2]=true;assert(m.hasPendingActivity());m.simulatorReleased[2]=false;
-#if CROSSINK_APP_CAP_TOUCH
-  m.simulatorTouch.releasedThisFrame=true;m.simulatorTouch.longPressFired=true;
-  assert(m.hasPendingActivity());assert(m.hasPendingActivity());
-  assert(m.simulatorTouch.releasedThisFrame && m.simulatorTouch.longPressFired);
-  m.simulatorTouch.releasedThisFrame=false;
-#endif
-#endif
-#if CROSSINK_APP_CAP_TOUCH
-  m.gpio.touchEdge=true;assert(m.hasPendingActivity());m.gpio.touchEdge=false;
-  m.gpio.touchHeld=true;assert(m.hasPendingActivity());m.gpio.touchHeld=false;
 #endif
   assert(!m.hasPendingActivity());
 }
@@ -258,10 +248,8 @@ peek = method((ROOT / 'src/MappedInputManager.cpp').read_text(),
 with tempfile.TemporaryDirectory(prefix='reader-input-peek-') as tmp:
     cpp = Path(tmp) / 'test.cpp'
     cpp.write_text(INPUT_FIXTURE + peek + INPUT_TEST)
-    for touch in (0, 1):
-        for sim in (False, True):
-            exe = Path(tmp) / f'test-{touch}-{sim}'
-            subprocess.run(['c++', '-std=c++20', f'-DCROSSINK_APP_CAP_TOUCH={touch}',
-                            *(['-DSIMULATOR'] if sim else []), str(cpp), '-o', str(exe)], check=True)
-            subprocess.run([str(exe)], check=True)
-print('Input readiness peek: four non-consuming configurations passed')
+    for sim in (False, True):
+        exe = Path(tmp) / f'test-{sim}'
+        subprocess.run(['c++', '-std=c++20', *(['-DSIMULATOR'] if sim else []), str(cpp), '-o', str(exe)], check=True)
+        subprocess.run([str(exe)], check=True)
+print('Input readiness peek: two non-consuming configurations passed')

@@ -104,16 +104,6 @@ void AboutActivity::loop() {
   if (scopePopup.handleInput(mappedInput, [this] { requestUpdate(); })) return;
   if (uiReady) {
     auto input = touchSnapshotFrom(mappedInput);
-#if CROSSINK_APP_CAP_TOUCH
-    // A completed swipe cancels its button press even if a touch backend also
-    // reports a tap at the contact's starting point (the simulator does this).
-    if (mappedInput.wasSwipe() != MappedInputManager::SwipeDir::None) {
-      input.touchPressed = false;
-      input.touchReleased = true;
-      input.touchX = -1;
-      input.touchY = -1;
-    }
-#endif
     if (input.touchPressed || input.touchReleased) {
       const bool wasTouchActive = app.touchActive();
       const auto event = app.route(input);
