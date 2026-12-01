@@ -66,6 +66,21 @@ struct FakeLock {
 
 // Phase 6: the BLE controller hangs when the CPU idles at 10 MHz, so the lock must be held from the start
 // of the radio until it has stopped (interleaf_device5_bufdefaults.log 11:37:09).
+TEST(KeyboardRadioPolicy, CapsLedFollowsCapsLockAndResetsOnANewLink) {
+  keyboardradio::CapsLedSync led;
+  uint8_t report = 0xFF;
+  EXPECT_FALSE(led.update(false, false, report));  // no link: nothing to write
+  EXPECT_TRUE(led.update(true, false, report));    // a new link: turn the light off once
+  EXPECT_EQ(report, 0);
+  EXPECT_FALSE(led.update(true, false, report));  // no change, no write
+  EXPECT_TRUE(led.update(true, true, report));
+  EXPECT_EQ(report, keyboardradio::kLedCapsLock);
+  EXPECT_FALSE(led.update(true, true, report));
+  EXPECT_FALSE(led.update(false, true, report));  // link down
+  EXPECT_TRUE(led.update(true, false, report));   // reconnect: off again
+  EXPECT_EQ(report, 0);
+}
+
 TEST(KeyboardRadioPolicy, HoldsTheCpuLockWhileTheRadioRuns) {
   keyboardradio::CpuLockHold<FakeLock> hold;
   ASSERT_EQ(FakeLock::alive, 0);

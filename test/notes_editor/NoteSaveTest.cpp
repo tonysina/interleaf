@@ -64,3 +64,29 @@ TEST(NoteFiles, BackupTargetOnlyForVisibleNotes) {
   EXPECT_FALSE(note::backupTarget("settings.bin.bak", out, sizeof(out)));
   EXPECT_FALSE(note::backupTarget(".bak", out, sizeof(out)));
 }
+
+TEST(NoteFiles, RenameKeepsTheExtension) {
+  char out[note::kMaxFileNameLen];
+  EXPECT_EQ(note::renameTarget("old_idea.txt", "Shopping List", out, sizeof(out)), note::RenameCheck::Ok);
+  EXPECT_STREQ(out, "shopping_list.txt");
+  EXPECT_EQ(note::renameTarget("draft.md", "  My Draft! ", out, sizeof(out)), note::RenameCheck::Ok);
+  EXPECT_STREQ(out, "my_draft.md");
+}
+
+TEST(NoteFiles, RenameRefusesAnEmptyTitle) {
+  char out[note::kMaxFileNameLen] = "unchanged";
+  EXPECT_EQ(note::renameTarget("a.md", "", out, sizeof(out)), note::RenameCheck::Empty);
+  EXPECT_EQ(note::renameTarget("a.md", " -_!? ", out, sizeof(out)), note::RenameCheck::Empty);
+  EXPECT_STREQ(out, "unchanged");
+}
+
+TEST(NoteFiles, RenameRefusesANameThatDoesNotFit) {
+  char out[note::kMaxFileNameLen];
+  // 43 + ".txt" = 47 bytes + NUL = 48: fits exactly; one more letter does not.
+  const std::string fits(43, 'a');
+  EXPECT_EQ(note::renameTarget("n.txt", fits.c_str(), out, sizeof(out)), note::RenameCheck::Ok);
+  EXPECT_EQ(std::string(out), fits + ".txt");
+  EXPECT_EQ(note::renameTarget("n.txt", (fits + "a").c_str(), out, sizeof(out)), note::RenameCheck::TooLong);
+  const std::string huge(400, 'x');
+  EXPECT_EQ(note::renameTarget("n.md", huge.c_str(), out, sizeof(out)), note::RenameCheck::TooLong);
+}

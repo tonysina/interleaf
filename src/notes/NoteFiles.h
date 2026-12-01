@@ -31,6 +31,12 @@ void filenameToTitle(const char* filename, char* out, size_t maxLen);
 // capped so "<base>_99.md" still fits. Empty when all 99 names are taken.
 void deriveUniqueFilename(const char* title, bool (*exists)(const char* filename), char* out, size_t maxLen);
 
+// The filename a rename to `title` gives the note `oldName`: titleToFilename's rules, but the note keeps its
+// extension (.txt stays .txt). Nothing is cut: Empty when the title has no ASCII letter or digit, TooLong when
+// the name does not fit kMaxFileNameLen (or maxLen).
+enum class RenameCheck : uint8_t { Ok, Empty, TooLong };
+RenameCheck renameTarget(const char* oldName, const char* title, char* out, size_t maxLen);
+
 // "name.md.bak" -> "name.md": true when `name` is the .bak sidecar of a visible note.
 bool backupTarget(const char* name, char* out, size_t maxLen);
 

@@ -9,6 +9,7 @@
 #include <cstring>
 
 #include "DeviceCapabilities.h"
+#include "KeyboardBridge.h"
 #include "KeyboardLayoutSet.h"
 #include "KeyboardTipsLayout.h"
 #include "MappedInputManager.h"
@@ -162,10 +163,54 @@ void KeyboardEntryActivity::onEnter() {
   touchRouter.holdMs = TOUCH_LONG_PRESS_MS;
   touchRouter.overrideHoldMs = TOUCH_DEL_LONG_PRESS_MS;
   interactionsReady = false;
+  btRadio = keyboardbridge::attachedRadio();
+  if (btRadio) {
+    keyboardbridge::setEditorOwnsKeys(true);  // typed keys edit the field instead of moving the selection
+    keyboardradio::KeyEvent k;
+    while (btRadio->popKey(k)) {  // drop the Enter that opened this screen, and anything before it
+    }
+  }
   requestUpdate();
 }
 
-void KeyboardEntryActivity::onExit() { Activity::onExit(); }
+void KeyboardEntryActivity::onExit() {
+  if (btRadio) keyboardbridge::setEditorOwnsKeys(false);
+  btRadio = nullptr;
+  Activity::onExit();
+}
+
+// Bluetooth keyboard in keyboard mode: characters insert at the cursor, Backspace deletes, Left/Right move the
+// cursor, Enter finishes (as the Done key), Esc cancels. True when the activity finished.
+bool KeyboardEntryActivity::takeTypedKeys() {
+  if (!btRadio) return false;
+  btRadio->poll();
+  keyboardradio::KeyEvent k;
+  bool changed = false;
+  while (btRadio->popKey(k)) {
+    using S = keyboardradio::SpecialKey;
+    if (k.ch != 0) {
+      const char typed[2] = {k.ch, '\0'};
+      insertUtf8(typed);
+    } else if (k.special == S::Backspace) {
+      backspaceUtf8();
+    } else if (k.special == S::Left) {
+      cursorPos = utf8Prev(text, cursorPos);
+    } else if (k.special == S::Right) {
+      cursorPos = utf8Next(text, cursorPos);
+    } else if (k.special == S::Enter && text.length() >= minLength) {
+      onComplete(text);
+      return true;
+    } else if (k.special == S::Escape) {
+      onCancel();
+      return true;
+    } else {
+      continue;
+    }
+    changed = true;
+  }
+  if (changed) requestUpdate();
+  return false;
+}
 
 const fui::KeyboardLayout& KeyboardEntryActivity::currentLayout() const {
   if (symbols) return fui::builtinKeyboardLayout(layoutId, shifted, true);
@@ -558,6 +603,7 @@ fui::Rect KeyboardEntryActivity::keyboardRect() const {
 }
 
 void KeyboardEntryActivity::loop() {
+  if (takeTypedKeys()) return;
   if (!cursorMode && mappedInput.wasPressed(MappedInputManager::Button::Up)) {
     upHeld = true;
     upLongHandled = false;

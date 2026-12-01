@@ -65,6 +65,7 @@ static bool simulatorSleepRequested = false;
 // SimulatorInput.h). Single-threaded: producers and consumer all run in the
 // main loop. While off, push() drops everything.
 bool keyboardCapturing = false;
+bool textOwning = false;  // set while the editor or a text field reads typed keys
 struct KeySlot {
   char ch;
   int special;
@@ -76,6 +77,7 @@ int keyQueueCount = 0;
 
 namespace simulatorKeyboard {
 void captureSet(bool enabled) { keyboardCapturing = enabled; }
+void textOwnsKeys(bool owns) { textOwning = owns; }
 bool capturing() { return keyboardCapturing; }
 void push(char ch, int special) {
   if (!keyboardCapturing || keyQueueCount == kKeyQueueSize) return;
@@ -431,6 +433,8 @@ void processSyntheticEvents() {
           special = simulatorKeyboard::Left;
         else if (upper == "RIGHT")
           special = simulatorKeyboard::Right;
+        else if (upper == "CAPSLOCK")
+          special = simulatorKeyboard::CapsLock;
         if (special != simulatorKeyboard::None) {
           simulatorKeyboard::push(0, special);
         } else {
@@ -514,6 +518,15 @@ void HalGPIO::beginFrame() {
   homeKeyLongPressedThisFrame = false;
 }
 
+// SDL's event queue and macOS input handling allocate on the Mac's heap, not the X3's: keep them out of the model.
+// Only the poll itself: the loop bodies run firmware code whose allocations must stay counted.
+static bool isLetterKey(const SDL_Scancode code) { return code >= SDL_SCANCODE_A && code <= SDL_SCANCODE_Z; }
+
+static bool pollSdlEvent(SDL_Event* e) {
+  simulator_heap::BusyScope uncounted;
+  return SDL_PollEvent(e) != 0;
+}
+
 void HalGPIO::update() {
   // Per-frame press/release edges are intentionally NOT cleared here; that
   // happens once per frame in beginFrame(). The firmware calls update() several
@@ -528,9 +541,12 @@ void HalGPIO::update() {
   // HalGPIO owns all SDL event polling so keyboard and quit events are never
   // split between two callers (HalDisplay::presentIfNeeded only renders).
   SDL_Event e;
-  while (SDL_PollEvent(&e) != 0) {
+  while (pollSdlEvent(&e)) {
     if (e.type == SDL_QUIT) {
       quitRequested.store(true);
+    } else if ((e.type == SDL_KEYDOWN || e.type == SDL_KEYUP) && keyboardCapturing && textOwning &&
+               isLetterKey(e.key.keysym.scancode)) {
+      continue;  // typing in the keyboard mode: H, S and P are letters there, not Home, Sleep and Power
     } else if (e.type == SDL_KEYDOWN && !e.key.repeat) {
       if (e.key.keysym.scancode == HOME_KEY_SCANCODE) {
         beginHomeKey();
@@ -543,14 +559,15 @@ void HalGPIO::update() {
       int btn = scancodeToButton(e.key.keysym.scancode);
       // In the keyboard mode a key that reaches the fake radio is turned into button input by
       // keyboardbridge::pump (as a real Bluetooth keyboard's would be): no direct button press for it.
-      if (keyboardCapturing && scancodeToKeyboardSpecial(e.key.keysym.scancode) != simulatorKeyboard::None) btn = -1;
+      if (keyboardCapturing && textOwning &&
+          scancodeToKeyboardSpecial(e.key.keysym.scancode) != simulatorKeyboard::None)
+        btn = -1;
       if (btn >= 0) {
         pressedThisFrame[btn] = true;
         buttonPressTime[btn] = SDL_GetTicks();
       }
-      // Dual delivery: while the keyboard mode captures, the same press also
-      // reaches the fake radio as a special key.
-      if (keyboardCapturing) {
+      // While text is typed, the press reaches the fake radio as a special key instead.
+      if (keyboardCapturing && textOwning) {
         const int special = scancodeToKeyboardSpecial(e.key.keysym.scancode);
         if (special != simulatorKeyboard::None) simulatorKeyboard::push(0, special);
       }
@@ -748,7 +765,7 @@ void HalGPIO::startDeepSleep() {
     }
 
     SDL_Event e;
-    while (SDL_PollEvent(&e) != 0) {
+    while (pollSdlEvent(&e)) {
       if (e.type == SDL_QUIT) {
         quitRequested.store(true);
         return;

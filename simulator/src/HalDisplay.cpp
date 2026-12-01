@@ -32,6 +32,7 @@ static constexpr int SIMULATOR_VISIBLE_PANEL_WIDTH = HalDisplay::DISPLAY_WIDTH -
 static constexpr int SIMULATOR_VISIBLE_PANEL_HEIGHT = HalDisplay::DISPLAY_HEIGHT - (SIMULATOR_BEZEL_INSET * 2);
 static constexpr int SIMULATOR_VISIBLE_WINDOW_WIDTH = SIMULATOR_VISIBLE_PANEL_WIDTH * SIMULATOR_WINDOW_SCALE;
 static constexpr int SIMULATOR_VISIBLE_WINDOW_HEIGHT = SIMULATOR_VISIBLE_PANEL_HEIGHT * SIMULATOR_WINDOW_SCALE;
+static constexpr int SIMULATOR_LEGEND_HEIGHT = 52;  // key legend strip below the portrait panel
 static_assert(SIMULATOR_VISIBLE_PANEL_WIDTH > 0, "Simulator bezel inset is too large for display width");
 static_assert(SIMULATOR_VISIBLE_PANEL_HEIGHT > 0, "Simulator bezel inset is too large for display height");
 
@@ -155,6 +156,10 @@ bool saveRendererBmp(const std::string& path) {
     return false;
   }
 
+  // Keep only the panel rows: the key legend strip below a portrait panel is not part of the screen.
+  if (currentWindowHeight > SIMULATOR_VISIBLE_WINDOW_WIDTH && currentWindowWidth == SIMULATOR_VISIBLE_WINDOW_HEIGHT) {
+    height = height * SIMULATOR_VISIBLE_WINDOW_WIDTH / currentWindowHeight;
+  }
   SDL_Surface* surface = SDL_CreateRGBSurfaceWithFormatFrom(pixels.data(), width, height, 32, width * sizeof(uint32_t),
                                                             SDL_PIXELFORMAT_ARGB8888);
   if (!surface) {
@@ -261,7 +266,83 @@ static bool isPortraitOrientation(GfxRenderer::Orientation orientation) {
 static void getLogicalWindowSize(GfxRenderer::Orientation orientation, int* width, int* height) {
   const bool isPortrait = isPortraitOrientation(orientation);
   *width = isPortrait ? SIMULATOR_VISIBLE_WINDOW_HEIGHT : SIMULATOR_VISIBLE_WINDOW_WIDTH;
-  *height = isPortrait ? SIMULATOR_VISIBLE_WINDOW_WIDTH : SIMULATOR_VISIBLE_WINDOW_HEIGHT;
+  *height = isPortrait ? SIMULATOR_VISIBLE_WINDOW_WIDTH + SIMULATOR_LEGEND_HEIGHT : SIMULATOR_VISIBLE_WINDOW_HEIGHT;
+}
+
+// Key legend under the portrait panel: which Mac key presses which X3 button. A tiny built-in
+// 5x7 font keeps it free of a font library. Window-only: screenshots crop it off.
+static const char* legendGlyph(char c) {
+  switch (c) {
+    case 'A':
+      return "01110100011000111111100011000110001";
+    case 'C':
+      return "01110100011000010000100001000101110";
+    case 'D':
+      return "11110100011000110001100011000111110";
+    case 'E':
+      return "11111100001000011110100001000011111";
+    case 'I':
+      return "01110001000010000100001000010001110";
+    case 'L':
+      return "10000100001000010000100001000011111";
+    case 'N':
+      return "10001110011010110011100011000110001";
+    case 'O':
+      return "01110100011000110001100011000101110";
+    case 'P':
+      return "11110100011000111110100001000010000";
+    case 'R':
+      return "11110100011000111110101001001010001";
+    case 'S':
+      return "01111100001000001110000010000111110";
+    case 'T':
+      return "11111001000010000100001000010000100";
+    case 'U':
+      return "10001100011000110001100011000101110";
+    case 'W':
+      return "10001100011000110101101011010101010";
+    case '<':
+      return "00000001000100011111010000010000000";  // left arrow
+    case '>':
+      return "00000001000001011111000100010000000";  // right arrow
+    case '^':
+      return "00100011101010100100001000010000000";  // up arrow
+    case 'v':
+      return "00000001000010000100101010111000100";  // down arrow
+    case '/':
+      return "00001000100001000100010000100010000";
+    default:
+      return nullptr;
+  }
+}
+
+static void drawLegendText(int x, int y, const char* text, bool centered) {
+  constexpr int px = 2;
+  constexpr int advance = 6 * px;
+  if (centered) x -= (static_cast<int>(strlen(text)) * advance - px) / 2;
+  for (const char* c = text; *c != '\0'; ++c, x += advance) {
+    const char* g = legendGlyph(*c);
+    if (!g) continue;
+    for (int i = 0; i < 35; ++i) {
+      if (g[i] != '1') continue;
+      const SDL_Rect r = {x + (i % 5) * px, y + (i / 5) * px, px, px};
+      SDL_RenderFillRect(sdl_renderer, &r);
+    }
+  }
+}
+
+static void drawKeyLegend() {
+  const int top = SIMULATOR_VISIBLE_WINDOW_WIDTH;  // portrait panel height
+  SDL_SetRenderDrawColor(sdl_renderer, 215, 215, 215, 255);
+  const SDL_Rect strip = {0, top, SIMULATOR_VISIBLE_WINDOW_HEIGHT, SIMULATOR_LEGEND_HEIGHT};
+  SDL_RenderFillRect(sdl_renderer, &strip);
+  SDL_SetRenderDrawColor(sdl_renderer, 0, 0, 0, 255);
+  // Centres of Lyra's four X3 hint buttons (LyraTheme::drawButtonHints wideButtonPositions + 40), less the bezel crop.
+  static constexpr int hintCentres[] = {105, 197, 331, 423};
+  static constexpr const char* frontKeys[] = {"ESC", "RETURN", "<", ">"};
+  for (int i = 0; i < 4; ++i) drawLegendText(hintCentres[i] - SIMULATOR_BEZEL_INSET, top + 8, frontKeys[i], true);
+  drawLegendText(SIMULATOR_VISIBLE_WINDOW_HEIGHT / 2, top + 32, "^ v SIDE   P POWER   S SLEEP", true);
+  SDL_SetRenderDrawColor(sdl_renderer, 0, 0, 0, 255);
 }
 
 static void applyWindowGeometryIfNeeded(GfxRenderer::Orientation orientation) {
@@ -387,6 +468,8 @@ void HalDisplay::refreshDisplay(RefreshMode /*mode*/, bool /*turnOffScreen*/) {
 
 // Called from the main thread (simulator_main.cpp) to push pixels to SDL.
 void HalDisplay::presentIfNeeded() {
+  // SDL's own buffers (render command queue, legend rects) are the Mac's, not the X3's: keep them out of the model.
+  simulator_heap::BusyScope uncounted;
   const bool screenshotDue = hasDueScreenshot();
   if (!pendingPresent.load() && !screenshotDue) return;
   pendingPresent.store(false);
@@ -439,8 +522,9 @@ void HalDisplay::presentIfNeeded() {
   }
 
   if (screenshotDue) {
-    captureDueScreenshots();
+    captureDueScreenshots();  // before the legend: screenshots stay panel-only
   }
+  if (isPortraitOrientation(orientation)) drawKeyLegend();
   SDL_RenderPresent(sdl_renderer);
 }
 

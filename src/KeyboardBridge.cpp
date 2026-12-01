@@ -1,5 +1,9 @@
 #include "KeyboardBridge.h"
 
+#ifdef SIMULATOR
+#include <SimulatorInput.h>
+#endif
+
 namespace keyboardbridge {
 namespace {
 keyboardradio::Radio* attached = nullptr;
@@ -7,11 +11,17 @@ bool editorOwns = false;
 }  // namespace
 
 void attach(keyboardradio::Radio* radio) { attached = radio; }
+void setEditorOwnsKeys(const bool owns) {
+  editorOwns = owns;
+#ifdef SIMULATOR
+  simulatorKeyboard::textOwnsKeys(owns);  // host arrows act as X3 buttons except while text is typed
+#endif
+}
 void detach() {
   attached = nullptr;
-  editorOwns = false;
+  setEditorOwnsKeys(false);
 }
-void setEditorOwnsKeys(const bool owns) { editorOwns = owns; }
+keyboardradio::Radio* attachedRadio() { return attached; }
 
 void pump(const MappedInputManager& input) {
   input.clearInjectedKeys();

@@ -37,6 +37,8 @@ enum class FileBrowserAction : int {
   KeyboardDisconnect = 24,
   KeyboardForget = 25,
   KeyboardCancel = 26,
+  NoteSelect = 27,  // Notes tab note menu: enter selection mode (Rename/Delete reuse the values above)
+  NoteCancel = 28,
 };
 
 class FileBrowserActionActivity final : public Activity {

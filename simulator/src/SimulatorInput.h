@@ -11,8 +11,12 @@ void simulatorWindowPointToPanelNormalized(int windowX, int windowY, float& nx, 
 // parallel: keys that double as button presses are delivered to both.
 namespace simulatorKeyboard {
 // Special key codes, mirroring keyboardradio::SpecialKey; 0 = a character.
-enum : int { None = 0, Enter, Backspace, Tab, Escape, Left, Right, Up, Down };
+// CapsLock is the fake radio's own: it toggles Caps Lock there and never reaches the app.
+enum : int { None = 0, Enter, Backspace, Tab, Escape, Left, Right, Up, Down, CapsLock };
 void captureSet(bool enabled);
+// A note or text field reads typed keys: host arrows, Return and Esc go to the fake keyboard only. Otherwise they
+// press the X3 buttons, exactly as outside the keyboard mode (the legend under the window).
+void textOwnsKeys(bool owns);
 bool capturing();
 // Dropped while capture is off or the queue is full. `ch` = printable ASCII or
 // 0 for a special key.

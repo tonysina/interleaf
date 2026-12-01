@@ -1461,8 +1461,8 @@ void SettingsActivity::toggleCurrentSetting() {
         break;
       case SettingAction::BluetoothKeyboard:
         // The stack needs the minimal-boot heap, so this is a silent restart
-        // into the keyboard mode, like File Transfer.
-        silentRestartToKeyboardMode();
+        // into the keyboard mode, like File Transfer, opened on its Keyboard tab.
+        silentRestartToKeyboardMode(true);
         break;
       case SettingAction::PrepareBooksCharging: {
         static constexpr StrId choices[] = {StrId::STR_SELECT_FOLDER, StrId::STR_OFF};

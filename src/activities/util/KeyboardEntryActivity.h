@@ -10,6 +10,10 @@
 #include "activities/Activity.h"
 #include "util/ButtonNavigator.h"
 
+namespace keyboardradio {
+class Radio;
+}
+
 enum class InputType { Text, Password, Url };
 
 // Text entry on the FreeInkUI keyboard component: the SDK layout tables and
@@ -108,6 +112,9 @@ class KeyboardEntryActivity : public Activity {
 
   void onComplete(std::string text);
   void onCancel();
+  // Keyboard mode: keys typed on the Bluetooth keyboard edit the field (nullptr otherwise).
+  keyboardradio::Radio* btRadio = nullptr;
+  bool takeTypedKeys();
   InputFieldTouchTarget inputFieldTouchTargetFromPoint(int x, int y, size_t& position) const;
   std::string displayTextForCurrentState() const;
   // Advance of s[start, end) measured in place by temporarily null-terminating

@@ -30,6 +30,31 @@ inline constexpr char applyCaps(const bool capsOn, const char ch) {
   return capsOn && letter ? static_cast<char>(ch ^ 0x20) : ch;
 }
 
+// HID LED output report bit for Caps Lock (LED page usage 2; byte layout of the boot keyboard output report).
+inline constexpr uint8_t kLedCapsLock = 0x02;
+
+// Keeps the keyboard's Caps Lock light in step with our Caps Lock state: one write per change, and one on each
+// new link (the keyboard may still show the light from the last link; our state starts off).
+class CapsLedSync {
+ public:
+  // True when `report` must be written to the keyboard now.
+  bool update(const bool linkUp, const bool capsOn, uint8_t& report) {
+    if (!linkUp) {
+      synced_ = false;
+      return false;
+    }
+    if (synced_ && sent_ == capsOn) return false;
+    synced_ = true;
+    sent_ = capsOn;
+    report = capsOn ? kLedCapsLock : 0;
+    return true;
+  }
+
+ private:
+  bool synced_ = false;
+  bool sent_ = false;
+};
+
 // Phase 6 device crash: the idle loop drops the CPU to 10 MHz after 1 s and the BLE controller then stops
 // answering, so a radio must hold HalPowerManager::Lock for as long as it runs. Both radios (device and
 // simulator) start and stop through these two functions, and the host test checks the rule on them.

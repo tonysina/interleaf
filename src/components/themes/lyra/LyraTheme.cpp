@@ -396,15 +396,19 @@ void LyraTheme::drawButtonHints(GfxRenderer& renderer, const char* btn1, const c
   const int* buttonPositions = renderer.getScreenWidth() >= 528 ? wideButtonPositions : narrowButtonPositions;
   const char* labels[] = {btn1, btn2, btn3, btn4};
 
+  // A label wider than the button minus this padding per side widens its button around the same centre
+  // ("Connect" touched the 80 px outline).
+  constexpr int textPad = 10;
   for (int i = 0; i < 4; i++) {
     const int x = UITheme::getHintSafeX(renderer, buttonPositions[i], buttonWidth);
     if (labels[i] != nullptr && labels[i][0] != '\0') {
-      TouchRegistry::getInstance().add(Rect{x, pageHeight - buttonY, buttonWidth, buttonHeight}, i,
-                                       TouchRegistry::Button);
+      const int width = std::max(buttonWidth, renderer.getTextWidth(SMALL_FONT_ID, labels[i]) + 2 * textPad);
+      const int bx = UITheme::getHintSafeX(renderer, buttonPositions[i] - (width - buttonWidth) / 2, width);
+      TouchRegistry::getInstance().add(Rect{bx, pageHeight - buttonY, width, buttonHeight}, i, TouchRegistry::Button);
       // Draw the filled background and border for a FULL-sized button
-      renderer.fillRoundedRect(x, pageHeight - buttonY, buttonWidth, buttonHeight, cornerRadius, Color::White);
-      renderer.drawRoundedRect(x, pageHeight - buttonY, buttonWidth, buttonHeight, 1, cornerRadius, true, true, false,
-                               false, true);
+      renderer.fillRoundedRect(bx, pageHeight - buttonY, width, buttonHeight, cornerRadius, Color::White);
+      renderer.drawRoundedRect(bx, pageHeight - buttonY, width, buttonHeight, 1, cornerRadius, true, true, false, false,
+                               true);
     } else if (labels[i] != nullptr) {
       // The caller restores the background when hints change; only cover the small marker.
       const int smallButtonY = pageHeight - smallButtonHeight - UITheme::getButtonHintsBottomInset(renderer);

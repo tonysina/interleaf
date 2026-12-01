@@ -15,8 +15,8 @@
 // Back on the list leaves the mode (silent restart to home).
 class NotesActivity final : public UiListActivity {
  public:
-  NotesActivity(GfxRenderer& renderer, MappedInputManager& mappedInput)
-      : UiListActivity("Notes", renderer, mappedInput) {}
+  NotesActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, const bool openKeyboardTab = false)
+      : UiListActivity("Notes", renderer, mappedInput), tab(openKeyboardTab ? Tab::Keyboard : Tab::Notes) {}
 
   void onEnter() override;
   void onExit() override;
@@ -54,6 +54,15 @@ class NotesActivity final : public UiListActivity {
   void statusValue(char* out, size_t len) const;
   void openNewNote();
   void openNoteFile(int row);
+  // Note row actions (Library pattern: hold Select, or a long press, opens the popup).
+  void showNoteMenu(int idx, bool fromHold);
+  void confirmDeleteNote(int idx);
+  void confirmDeleteTicked();
+  void deleteTicked();
+  void startRename(int idx);
+  void renameNote(int idx, const std::string& title);
+  void setSelecting(bool on);
+  int tickedCount() const;
   void activatePairingRow(int index);
   void connectTo(const char* addr);
   void showKeyboardMenu(int index);
@@ -72,6 +81,10 @@ class NotesActivity final : public UiListActivity {
 
   note::ListEntry notes[kMaxNotes] = {};
   int noteCount = 0;
+  // Selection mode ("Select notes"): row 0 is Delete, note rows carry tick boxes.
+  bool selecting = false;
+  bool ticked[kMaxNotes] = {};
+  bool holdHandled = false;  // the held Select opened the popup; its release is not an Open
 
   // Radio status surfaced by render; mirrors 4b's KeyboardActivity.
   uint32_t passkey = 0;

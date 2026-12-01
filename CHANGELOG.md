@@ -7,6 +7,7 @@
 ### Added
 
 - Add **Notes** on the home screen: a Bluetooth-keyboard notes mode with a notes list (newest first) and a word-wrapped editor for `/notes`. New notes save as `.md` named after their first line; existing `.txt` notes open and save in place. Notes autosave after 10 s of idle, at most every 3 s on a paragraph break, and on leaving the editor; keyboard pairing stays reachable from the notes list.
+- Notes: hold Select on a note for Rename, Delete and Select notes (tick several notes and delete them together); Markdown notes show an `md` tag; the Notes and Keyboard tabs say what to do when they are empty; the keyboard's Caps Lock light follows Caps Lock; a typed name goes straight into the Rename field.
 - Add a Bluetooth keyboard mode: pair and type from a BLE keyboard, with passkey pairing, bonded-keyboard reconnect, and a type-to-test screen. Reach it from **Bluetooth keyboard** in System settings.
 - Add 18 pt and 20 pt sizes for the built-in Lexend Deca and Bitter reading fonts.
 - Show the configured book or chapter time remaining beside book progress in the reader drawer and button menu.
@@ -28,6 +29,7 @@
 
 ### Fixed
 
+- Button hints wider than their button ("Connect", "« Cancel") get a wider outline instead of touching it.
 - Clear the DNS cache safely when Wi-Fi addresses change to prevent a possible crash.
 - Preserve the original line breaks and indentation in EPUB preformatted text, such as shaped poems.
 - Stay in the selected chapter when following EPUB Contents links, including links to positions within a chapter.

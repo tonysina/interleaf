@@ -13,6 +13,7 @@
 #include <esp_heap_caps.h>
 #include <unistd.h>
 
+#include <cstdlib>
 #include <cstring>
 
 namespace keyboardradio {
@@ -130,7 +131,9 @@ class FakeRadio final : public Radio {
     if (controllerFrozen()) return;  // a frozen controller delivers nothing: no scan results, no connect steps
     // The fake devices appear on the first poll of a scan; the scan ends about 150 polls later.
     if (scanning) {
-      if (scanPolls++ == 0) {
+      // CROSSPOINT_SIM_BT_NONE: no keyboard answers the scan (shows the Keyboard tab's empty state).
+      static const bool noneAnswer = std::getenv("CROSSPOINT_SIM_BT_NONE") != nullptr;
+      if (scanPolls++ == 0 && !noneAnswer) {
         for (uint8_t i = 0; i < 2; ++i) {
           std::snprintf(devices[i].addr, sizeof(devices[i].addr), "%s", kFakeAddrs[i]);
           std::snprintf(devices[i].name, sizeof(devices[i].name), "%s", kFakeNames[i]);
@@ -160,14 +163,22 @@ class FakeRadio final : public Radio {
       std::snprintf(connectedName_, sizeof(connectedName_), "%s", name ? name : pendingAddr);
       addBond(pendingAddr, connectedName_);
     }
+    if (!connected) caps = false;  // as on the device: Caps Lock does not outlive the link
+    uint8_t leds = 0;
+    // No keyboard to light: log the report the device would write, so a scripted run shows it.
+    if (capsLed.update(connected, caps, leds)) LOG_INF("BLE", "Caps Lock LED report 0x%02x", leds);
   }
 
   bool popKey(KeyEvent& out) override {
     if (running && powerManager.lowPower()) return false;
     char ch = 0;
     int special = 0;
-    if (!::simulatorKeyboard::pop(ch, special)) return false;
-    out.ch = ch;
+    do {
+      if (!::simulatorKeyboard::pop(ch, special)) return false;
+      if (special != ::simulatorKeyboard::CapsLock) break;
+      caps = !caps;  // toggled and swallowed, as DeviceRadio::popKey does with the HID usage
+    } while (true);
+    out.ch = applyCaps(caps, ch);
     out.special = static_cast<SpecialKey>(special);
     return true;
   }
@@ -232,6 +243,8 @@ class FakeRadio final : public Radio {
   bool passkeyPending = false;
   uint8_t bondCount = 0;
   Device bonds[4];
+  bool caps = false;
+  CapsLedSync capsLed;
 };
 
 }  // namespace
@@ -339,6 +352,10 @@ class DeviceRadio final : public Radio {
   void poll() override {
     host().poll();
     if (!host().isConnected()) caps_ = false;  // Caps Lock does not outlive the link
+    uint8_t leds = 0;
+    if (capsLed_.update(host().isConnected(), caps_, leds) && !host().setKeyboardLeds(leds)) {
+      LOG_DBG("BLE", "Caps Lock LED not set (no writable output report)");
+    }
     if (starting && startTaskDone.load(std::memory_order_acquire)) {
       starting = false;
       if (host().isRunning()) {
@@ -398,6 +415,7 @@ class DeviceRadio final : public Radio {
  private:
   bool starting = false;
   bool caps_ = false;
+  CapsLedSync capsLed_;
   CpuLockHold<HalPowerManager::Lock> cpuLock;  // full CPU speed while the radio runs
   mutable Device cached_{};                    // one row copied out per call; valid until the next call
 };

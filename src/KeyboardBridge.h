@@ -10,8 +10,10 @@ namespace keyboardbridge {
 
 void attach(keyboardradio::Radio* radio);
 void detach();
-// The editor reads typed keys itself while it is open.
+// The editor (or a text field) reads typed keys itself while it is open.
 void setEditorOwnsKeys(bool owns);
+// The attached radio, or nullptr outside keyboard mode. A text field reads it to take typed keys.
+keyboardradio::Radio* attachedRadio();
 void pump(const MappedInputManager& input);
 
 }  // namespace keyboardbridge

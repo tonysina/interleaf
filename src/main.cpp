@@ -522,7 +522,9 @@ bool silentRestartToNetwork(const NetworkBootTarget target, const uint32_t paylo
 
 bool silentRestartToManageFonts() { return silentRestartToNetwork(NetworkBootTarget::MANAGE_FONTS); }
 
-bool silentRestartToKeyboardMode() { return silentRestartToNetwork(NetworkBootTarget::KEYBOARD); }
+bool silentRestartToKeyboardMode(const bool openKeyboardTab) {
+  return silentRestartToNetwork(NetworkBootTarget::KEYBOARD, openKeyboardTab ? 1 : 0);
+}
 
 static uint32_t encodeKOReaderSyncOrientation(const uint8_t orientation) {
   return orientation < CrossPointSettings::ORIENTATION_COUNT ? static_cast<uint32_t>(orientation) + 1 : 0;
@@ -1575,7 +1577,7 @@ void setup() {
       case NetworkBootTarget::KEYBOARD: {
         // Notes mode: pairs a Bluetooth keyboard, lists and edits /notes files.
         // The radio start check (81,920 B free + 32 KiB block) runs inside the activity.
-        auto notesActivity = makeUniqueNoThrow<NotesActivity>(renderer, mappedInputManager);
+        auto notesActivity = makeUniqueNoThrow<NotesActivity>(renderer, mappedInputManager, snapshotPayload == 1);
         if (notesActivity) {
           activityManager.replaceActivity(std::move(notesActivity));
           launched = true;

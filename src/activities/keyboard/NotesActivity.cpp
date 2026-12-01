@@ -7,11 +7,13 @@
 #include <I18n.h>
 #include <Logging.h>
 #include <OwnedFileSwap.h>
+#include <strings.h>
 
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
 #include <cstring>
+#include <iterator>
 #include <string>
 #include <vector>
 
@@ -24,6 +26,7 @@
 #include "SilentRestart.h"
 #include "activities/home/FileBrowserActionActivity.h"
 #include "activities/util/ConfirmationActivity.h"
+#include "activities/util/KeyboardEntryActivity.h"
 #include "components/CompactHeader.h"
 #include "components/TouchHeaderBackButton.h"
 #include "components/UITheme.h"
@@ -36,6 +39,7 @@ namespace fui = freeink::ui;
 
 namespace {
 constexpr uint32_t kReconnectGiveUpMs = 20000;
+constexpr unsigned long kHoldMs = 1000;  // the Library's hold for a row's action popup (GO_HOME_MS)
 }  // namespace
 
 void NotesActivity::onEnter() {
@@ -111,6 +115,7 @@ void NotesActivity::recoverOrphanBackups() {
 void NotesActivity::loadNotes() {
   noteCount = 0;
   statusMsg[0] = '\0';
+  std::fill(std::begin(ticked), std::end(ticked), false);  // ticks are by row; the rows change
   if (!Storage.ensureDirectoryExists("/notes")) {
     LOG_ERR("NOTES", "Could not create /notes");
     return;
@@ -230,6 +235,188 @@ void NotesActivity::openNoteFile(int index) {
   });
 }
 
+int NotesActivity::tickedCount() const { return static_cast<int>(std::count(ticked, ticked + noteCount, true)); }
+
+void NotesActivity::setSelecting(const bool on) {
+  selecting = on;
+  std::fill(std::begin(ticked), std::end(ticked), false);
+  if (focus == 0) setFocus(1);  // selection mode has no tab band
+  requestUpdate();
+}
+
+// Rename, Delete, Select notes, Cancel for one note (the Library's book popup).
+void NotesActivity::showNoteMenu(const int idx, const bool fromHold) {
+  if (idx < 0 || idx >= noteCount) return;
+  char title[64];
+  note::filenameToTitle(notes[idx].filename, title, sizeof(title));
+  std::vector<FileBrowserActionActivity::MenuItem> items;
+  items.reserve(4);
+  items.push_back({FileBrowserAction::Rename, StrId::STR_RENAME});
+  items.push_back({FileBrowserAction::Delete, StrId::STR_DELETE});
+  items.push_back({FileBrowserAction::NoteSelect, StrId::STR_SELECT_NOTES});
+  items.push_back({FileBrowserAction::NoteCancel, StrId::STR_CANCEL});
+  auto menu = makeUniqueNoThrow<FileBrowserActionActivity>(renderer, mappedInput, title, std::move(items), fromHold);
+  if (!menu) {
+    LOG_ERR("NOTES", "Cannot open the note menu (out of memory)");
+    holdHandled = false;
+    return;
+  }
+  // The list is not reloaded while the popup is open, so the index still names the same note.
+  startActivityForResult(std::move(menu), [this, idx](const ActivityResult& res) {
+    holdHandled = false;  // the popup took the held Select's release
+    if (res.isCancelled || idx >= noteCount) return;
+    switch (static_cast<FileBrowserAction>(std::get<FileBrowserActionResult>(res.data).action)) {
+      case FileBrowserAction::Rename:
+        startRename(idx);
+        break;
+      case FileBrowserAction::Delete:
+        confirmDeleteNote(idx);
+        break;
+      case FileBrowserAction::NoteSelect:
+        setSelecting(true);
+        ticked[idx] = true;  // the note the popup was opened on starts ticked
+        break;
+      default:
+        break;
+    }
+  });
+}
+
+void NotesActivity::confirmDeleteNote(const int idx) {
+  char title[64];
+  note::filenameToTitle(notes[idx].filename, title, sizeof(title));
+  char heading[96];
+  std::snprintf(heading, sizeof(heading), tr(STR_DELETE_NOTE_FORMAT), title);
+  auto confirm = makeUniqueNoThrow<ConfirmationActivity>(renderer, mappedInput, heading, tr(STR_CANNOT_BE_UNDONE));
+  if (!confirm) {
+    LOG_ERR("NOTES", "Cannot open the delete confirmation (out of memory)");
+    return;
+  }
+  confirm->setOptionLabels(StrId::STR_CANCEL, StrId::STR_DELETE);
+  startActivityForResult(std::move(confirm), [this, idx](const ActivityResult& res) {
+    if (res.isCancelled || idx >= noteCount) return;
+    std::fill(std::begin(ticked), std::end(ticked), false);
+    ticked[idx] = true;
+    deleteTicked();
+  });
+}
+
+void NotesActivity::confirmDeleteTicked() {
+  const int count = tickedCount();
+  if (count == 0) return;
+  if (count == 1) {  // one note: name it, as the single delete does
+    confirmDeleteNote(static_cast<int>(std::find(ticked, ticked + noteCount, true) - ticked));
+    return;
+  }
+  char heading[64];
+  std::snprintf(heading, sizeof(heading), tr(STR_DELETE_NOTES_FORMAT), count);
+  auto confirm = makeUniqueNoThrow<ConfirmationActivity>(renderer, mappedInput, heading, tr(STR_CANNOT_BE_UNDONE));
+  if (!confirm) {
+    LOG_ERR("NOTES", "Cannot open the delete confirmation (out of memory)");
+    return;
+  }
+  confirm->setOptionLabels(StrId::STR_CANCEL, StrId::STR_DELETE);
+  startActivityForResult(std::move(confirm), [this](const ActivityResult& res) {
+    if (!res.isCancelled) deleteTicked();
+  });
+}
+
+// Removes every ticked note with its .bak sidecar, leaves selection mode and reloads the list.
+void NotesActivity::deleteTicked() {
+  int deleted = 0;
+  int failed = 0;
+  for (int i = 0; i < noteCount; ++i) {
+    if (!ticked[i]) continue;
+    char path[160];
+    char bak[168];
+    std::snprintf(path, sizeof(path), "/notes/%s", notes[i].filename);
+    std::snprintf(bak, sizeof(bak), "%s.bak", path);
+    // The sidecar goes first: a .bak left without its note would be recovered as the note on the next load.
+    if (Storage.exists(bak) && !Storage.remove(bak)) {
+      LOG_ERR("NOTES", "Could not delete %s; keeping %s", bak, path);
+      ++failed;
+      continue;
+    }
+    if (!Storage.remove(path)) {
+      LOG_ERR("NOTES", "Could not delete %s", path);
+      ++failed;
+      continue;
+    }
+    ++deleted;
+  }
+  LOG_INF("NOTES", "Deleted %d notes, %d failed", deleted, failed);
+  selecting = false;
+  loadNotes();
+  if (failed > 0) std::snprintf(statusMsg, sizeof(statusMsg), "%s", tr(STR_NOTE_DELETE_FAILED));
+  LOG_INF("NOTES", "[MEM] list after delete: free=%u maxAlloc=%u", static_cast<uint32_t>(ESP.getFreeHeap()),
+          static_cast<uint32_t>(ESP.getMaxAllocHeap()));
+  setFocus(std::min(std::max(focus, 1), selectableCount()));
+}
+
+// The app's text entry (the Library's Rename); a connected Bluetooth keyboard types into it as well.
+void NotesActivity::startRename(const int idx) {
+  char title[64];
+  note::filenameToTitle(notes[idx].filename, title, sizeof(title));
+  const char* dot = std::strrchr(notes[idx].filename, '.');
+  const size_t extLen = dot ? std::strlen(dot) : 3;
+  auto keyboard = makeUniqueNoThrow<KeyboardEntryActivity>(renderer, mappedInput, tr(STR_RENAME), title,
+                                                           note::kMaxFileNameLen - 1 - extLen, InputType::Text, 1);
+  if (!keyboard) {
+    LOG_ERR("NOTES", "Cannot open the rename keyboard (out of memory)");
+    return;
+  }
+  startActivityForResult(std::move(keyboard), [this, idx](const ActivityResult& res) {
+    if (res.isCancelled || idx >= noteCount) return;
+    const auto* typed = std::get_if<KeyboardResult>(&res.data);
+    if (!typed) {
+      LOG_ERR("NOTES", "Rename returned an unexpected result");
+      return;
+    }
+    renameNote(idx, typed->text);
+  });
+}
+
+void NotesActivity::renameNote(const int idx, const std::string& title) {
+  const char* oldName = notes[idx].filename;
+  char newName[note::kMaxFileNameLen];
+  const auto check = note::renameTarget(oldName, title.c_str(), newName, sizeof(newName));
+  const char* refusal = check == note::RenameCheck::Empty     ? tr(STR_NOTE_NAME_EMPTY)
+                        : check == note::RenameCheck::TooLong ? tr(STR_NOTE_NAME_TOO_LONG)
+                                                              : nullptr;
+  char oldPath[160];
+  char newPath[160];
+  std::snprintf(oldPath, sizeof(oldPath), "/notes/%s", oldName);
+  std::snprintf(newPath, sizeof(newPath), "/notes/%s", newName);
+  if (!refusal && ::strcasecmp(newName, oldName) == 0) return;  // same name (FAT names ignore case)
+  if (!refusal && Storage.exists(newPath)) refusal = tr(STR_NOTE_NAME_TAKEN);
+  if (refusal) {
+    LOG_INF("NOTES", "Rename of %s to \"%s\" refused: %s", oldName, title.c_str(), refusal);
+    std::snprintf(statusMsg, sizeof(statusMsg), "%s", refusal);
+    requestUpdate();
+    return;
+  }
+  if (!Storage.rename(oldPath, newPath)) {
+    LOG_ERR("NOTES", "Could not rename %s to %s", oldPath, newPath);
+    std::snprintf(statusMsg, sizeof(statusMsg), "%s", tr(STR_NOTE_RENAME_FAILED));
+    requestUpdate();
+    return;
+  }
+  char oldBak[168];
+  char newBak[168];
+  std::snprintf(oldBak, sizeof(oldBak), "%s.bak", oldPath);
+  std::snprintf(newBak, sizeof(newBak), "%s.bak", newPath);
+  if (Storage.exists(oldBak) && !Storage.rename(oldBak, newBak)) {
+    LOG_ERR("NOTES", "Could not rename %s to %s", oldBak, newBak);  // the old .bak stays: recovered as a copy
+  }
+  LOG_INF("NOTES", "Renamed %s to %s", oldPath, newPath);
+  loadNotes();
+  LOG_INF("NOTES", "[MEM] list after rename: free=%u maxAlloc=%u", static_cast<uint32_t>(ESP.getFreeHeap()),
+          static_cast<uint32_t>(ESP.getMaxAllocHeap()));
+  for (int i = 0; i < noteCount; ++i) {
+    if (std::strcmp(notes[i].filename, newName) == 0) setFocus(i + 2);  // follow the note to its new place
+  }
+}
+
 bool NotesActivity::isBonded(const char* addr) const {
   for (int i = 0; i < pairedRows(); ++i) {
     if (std::strcmp(radio->bonded(static_cast<uint8_t>(i)).addr, addr) == 0) return true;
@@ -280,8 +467,12 @@ int NotesActivity::listCount() const { return selectableCount() + (hasHeader() ?
 int NotesActivity::listIndexFor(const int row) const { return hasHeader() && row >= 1 ? row + 1 : row; }
 
 void NotesActivity::onRowAction(const fui::ActionEvent& event) {
-  if (event.longPress || event.value < 0 || event.value >= selectableCount()) return;
+  if (event.value < 0 || event.value >= selectableCount()) return;
   setFocus(event.value + 1);  // actionValue is the row, not the list index
+  if (event.longPress) {
+    if (tab == Tab::Notes && !selecting && radioReady && event.value >= 1) showNoteMenu(event.value - 1, false);
+    return;
+  }
   activateIndex(event.value);
 }
 
@@ -327,10 +518,26 @@ void NotesActivity::onBackButton() {
 
 bool NotesActivity::handleButtons() {
   if (mappedInput.wasReleased(MappedInputManager::Button::Back)) {
-    onBackButton();
+    if (selecting) {
+      setSelecting(false);  // Back leaves selection mode, not the Notes screen
+    } else {
+      onBackButton();
+    }
+    return true;
+  }
+  // Hold Select on a note opens its action popup, as the Library does for a book.
+  if (!holdHandled && radioReady && !startFailed && tab == Tab::Notes && !selecting && focus >= 2 &&
+      focus <= selectableCount() && mappedInput.isPressed(MappedInputManager::Button::Confirm) &&
+      mappedInput.getHeldTime() >= kHoldMs) {
+    holdHandled = true;
+    showNoteMenu(focus - 2, true);
     return true;
   }
   if (mappedInput.wasReleased(MappedInputManager::Button::Confirm)) {
+    if (holdHandled) {
+      holdHandled = false;
+      return true;
+    }
     if (!radioReady || startFailed || pairingBusy()) return true;
     if (focus == 0) {
       setTab(tab == Tab::Notes ? Tab::Keyboard : Tab::Notes);
@@ -348,9 +555,17 @@ void NotesActivity::navigateButtons() {
   if (!radioReady || startFailed || pairingBusy()) return;
   const int ring = selectableCount() + 1;
   const auto go = [this, ring](const bool forward) {
+    if (selecting) {  // selection mode walks the rows only: the tabs are locked
+      const int rows = ring - 1;
+      const int row = focus - 1;
+      setFocus(1 + (forward ? ButtonNavigator::nextIndex(row, rows) : ButtonNavigator::previousIndex(row, rows)));
+      return;
+    }
     setFocus(forward ? ButtonNavigator::nextIndex(focus, ring) : ButtonNavigator::previousIndex(focus, ring));
   };
-  const auto flip = [this] { setTab(tab == Tab::Notes ? Tab::Keyboard : Tab::Notes); };
+  const auto flip = [this] {
+    if (!selecting) setTab(tab == Tab::Notes ? Tab::Keyboard : Tab::Notes);
+  };
   const auto up = mappedInput.menuButton(MappedInputManager::Button::Up);
   const auto down = mappedInput.menuButton(MappedInputManager::Button::Down);
   const bool classic = SETTINGS.menuNavigation == CrossPointSettings::MENU_NAV_CLASSIC;
@@ -375,6 +590,13 @@ void NotesActivity::activateIndex(const int index) {
   if (!radioReady || startFailed) return;
   if (tab == Tab::Keyboard) {
     activatePairingRow(index);
+  } else if (selecting) {
+    if (index == 0) {
+      confirmDeleteTicked();
+    } else if (index <= noteCount) {
+      ticked[index - 1] = !ticked[index - 1];
+      requestUpdate();
+    }
   } else if (index == 0) {
     openNewNote();
   } else if (index <= noteCount) {
@@ -594,11 +816,14 @@ void NotesActivity::buildScreen(UiScreen& screen) {
   } else {
     for (int i = 0; i < count; ++i) {
       if (i == 0) {
-        labels[i] = tr(STR_NEW_NOTE);
+        labels[i] = selecting ? tr(STR_DELETE) : tr(STR_NEW_NOTE);
         continue;
       }
       note::filenameToTitle(notes[i - 1].filename, buf, sizeof(buf));
       labels[i] = buf;
+      const char* dot = std::strrchr(notes[i - 1].filename, '.');
+      const bool markdown = dot != nullptr && ::strcasecmp(dot, ".md") == 0;
+      if (markdown) values[i] = tr(STR_NOTE_MD_TAG);  // Markdown notes are tagged; .txt notes show only the date
       const uint16_t date = static_cast<uint16_t>(notes[i - 1].modTime >> 16);
       if (date == 0) continue;
       const char sep = SETTINGS.dateSeparator == CrossPointSettings::DATE_SEPARATOR_PERIOD   ? '.'
@@ -606,7 +831,8 @@ void NotesActivity::buildScreen(UiScreen& screen) {
                                                                                              : '/';
       if (formatDateParts(buf, sizeof(buf), 1980u + (date >> 9), (date >> 5) & 15u, date & 31u, SETTINGS.dateFormat,
                           sep)) {
-        values[i] = buf;
+        if (markdown) values[i] += "   ";
+        values[i] += buf;
       }
     }
   }
@@ -615,7 +841,13 @@ void NotesActivity::buildScreen(UiScreen& screen) {
     item.label = labels[i].c_str();
     if (!values[i].empty()) item.value = values[i].c_str();
     if (tab == Tab::Notes) {
-      item.icon = i == 0 ? fui::bitmapFromIcon(icon_notebook_pen_24) : listIconFor(UIIcon::Text, 24);
+      item.icon = i > 0       ? listIconFor(UIIcon::Text, 24)
+                  : selecting ? fui::bitmapFromIcon(icon_trash_2_24)
+                              : fui::bitmapFromIcon(icon_notebook_pen_24);
+      if (selecting && i > 0) {
+        item.toggle = true;  // tick box (syncListViewport draws toggles as checkboxes)
+        item.toggleChecked = ticked[i - 1];
+      }
     }
     item.actionValue = static_cast<int16_t>(i);
     items.push_back(item);
@@ -631,7 +863,8 @@ void NotesActivity::buildScreen(UiScreen& screen) {
   props.items = items.data();
   props.count = static_cast<uint16_t>(items.size());
   props.action = ACTION_ROW;
-  props.inputMask = fui::InputTouch;  // physical buttons stay in loop()
+  // Physical buttons stay in loop(); a long press on a note opens its popup.
+  props.inputMask = static_cast<uint16_t>(tab == Tab::Notes ? fui::InputTouch | fui::InputLongPress : fui::InputTouch);
   props.valueInset = 8;
   props.labelText = screen.theme().bodyText;
   props.headerText = screen.theme().bodyText;
@@ -644,10 +877,16 @@ void NotesActivity::buildScreen(UiScreen& screen) {
 }
 
 void NotesActivity::drawChrome() {
+  char selectedTitle[32];
+  const char* title = headerTitle();
+  if (selecting) {
+    std::snprintf(selectedTitle, sizeof(selectedTitle), tr(STR_NOTES_SELECTED_FORMAT), tickedCount());
+    title = selectedTitle;
+  }
   if (mappedInput.hasTouchHardware()) {
-    TouchHeaderBackButton::drawCompact(renderer, headerTitle());
+    TouchHeaderBackButton::drawCompact(renderer, title);
   } else {
-    CompactHeader::drawTitle(renderer, headerTitle());
+    CompactHeader::drawTitle(renderer, title);
   }
 }
 
@@ -681,9 +920,19 @@ void NotesActivity::drawFooter() {
       renderer.drawCenteredText(UI_12_FONT_ID, mid - lineH, tr(STR_CONNECTING), true, EpdFontFamily::BOLD);
     }
   } else {
-    if (tab == Tab::Notes && noteCount == 0) renderer.drawCenteredText(UI_10_FONT_ID, mid, tr(STR_NO_NOTES));
+    if (tab == Tab::Notes && noteCount == 0) {
+      // Empty state: what to do next; with no keyboard paired, where to pair one first.
+      const int lineH = renderer.getLineHeight(UI_10_FONT_ID);
+      renderer.drawCenteredText(UI_12_FONT_ID, mid - lineH, tr(STR_NO_NOTES), true, EpdFontFamily::BOLD);
+      renderer.drawCenteredText(UI_10_FONT_ID, mid + lineH,
+                                pairedRows() > 0 ? tr(STR_NO_NOTES_HINT) : tr(STR_NO_NOTES_PAIR_HINT));
+    }
     const Tab next = tab == Tab::Notes ? Tab::Keyboard : Tab::Notes;
-    if (focus == 0) {
+    if (selecting) {
+      back = tr(STR_CANCEL);
+      confirm = focus <= 1 ? (tickedCount() > 0 ? tr(STR_DELETE) : "") : tr(STR_TOGGLE);
+      if (statusMsg[0] != '\0') renderer.drawText(UI_10_FONT_ID, x, statusY, statusMsg);
+    } else if (focus == 0) {
       confirm = next == Tab::Notes ? tr(STR_NOTES) : tr(STR_BT_TAB_KEYBOARD);  // names the tab Select switches to
     } else if (tab == Tab::Notes) {
       confirm = tr(STR_OPEN);
@@ -695,14 +944,15 @@ void NotesActivity::drawFooter() {
       confirm = sel < paired ? tr(STR_OPTIONS) : sel < paired + found ? tr(STR_CONNECT) : tr(STR_BT_RESCAN);
       if (connectFailed) {
         renderer.drawText(UI_10_FONT_ID, x, statusY, tr(STR_BT_CONNECT_FAILED));
-      } else if (radio->isScanning()) {
-        // The pairing-mode instruction is the empty state; with devices listed it stays as a quiet status line.
-        if (paired + found == 0) {
-          renderer.drawCenteredText(UI_12_FONT_ID, mid, tr(STR_BT_PAIRING_MODE));
-        } else {
-          renderer.drawText(UI_10_FONT_ID, x, statusY, tr(STR_BT_PAIRING_MODE));
-        }
+      } else if (radio->isScanning() && paired + found > 0) {
+        renderer.drawText(UI_10_FONT_ID, x, statusY, tr(STR_BT_PAIRING_MODE));  // a quiet status line
       }
+    }
+    // Keyboard tab empty state (whatever has focus): say what to do.
+    if (tab == Tab::Keyboard && !connectFailed && pairedRows() + foundRows() == 0) {
+      const int lineH = renderer.getLineHeight(UI_10_FONT_ID);
+      renderer.drawCenteredText(UI_12_FONT_ID, mid - lineH, tr(STR_BT_NO_KEYBOARDS), true, EpdFontFamily::BOLD);
+      renderer.drawCenteredText(UI_10_FONT_ID, mid + lineH, tr(STR_BT_PAIRING_MODE));
     }
   }
   const bool navigable = radio && !startFailed && !pairingBusy();

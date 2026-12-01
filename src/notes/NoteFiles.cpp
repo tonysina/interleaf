@@ -93,6 +93,23 @@ void deriveUniqueFilename(const char* title, bool (*exists)(const char* filename
   out[0] = '\0';  // all taken: the caller refuses to save rather than overwrite _99
 }
 
+RenameCheck renameTarget(const char* oldName, const char* title, char* out, size_t maxLen) {
+  bool hasAlnum = false;
+  for (const char* c = title; *c != '\0'; ++c) hasAlnum = hasAlnum || std::isalnum(static_cast<unsigned char>(*c));
+  if (!hasAlnum) return RenameCheck::Empty;
+  // Big enough that baseToFilename never cuts the base: a long title must be refused, not shortened.
+  char name[256];
+  if (std::strlen(title) + 8 >= sizeof(name)) return RenameCheck::TooLong;
+  baseToFilename(title, name, sizeof(name));
+  *std::strrchr(name, '.') = '\0';  // drop the ".md" baseToFilename adds
+  const char* dot = std::strrchr(oldName, '.');
+  const char* ext = dot ? dot : ".md";
+  const size_t len = std::strlen(name) + std::strlen(ext);
+  if (len >= static_cast<size_t>(kMaxFileNameLen) || len >= maxLen) return RenameCheck::TooLong;
+  std::snprintf(out, maxLen, "%s%s", name, ext);
+  return RenameCheck::Ok;
+}
+
 bool backupTarget(const char* name, char* out, size_t maxLen) {
   if (!name || !hasSuffix(name, ".bak")) return false;
   const size_t len = std::strlen(name) - 4;
