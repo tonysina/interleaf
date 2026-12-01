@@ -222,7 +222,7 @@ class BookPageCounts {
     for (size_t i = 0; i < count; ++i) {
       size_t newer = 0;
       for (size_t j = 0; j < count; ++j) {
-        if (stamps[j] > stamps[i] || (stamps[j] == stamps[i] && j < i)) ++newer;
+        if (stamps[j] > stamps[i] || (j < i && stamps[j] == stamps[i])) ++newer;
       }
       evict[i] = newer >= keep;
     }
