@@ -37,6 +37,9 @@ struct ReaderStatusBarContent {
   float chapterProgress = -1;
   int chapterPage = 0;
   int chapterPageCount = 0;
+  int bookPage = 0;
+  int bookPageCount = 0;
+  bool bookPageEstimated = false;
   int stablePage = 0;
   int stablePageCount = 0;
   const char* bookTitle = nullptr;

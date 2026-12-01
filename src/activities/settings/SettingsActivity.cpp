@@ -1928,7 +1928,7 @@ void SettingsActivity::buildSettingsScreen(UiApp::ScreenType& screen) {
     props.headerText = screen.theme().smallText;
     props.headerText.bold = true;
   }
-  configureUiListSectionHeaders(props, screen.theme());
+  configureUiListSectionHeaders(props, screen);
   const auto rows = configureUiList(props, screen.theme(), screen.body());
   visibleRows = rows > 0 ? rows : 1;
   topIndex = scrollListBy(topIndex, 0, visibleRows, settingsCount);  // clamp to range

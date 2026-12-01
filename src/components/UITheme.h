@@ -22,6 +22,8 @@ class UITheme {
   const BaseTheme& getTheme() const { return *currentTheme; }
   Rect getScreenSafeArea(const GfxRenderer& renderer, bool hasFrontButtonHints = false,
                          bool hasSideButtonHints = false);
+  // Screen safe area (front hints reserved) minus the top status bar row, for popups.
+  Rect getPopupSafeArea(const GfxRenderer& renderer);
   static void drawCenteredText(const GfxRenderer& renderer, Rect screen, int fontId, int y, const char* text,
                                bool black = true, EpdFontFamily::Style style = EpdFontFamily::REGULAR);
   // Draw one status row with a bold label and regular value. Returns its rendered height.

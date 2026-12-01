@@ -53,8 +53,10 @@ class LibraryActivity final : public Activity {
 
  private:
   enum class Sort : uint8_t { DateAdded, Title, AuthorLast, AuthorFirst, RecentlyRead, Series, Genre };
-  // Touch header controls precede the book rows; button-only navigation visits books directly.
+  // Touch header controls precede the book rows; button-only navigation visits the Sort row and the books.
   static constexpr int CONTROL_COUNT = 5;
+  // The Sort-by method control; button-only navigation reaches it as the row above the first book.
+  static constexpr int SORT_CONTROL = 3;
   using UiApp = freeink::ui::FreeInkApp<32, 4>;
   freeink::ui::GfxRendererTarget uiTarget;
   UiApp app;

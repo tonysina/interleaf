@@ -385,7 +385,7 @@ class OptionPopup {
     if (layoutValid) return layout;
 
     const auto& metrics = UITheme::getInstance().getMetrics();
-    const auto safe = UITheme::getInstance().getScreenSafeArea(renderer, true, false);
+    const auto safe = UITheme::getInstance().getPopupSafeArea(renderer);
     const int pageWidth = safe.width;
     const int pageHeight = safe.height;
     const int optionFontId = uiScaleSpec().bodyFontId;

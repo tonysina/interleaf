@@ -226,6 +226,17 @@ Rect UITheme::getScreenSafeArea(const GfxRenderer& renderer, bool hasFrontButton
   return safeArea;
 }
 
+Rect UITheme::getPopupSafeArea(const GfxRenderer& renderer) {
+  Rect safe = getScreenSafeArea(renderer, true, false);
+  // Popup frames must not cut through the battery/clock row at the top of the screen.
+  const int statusBottom = getTopStatusBarY(renderer) + getDisplayStatusBarTextHeight(renderer);
+  if (statusBottom > safe.y) {
+    safe.height = std::max(0, safe.height - (statusBottom - safe.y));
+    safe.y = statusBottom;
+  }
+  return safe;
+}
+
 std::string UITheme::getCoverThumbPath(const std::string& coverBmpPath, int coverHeight) {
   if (coverHeight <= 0) {
     return "";

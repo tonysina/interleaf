@@ -69,6 +69,14 @@ inline void configureUiListSectionHeaders(freeink::ui::ListProps& props, const f
   props.sectionGap = halTiltSensor.isAvailable() ? 10 : 20;
 }
 
+// Same, plus one more pixel under the header: the list draws the underline 2 px below the text and starts the
+// next row 4 px below it, which leaves a single white line that a selected row's dither swallows. 5 px keeps two.
+template <typename Screen>
+inline void configureUiListSectionHeaders(freeink::ui::ListProps& props, Screen& screen) {
+  configureUiListSectionHeaders(props, screen.theme());
+  props.headerRowHeight = static_cast<int16_t>(screen.target().lineHeight(props.headerText.font) + 5);
+}
+
 inline const char* uiListSectionHeaderLabel(std::string& storage, const char* label) {
   if (SETTINGS.uiTheme != CrossPointSettings::UI_THEME::ROUNDEDRAFF) return label;
 

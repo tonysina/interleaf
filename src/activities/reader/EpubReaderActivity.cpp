@@ -2754,6 +2754,9 @@ void EpubReaderActivity::onExit() {
   readerCalibrationMargin = nullptr;
 #endif
   nextChapterBuild.reset();
+  suspendBookCountBuild();
+  saveBookPageCounts();
+  bookPageCounts.release();
   sdFontSystem.setContentSizeScales({512, 192});
   sdFontSystem.setSettingsPersistenceCallback(nullptr, nullptr);
   // Drop the scalable-family catalog retained during reading. The active font
@@ -3132,11 +3135,16 @@ void EpubReaderActivity::advanceBackgroundSectionBuild() {
   const bool idleSlice = !restoringPosition && (!needsPages || yieldForInput);
   if (idleSlice) {
     const unsigned long now = millis();
-    if (!backgroundIndexing || activeFootnotePreview || lastRenderCompleteMs == 0 ||
+    if ((!backgroundIndexing && !bookCountPassReady()) || activeFootnotePreview || lastRenderCompleteMs == 0 ||
         now - lastRenderCompleteMs < IDLE_CHAPTER_START_MS || now - lastIdleIndexMs < IDLE_CHAPTER_SLICE_GAP_MS)
       return;
     // An ignored input edge may never request a render. After the quiet period it
     // is safe to resume paced work; urgent work still yields to a requested render.
+    if (!backgroundIndexing) {
+      // X3: idle time goes only to the book page count pass.
+      requestBookCountSlice();
+      return;
+    }
   }
   if (!currentChapterComplete && !section->isBuilding() &&
       (buildViewportWidth == 0 || partialRebuildStartFailed || partialRebuildAbortedForLowMemory))
@@ -3221,6 +3229,212 @@ void EpubReaderActivity::suspendNextChapterBuild() {
   nextChapterBuildAttempted = false;
 }
 
+bool EpubReaderActivity::bookPageCountShown() const {
+  const auto shownIn = [](const ReaderStatusBarConfig& bar) {
+    return !bar.hidden && bar.contains(ReaderStatusBarItem::BookPageCount);
+  };
+  return shownIn(SETTINGS.readerStatusBar(ReaderStatusBarPosition::Top)) ||
+         shownIn(SETTINGS.readerStatusBar(ReaderStatusBarPosition::Bottom));
+}
+
+// The layout the counts describe: the reader's selected font, render mode and normal viewport, the
+// same spec Prepare Books While Charging uses, so both passes share one counts file.
+ReaderRenderSpec EpubReaderActivity::bookCountSpec() const {
+  const auto viewport = computeReaderViewportLayout(renderer, false);
+  return readerRenderSpecForProfile(SETTINGS.getReaderFontId(), viewport.viewportWidth, viewport.viewportHeight,
+                                    buildProfileForRenderMode(normalizeRenderMode(SETTINGS.epubRenderMode)));
+}
+
+// Caller holds RenderLock (render()). Cheap when nothing changed: one identity hash per render.
+void EpubReaderActivity::syncBookPageCounts() {
+  bookCountPausedForHeap = false;  // A page turn retries a chapter that low heap put off.
+  if (!epub || !bookPageCountShown()) {
+    if (bookPageCounts.loaded()) {
+      suspendBookCountBuild();
+      saveBookPageCounts();
+      bookPageCounts.release();
+    }
+    return;
+  }
+  const auto spec = bookCountSpec();
+  const auto identity = book_page_counts_file::identify(*epub, spec, sectionCacheSuffixForRenderMode(spec.renderMode));
+  if (!bookPageCounts.loaded() || !(bookPageCounts.identity() == identity)) {
+    suspendBookCountBuild();
+    saveBookPageCounts();
+    bookPageCounts.release();  // Free the old table before allocating the new one.
+    bool fromFile = false;
+    if (!book_page_counts_file::load(*epub, identity, bookPageCounts, fromFile)) return;
+    bookCountsOnDisk = fromFile;
+    bookCountsDirty = false;
+    bookCountExactShown = bookPageCounts.allExact();
+    LOG_INF("ERS", "Book page counts %s: key=%08x spines=%u exact=%d", fromFile ? "loaded" : "started",
+            static_cast<unsigned>(identity.key()), identity.spineCount, bookPageCounts.allExact() ? 1 : 0);
+  }
+  noteCurrentChapterCount();
+  if (!bookPageCounts.totalsFresh(currentSpineIndex)) {
+    bookPageCounts.recompute(currentSpineIndex,
+                             [this](const int spine) { return epub->getCumulativeSpineItemSize(spine); });
+  }
+}
+
+// The reader's own complete chapter is exact when it was laid out for the counted identity.
+void EpubReaderActivity::noteCurrentChapterCount() {
+  if (!bookPageCounts.loaded() || !section || activeFootnotePreview || section->isBuilding() || section->isPartial() ||
+      activeSectionFontId != SETTINGS.getReaderFontId()) {
+    return;
+  }
+  const auto viewport = computeReaderViewportLayout(renderer, false);
+  if (buildViewportWidth != viewport.viewportWidth || buildViewportHeight != viewport.viewportHeight) return;
+  countBookChapter(currentSpineIndex, section->pageCount);
+}
+
+void EpubReaderActivity::countBookChapter(const int spine, const uint16_t pages) {
+  if (!bookPageCounts.setExact(spine, pages)) return;
+  bookCountsDirty = true;
+  bookPageCounts.recompute(currentSpineIndex,
+                           [this](const int index) { return epub->getCumulativeSpineItemSize(index); });
+  const auto shown = bookPageCounts.display(section ? section->currentPage : 0);
+  LOG_INF("ERS", "Book page count: spine=%d pages=%u total=%s%u bytesPerPage=%u", spine, pages, shown.exact ? "" : "~",
+          static_cast<unsigned>(shown.total), static_cast<unsigned>(bookPageCounts.bytesPerPage()));
+  if (shown.exact && !bookCountExactShown) {
+    // Show the first exact total in place once; later totals wait for the next page turn.
+    bookCountExactShown = true;
+    chapterCountRefreshPending = true;
+    lastIdleIndexMs = millis();
+  }
+}
+
+// Main loop, under RenderLock::Try. Everything here is a cheap check; the work runs in renderIdle().
+bool EpubReaderActivity::bookCountPassReady() const {
+  // Unsaved counts (the last chapter, or the reader's own) still get a slice to write them.
+  const bool work = bookCountsDirty || (!bookPageCounts.allExact() && !bookCountPausedForHeap &&
+                                        bookPageCounts.nextToCount(currentSpineIndex) >= 0);
+  return bookPageCounts.loaded() && work && epub && section && section->pageCount > 0 && !automaticPageTurnActive &&
+         !completionPromptQueued && !readerInputWakePending() && lastPresentedSpine == currentSpineIndex &&
+         lastPresentedPage == section->currentPage && activityManager.canUpdateBackdropInPlace();
+}
+
+void EpubReaderActivity::requestBookCountSlice() {
+  // The reader's own unfinished chapter goes first: its live builder holds the heap that another
+  // chapter would need to start (96 KB free). After it, earlier chapters, then later ones.
+  const bool ownChapterOpen = (section->isBuilding() || section->isPartial()) &&
+                              bookPageCounts.state(currentSpineIndex) == BookPageCounts::State::Unknown;
+  const int target = ownChapterOpen ? currentSpineIndex : bookPageCounts.nextToCount(currentSpineIndex);
+  if (bookCountsDirty || target != currentSpineIndex) {
+    requestIdleChapterWork(IdleChapterWork::CountBookPages);
+    return;
+  }
+  // The reader's own chapter: extend its section. Completion is noted in runBackgroundSectionBuildStep().
+  if (backgroundBuildPausedForLowMemory) {
+    // Its own build waits for heap; the chapter keeps its estimate until the reader pages through it.
+    bookPageCounts.markSkipped(currentSpineIndex);
+    bookCountPausedForHeap = true;
+  } else if (section->isBuilding()) {
+    requestIdleChapterWork(IdleChapterWork::ContinueIndexing);
+  } else if (section->isPartial() && buildViewportWidth != 0 && !partialRebuildStartFailed &&
+             !partialRebuildAbortedForLowMemory) {
+    if (MemoryBudget::hasHeap(MemoryBudget::snapshot(), MemoryBudget::OPTIONAL_EPUB_REBUILD_MIN_FREE,
+                              MemoryBudget::BOOK_PAGE_COUNT_MIN_MAX_ALLOC)) {
+      requestIdleChapterWork(IdleChapterWork::ContinueIndexing);
+    } else {
+      bookCountPausedForHeap = true;
+    }
+  } else {
+    // Laid out for another font or mode (fallback), or its build failed: it keeps its estimate.
+    LOG_DBG("ERS", "Book page count skips the reader's chapter: spine=%d", currentSpineIndex);
+    bookPageCounts.markSkipped(currentSpineIndex);
+  }
+}
+
+// Render task (renderIdle), RenderLock and the CPU lock held. One parser step per call.
+void EpubReaderActivity::advanceBookCountBuild() {
+  if (bookCountsDirty) {
+    saveBookPageCounts();  // One SD write per slice at most.
+    return;
+  }
+  releaseGrayscaleStripScratch();
+  const uint32_t loansBefore = renderer.frameBufferLoanCount();
+  if (!bookCountBuild) {
+    const int spine = bookPageCounts.nextToCount(currentSpineIndex);
+    if (spine < 0 || spine == currentSpineIndex) return;
+    const auto spec = bookCountSpec();
+    auto next = makeUniqueNoThrow<Section>(epub, spine, renderer, sectionCacheSuffixForRenderMode(spec.renderMode));
+    if (!next) {
+      LOG_ERR("ERS", "Failed to allocate book page count builder: spine=%d", spine);
+      bookCountPausedForHeap = true;
+      return;
+    }
+    bool layoutMismatch = false;
+    if (next->loadSectionFile(spec, &layoutMismatch)) {
+      if (!next->isPartial()) {
+        countBookChapter(spine, next->pageCount);  // Laid out earlier: header read only.
+        return;
+      }
+    } else if (!layoutMismatch && next->hasLayoutCache()) {
+      LOG_ERR("ERS", "Book page count skips an unreadable chapter cache: spine=%d", spine);
+      bookPageCounts.markSkipped(spine);
+      return;
+    }
+    if (!MemoryBudget::hasHeap(MemoryBudget::snapshot(), MemoryBudget::OPTIONAL_EPUB_REBUILD_MIN_FREE,
+                               MemoryBudget::BOOK_PAGE_COUNT_MIN_MAX_ALLOC)) {
+      LOG_DBG("ERS", "Book page count waits for heap: spine=%d free=%u maxAlloc=%u", spine, ESP.getFreeHeap(),
+              ESP.getMaxAllocHeap());
+      bookCountPausedForHeap = true;
+      return;
+    }
+    SectionBuildOptions options{};
+    options.deferAdvancePrewarm = true;
+    bool cancelled = false;
+    options.shouldCancel = [](void*) { return readerInputWakePending(); };
+    options.cancellationObserved = &cancelled;
+    if (next->startBuild(spec, options)) {
+      LOG_DBG("ERS", "Book page count builds spine=%d (free=%u, maxAlloc=%u)", spine, ESP.getFreeHeap(),
+              ESP.getMaxAllocHeap());
+      bookCountBuild = std::move(next);
+      bookCountBuildSpine = spine;
+      bookCountBuildReplacesLayout = layoutMismatch;
+    } else if (!cancelled) {
+      LOG_ERR("ERS", "Failed to start book page count build: spine=%d", spine);
+      bookPageCounts.markSkipped(spine);
+    }
+  } else if (!backgroundSectionBuildHasHeap()) {
+    // Same 44 KB / 32 KB guard as the reader's own background build, after one cache reclaim.
+    LOG_DBG("ERS", "Suspending book page count build under memory pressure: spine=%d free=%u maxAlloc=%u",
+            bookCountBuildSpine, ESP.getFreeHeap(), ESP.getMaxAllocHeap());
+    // This chapter keeps its estimate for this session (its laid-out pages are kept); the pass moves on
+    // to the next chapter after the next page turn.
+    bookPageCounts.markSkipped(bookCountBuildSpine);
+    suspendBookCountBuild();
+    bookCountPausedForHeap = true;
+  } else if (!bookCountBuild->buildSomeMore(BACKGROUND_BUILD_PAGES_PER_TICK, /*singleParseStep=*/true)) {
+    const bool lowMemory = bookCountBuild->lastBuildLayoutAbortedForLowMemory();
+    LOG_ERR("ERS", "Book page count build failed: spine=%d lowMemory=%d", bookCountBuildSpine, lowMemory ? 1 : 0);
+    bookPageCounts.markSkipped(bookCountBuildSpine);
+    bookCountPausedForHeap = lowMemory;
+    suspendBookCountBuild();
+  } else if (bookCountBuild->isBuildComplete()) {
+    const int spine = bookCountBuildSpine;
+    const uint16_t pages = bookCountBuild->pageCount;
+    bookCountBuild.reset();
+    bookCountBuildSpine = -1;
+    countBookChapter(spine, pages);
+  }
+  invalidatePageBufferAfterBuild(loansBefore);
+}
+
+void EpubReaderActivity::suspendBookCountBuild() {
+  if (!bookCountBuild) return;
+  bookCountBuild->suspendBuild(bookCountBuildReplacesLayout);  // Keep the pages laid out so far.
+  bookCountBuild.reset();
+  bookCountBuildSpine = -1;
+}
+
+void EpubReaderActivity::saveBookPageCounts() {
+  if (!bookCountsDirty || !epub || !bookPageCounts.loaded()) return;
+  bookCountsDirty = false;  // A failed write is logged and retried after the next exact chapter.
+  if (book_page_counts_file::save(*epub, bookPageCounts, !bookCountsOnDisk)) bookCountsOnDisk = true;
+}
+
 // Called with RenderLock held. Yield to foreground rendering between steps.
 void EpubReaderActivity::runBackgroundSectionBuildStep() {
   releaseGrayscaleStripScratch();
@@ -3259,6 +3473,7 @@ void EpubReaderActivity::runBackgroundSectionBuildStep() {
   } else if (section->isBuildComplete()) {
     sectionCacheRepair.markCommitted(currentSpineIndex);
     LOG_DBG("ERS", "Background chapter complete: spine=%d pages=%u", currentSpineIndex, section->pageCount);
+    noteCurrentChapterCount();
     if (applyDeferredReposition() || progressSaveRequiredAfterRelayout) {
       requestUpdate();
     } else if (section->currentPage >= 0 && section->currentPage < section->pageCount) {
@@ -3273,7 +3488,7 @@ void EpubReaderActivity::runBackgroundSectionBuildStep() {
 
 void EpubReaderActivity::idlePrewarmNextPage() {
   RenderLock lock(*this, RenderLock::Mode::Try);
-  if (!lock.ownsLock() || nextChapterBuild) return;
+  if (!lock.ownsLock() || nextChapterBuild || bookCountBuild) return;
 
   if (!section || section->isBuilding() || activeFootnotePreview || automaticPageTurnActive ||
       !renderer.hasFrameBuffer() || lastRenderCompleteMs == 0 ||
@@ -6621,6 +6836,10 @@ void EpubReaderActivity::pageTurn(RenderLock& lock, bool isForwardTurn, const ch
 // TODO: Failure handling
 void EpubReaderActivity::render(RenderLock&& lock) {
   suspendNextChapterBuild();
+  // A page turn inside a laid-out chapter keeps the count build alive; any section load or build wins.
+  if (!section || section->isBuilding() || section->isPartial() || bookCountBuildSpine == currentSpineIndex) {
+    suspendBookCountBuild();
+  }
   lastPresentedPage = -1;
   idleChapterWork.store(IdleChapterWork::None, std::memory_order_relaxed);
   chapterCountRefreshPending = false;
@@ -7419,6 +7638,7 @@ void EpubReaderActivity::render(RenderLock&& lock) {
     refreshStableTextProgress();
     refreshBookPageEstimate();
     refreshChapterGroupEstimate(viewportWidth, viewportHeight);
+    syncBookPageCounts();
   }
 
   showOpeningFeedback();
@@ -8554,6 +8774,10 @@ void EpubReaderActivity::renderIdle() {
     if (readerInputWakePending()) return;
     advanceNextChapterBuild();
     lastIdleIndexMs = millis();
+  } else if (work == IdleChapterWork::CountBookPages) {
+    if (readerInputWakePending()) return;
+    advanceBookCountBuild();
+    lastIdleIndexMs = millis();
   } else {
     runBackgroundSectionBuildStep();
     if (work == IdleChapterWork::ContinueIndexing) lastIdleIndexMs = millis();
@@ -8570,7 +8794,9 @@ void EpubReaderActivity::refreshChapterCountStatusBars() {
   const int width = renderer.getScreenWidth();
   const auto strip = [&](const ReaderStatusBarPosition position) -> Rect {
     const auto config = SETTINGS.readerStatusBar(position);
-    if (config.hidden || !config.contains(ReaderStatusBarItem::ChapterPageCount)) return Rect();
+    if (config.hidden || (!config.contains(ReaderStatusBarItem::ChapterPageCount) &&
+                          !config.contains(ReaderStatusBarItem::BookPageCount)))
+      return Rect();
     const int height = UITheme::getReaderStatusBarHeight(position, renderer, &config);
     int top, right, bottom, left;
     renderer.getOrientedViewableTRBL(&top, &right, &bottom, &left);
@@ -8630,7 +8856,8 @@ void EpubReaderActivity::renderStatusBar(const bool onlyChapterCountBars) const 
   const auto topBar = SETTINGS.readerStatusBar(ReaderStatusBarPosition::Top);
   const auto bottomBar = SETTINGS.readerStatusBar(ReaderStatusBarPosition::Bottom);
   const auto shouldDraw = [onlyChapterCountBars](const ReaderStatusBarConfig& bar) {
-    return !bar.hidden && (!onlyChapterCountBars || bar.contains(ReaderStatusBarItem::ChapterPageCount));
+    return !bar.hidden && (!onlyChapterCountBars || bar.contains(ReaderStatusBarItem::ChapterPageCount) ||
+                           bar.contains(ReaderStatusBarItem::BookPageCount));
   };
   const bool drawTop = shouldDraw(topBar);
   const bool drawBottom = shouldDraw(bottomBar);
@@ -8689,6 +8916,15 @@ void EpubReaderActivity::renderStatusBar(const bool onlyChapterCountBars) const 
   content.chapterPageCount = pageCount;
   content.stablePage = static_cast<int>(referencePage);
   content.stablePageCount = static_cast<int>(referencePageCount);
+  if (!activeFootnotePreview && uses(ReaderStatusBarItem::BookPageCount) &&
+      bookPageCounts.totalsFresh(currentSpineIndex)) {
+    const auto book = bookPageCounts.display(section->currentPage);
+    content.bookPage = static_cast<int>(book.page);
+    content.bookPageCount = static_cast<int>(book.total);
+    content.bookPageEstimated = !book.exact;
+    LOG_DBG("ERS", "Book page %u/%u exact=%d spine=%d page=%d", static_cast<unsigned>(book.page),
+            static_cast<unsigned>(book.total), book.exact ? 1 : 0, currentSpineIndex, section->currentPage);
+  }
   const char* bookTitle = uses(ReaderStatusBarItem::TitleBook) ? epub->getTitle().c_str() : nullptr;
   if (activeFootnotePreview) {
     bookTitle = tr(STR_FOOTNOTES);
@@ -9056,7 +9292,23 @@ bool EpubReaderActivity::prepareBookWhileCharging(const std::string& path, GfxRe
   const auto spec = readerRenderSpecForProfile(SETTINGS.getReaderFontId(), viewport.viewportWidth,
                                                viewport.viewportHeight, buildProfileForRenderMode(mode));
   const int spineCount = epub->getSpineItemsCount();
-  if (prepared_epub_layout::matches(*epub, renderer, spec, spineCount, options)) {
+  // Book Page Count: every chapter laid out here is exact, so the reader opens with X/Y.
+  BookPageCounts counts;
+  bool countsOnDisk = false;
+  bool countsChanged = false;
+  book_page_counts_file::load(
+      *epub, book_page_counts_file::identify(*epub, spec, sectionCacheSuffixForRenderMode(mode)), counts, countsOnDisk);
+  const auto countChapter = [&](const int spine, const uint16_t pages) {
+    countsChanged |= counts.setExact(spine, pages);
+  };
+  const auto saveCounts = [&] {
+    if (!countsChanged) return;
+    countsChanged = false;
+    if (book_page_counts_file::save(*epub, counts, !countsOnDisk)) countsOnDisk = true;
+  };
+  // A book prepared before page counts existed walks its cached chapters once (header reads only).
+  if ((counts.allExact() || !counts.loaded()) &&
+      prepared_epub_layout::matches(*epub, renderer, spec, spineCount, options)) {
     LOG_DBG("CHG", "Reused prepared layout for %s", path.c_str());
     return true;
   }
@@ -9072,10 +9324,14 @@ bool EpubReaderActivity::prepareBookWhileCharging(const std::string& path, GfxRe
     bool layoutMismatch = false;
     if (chapter->loadSectionFile(spec, &layoutMismatch) && !chapter->isPartial()) {
       canSaveReceipt &= chapter->collectPreparedFaces(faces);
+      countChapter(spine, chapter->pageCount);
       continue;
     }
     // loadSectionFile closes its handle before returning, including for partials.
-    if (!MemoryBudget::hasHeapForOptionalEpubRebuild("CHG", "prepare chapter", spine)) return false;
+    if (!MemoryBudget::hasHeapForOptionalEpubRebuild("CHG", "prepare chapter", spine)) {
+      saveCounts();
+      return false;
+    }
     GfxRenderer::FrameBufferLoan loan(renderer);
     if (!chapter->startBuild(spec, options)) return false;
     while (!chapter->isBuildComplete()) {
@@ -9083,13 +9339,17 @@ bool EpubReaderActivity::prepareBookWhileCharging(const std::string& path, GfxRe
       if (options.isCancellationRequested()) {
         if (options.cancellationObserved) *options.cancellationObserved = true;
         chapter->suspendBuild(layoutMismatch);
+        saveCounts();
         return false;
       }
       if (!chapter->buildSomeMore(0, /*singleParseStep=*/true)) return false;
     }
     canSaveReceipt &= chapter->collectPreparedFaces(faces);
-    LOG_INF("CHG", "Prepared chapter %d of %s", spine, path.c_str());
+    countChapter(spine, chapter->pageCount);
+    LOG_INF("CHG", "Prepared chapter %d of %s (%u pages)", spine, path.c_str(), chapter->pageCount);
+    saveCounts();  // Each chapter: an unplug or wake keeps what is done.
   }
+  saveCounts();
   if (canSaveReceipt) prepared_epub_layout::save(*epub, renderer, spec, spineCount, faces, options);
   return true;
 }
@@ -9311,6 +9571,7 @@ std::optional<StrId> EpubReaderActivity::checkpointBeforeRestart() {
   // Release both incremental builders' handles before the first checkpoint write.
   if (section) section->releaseBuildFile();
   if (nextChapterBuild) nextChapterBuild->releaseBuildFile();
+  if (bookCountBuild) bookCountBuild->releaseBuildFile();
 
   std::optional<StrId> error;
   if (!checkpointReadingStatsBeforeRestart()) error = StrId::STR_SAVE_READING_STATS_FAILED;

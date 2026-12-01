@@ -14,8 +14,8 @@
 const char* noteRenameOnCard(const char* oldName, const char* title, char* newName, size_t newLen);
 
 // Root activity of the keyboard boot target (Notes mode): the notes list
-// (newest first, "New note", open) and a Keyboard tab for pairing, switched like
-// the Settings tabs. Both are FreeInkUI lists like Settings and Library. The
+// (newest first, "New note", open) and a Keyboard tab for pairing; holding the side
+// rocker switches tab. Both are FreeInkUI lists like Settings and Library. The
 // Bluetooth radio is owned here; the editor receives a pointer.
 // Back on the list leaves the mode (silent restart to home).
 class NotesActivity final : public UiListActivity {
@@ -59,7 +59,10 @@ class NotesActivity final : public UiListActivity {
   void statusValue(char* out, size_t len) const;
   void openNewNote();
   void openNoteFile(int row);
-  // Note row actions (Library pattern: hold Select, or a long press, opens the popup).
+  // Option C front buttons: 3 = the row's other action, 4 = More... (labels in drawFooter).
+  void thirdAction(int index);
+  void moreAction(int index);
+  // More... on a note (also hold Select, or a long press): Delete, Select notes, Cancel.
   void showNoteMenu(int idx, bool fromHold);
   void confirmDeleteNote(int idx);
   void confirmDeleteTicked();
@@ -70,7 +73,7 @@ class NotesActivity final : public UiListActivity {
   int tickedCount() const;
   void activatePairingRow(int index);
   void connectTo(const char* addr);
-  void showKeyboardMenu(int index);
+  bool isConnectedRow(int index) const;  // paired row `index` is the connected keyboard
   void confirmForget(const std::string& addr, const std::string& name);
   void setTab(Tab t);
   void setFocus(int f);
@@ -89,7 +92,8 @@ class NotesActivity final : public UiListActivity {
   // Selection mode ("Select notes"): row 0 is Delete, note rows carry tick boxes.
   bool selecting = false;
   bool ticked[kMaxNotes] = {};
-  bool holdHandled = false;  // the held Select opened the popup; its release is not an Open
+  bool holdHandled = false;        // the held Select opened the popup; its release is not an Open
+  bool rockerHoldHandled = false;  // the held rocker switched tab; its release does not move
 
   // Radio status surfaced by render; mirrors 4b's KeyboardActivity.
   uint32_t passkey = 0;

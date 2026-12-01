@@ -33,11 +33,8 @@ enum class FileBrowserAction : int {
   ToggleBookStatsTracking = 20,
   UploadFolderProgress = 21,
   SyncProgress = 22,
-  KeyboardConnect = 23,  // Notes > Keyboard tab menu (NotesActivity)
-  KeyboardDisconnect = 24,
-  KeyboardForget = 25,
-  KeyboardCancel = 26,
-  NoteSelect = 27,  // Notes tab note menu: enter selection mode (Rename/Delete reuse the values above)
+  // 23-26 were the Notes Keyboard tab menu (now front buttons 2/3).
+  NoteSelect = 27,  // Notes tab note menu: enter selection mode (Delete reuses the value above)
   NoteCancel = 28,
 };
 

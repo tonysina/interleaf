@@ -768,7 +768,7 @@ Rect BaseTheme::drawPopup(const GfxRenderer& renderer, const char* message, cons
   const int marginY = metrics.popupMarginY;
   const int frameThickness = metrics.popupFrameThickness;
   const EpdFontFamily::Style popupFontFamily = metrics.popupTextBold ? EpdFontFamily::BOLD : EpdFontFamily::REGULAR;
-  const auto safe = UITheme::getInstance().getScreenSafeArea(renderer, true, false);
+  const auto safe = UITheme::getInstance().getPopupSafeArea(renderer);
   const auto visible = renderer.truncatedText(
       UI_12_FONT_ID, message, std::max(0, safe.width - 2 * (marginX + frameThickness)), popupFontFamily);
   const int textWidth = renderer.getTextWidth(UI_12_FONT_ID, visible.c_str(), popupFontFamily);
@@ -936,6 +936,11 @@ void BaseTheme::drawReaderStatusBar(const GfxRenderer& renderer, const ReaderSta
         if (!content.showProgress || content.chapterPageCount <= 0) return nullptr;
         snprintf(scratch, len, "%s%d/%d", content.pageCountEstimated ? "~" : "", content.chapterPage,
                  content.chapterPageCount);
+        return scratch;
+      case ReaderStatusBarItem::BookPageCount:
+        if (!content.showProgress || content.bookPageCount <= 0) return nullptr;
+        snprintf(scratch, len, "%s%d/%d", content.bookPageEstimated ? "~" : "", content.bookPage,
+                 content.bookPageCount);
         return scratch;
       case ReaderStatusBarItem::StablePageNumber:
         if (!content.showProgress || content.stablePageCount <= 0 || content.stablePage <= 0) return nullptr;
@@ -1146,7 +1151,7 @@ void BaseTheme::drawOptionPopup(const GfxRenderer& renderer, const char* title, 
                                 const char* noteBody, const int firstOptionIndex, const char* secondNoteLabel,
                                 const char* secondNoteBody) const {
   const auto& metrics = UITheme::getInstance().getMetrics();
-  const auto safe = UITheme::getInstance().getScreenSafeArea(renderer, true, false);
+  const auto safe = UITheme::getInstance().getPopupSafeArea(renderer);
   const int pageWidth = safe.width;
   const int pageHeight = safe.height;
 

@@ -13,9 +13,15 @@ Everything is kept in a hidden folder called `.crosspoint` on the SD card. It ho
 
 Open **Settings > System > Prepare Books While Charging > Select Folder**. Plug in the reader and put it to sleep. An **Indexing** indicator appears while the reader prepares EPUBs in that folder and its visible subfolders, up to 15 levels below the selected folder. Waking or unplugging stops preparation and saves any finished pages in the chapter being built. In Incremental mode, you can read those cached pages while the indexer catches up. The next charging session still looks for new EPUBs. It checks one completion record per prepared book against the current layout and the chapter directory entries. It opens chapter caches individually when the record is missing or no longer matches. Choose **Off** in the same setting to clear the folder.
 
+Preparation also saves each book's page count per chapter (`layout/pages_<key>.bin`), so a prepared book shows an exact **Book Page Count** when you open it.
+
 Cable insertion leaves the sleep screen in place while preparation runs. Preparation waits for a new cable connection.
 
 The X3 can continue at full charge while a computer keeps its USB data connection active. With a wall charger or a power-only cable, preparation stops when charging ends.
+
+## Book page count
+
+The **Book Page Count** status bar item shows your page in the whole book and the book's total in screen pages, for example `152/731`. Until every chapter has been laid out with your current font and layout, it shows an estimate with a tilde, `~152/731`: chapters not yet laid out are estimated from their size and this book's pages so far. While the item is shown, the reader lays out the remaining chapters in short steps whenever you rest on a page, chapters before your position first, and saves the counts with the book's cache. The total changes only when a chapter is finished. Counts are kept for the last four font and layout combinations, so switching back to a recent font shows the exact count at once. Low memory pauses this work until the next page turn.
 
 ## Clearing Cache Data
 

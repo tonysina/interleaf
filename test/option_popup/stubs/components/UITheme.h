@@ -46,6 +46,8 @@ class UITheme {
     return Rect{e[3], e[0], renderer.getScreenWidth() - e[3] - e[1],
                 renderer.getScreenHeight() - e[0] - e[2] - (hints ? metrics.buttonHintsHeight : 0)};
   }
+  // The test renderer has no status bar row: the popup area is the screen area with front hints.
+  Rect getPopupSafeArea(const GfxRenderer& renderer) const { return getScreenSafeArea(renderer, true, false); }
   const ThemeMetrics& getMetrics() const { return metrics; }
   const ThemeStub& getTheme() const { return theme; }
 

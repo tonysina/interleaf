@@ -8,6 +8,7 @@ namespace keyboardbridge {
 namespace {
 keyboardradio::Radio* attached = nullptr;
 bool editorOwns = false;
+bool tabKey = false;  // Left/Right typed this pass
 }  // namespace
 
 void attach(keyboardradio::Radio* radio) { attached = radio; }
@@ -22,9 +23,11 @@ void detach() {
   setEditorOwnsKeys(false);
 }
 keyboardradio::Radio* attachedRadio() { return attached; }
+bool tabKeyPressed() { return tabKey; }
 
 void pump(const MappedInputManager& input) {
   input.clearInjectedKeys();
+  tabKey = false;
   if (attached == nullptr || editorOwns) return;
   using B = MappedInputManager::Button;
   using S = keyboardradio::SpecialKey;
@@ -34,16 +37,14 @@ void pump(const MappedInputManager& input) {
     if (k.ch != 0) continue;
     switch (k.special) {
       case S::Up:
-        input.injectKey(input.menuButton(B::Up));
+        input.injectKey(B::Up);  // the side rocker's job: move the selection (option C)
         break;
       case S::Down:
-        input.injectKey(input.menuButton(B::Down));
+        input.injectKey(B::Down);
         break;
       case S::Left:
-        input.injectKey(input.menuButton(B::Left));  // the side-rocker role: switch tab
-        break;
       case S::Right:
-        input.injectKey(input.menuButton(B::Right));
+        tabKey = true;  // a rocker hold switches tab; a typed key cannot hold, so it is a flag
         break;
       case S::Enter:
         input.injectKey(B::Confirm);

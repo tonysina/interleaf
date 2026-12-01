@@ -6,6 +6,7 @@
 
 ### Added
 
+- Add a **Book Page Count** status bar item: your page in the whole book and the book's total in screen pages, `~X/Y` while estimated and `X/Y` once every chapter has been laid out. Remaining chapters are laid out in short steps while you rest on a page and while the reader prepares books on the charger; counts are saved for the last four fonts and layouts.
 - Add **Notes** on the home screen: a Bluetooth-keyboard notes mode with a notes list (newest first) and a word-wrapped editor for `/notes`. New notes save as `.md` named after their first line; existing `.txt` notes open and save in place. Notes autosave after 10 s of idle, at most every 3 s on a paragraph break, and on leaving the editor; keyboard pairing stays reachable from the notes list.
 - Notes editor: a Menu (button 2 or Ctrl+M) with Font Size (Small, Medium, Large), Word Count, Keyboard Layout, Shortcuts and Rename Note; keyboard shortcuts Ctrl+S save, Ctrl+N rename, Ctrl+W words and characters, Ctrl+K next keyboard layout. Keyboard layouts other than US load from `/notes/layouts/*.txt` on the SD card (see `docs/keyboard-layouts.md`); the active one shows its tag (for example `DE`) in the editor.
 - Notes editor: writing modes (Normal, Typewriter with the cursor line kept in the middle, Pagination with whole-page turns and "Page X/Y"), Focus mode (text only), Find (Ctrl+F; Enter for the next match) and undo/redo a word at a time (Ctrl+Z, Ctrl+Y or Ctrl+Shift+Z). Ctrl+T and Ctrl+P switch Typewriter and Pagination on and off, Ctrl+H Focus mode; the editor menu has Writing Mode and Focus Mode rows.
@@ -23,6 +24,8 @@
 
 ### Changed
 
+- Notes and Library use the new button scheme: the side buttons move through the list (hold to switch tabs in Notes), and the front buttons act on the selected row: button 2 opens, button 3 is the row's most-used other action (Notes: Rename; Library: Delete; Keyboard tab: Forget), button 4 is More... for the rest. Library's Sort, Search and Settings moved to a Sort row above the first book. Delete always asks first.
+- Delete confirmations read "Delete <name>? This cannot be undone." in Library, Browse Files and Notes.
 - With Incremental indexing, devices with PSRAM finish laying out the current EPUB chapter while you read instead of stopping after a set number of pages.
 - Focus Reading bolds the first letter of short words and half of longer words, rounded up to a maximum of nine letters.
 - Return to the reading position sooner after EPUB font and layout changes in Incremental mode. Update Chapter Page Count when background indexing finishes if the display can refresh the status bar on its own.
@@ -31,6 +34,7 @@
 
 ### Fixed
 
+- Section header underlines stay visible above a selected row, and popups no longer cover the battery level.
 - Notes editor lines wrap by the real width of each letter, so wide letters no longer run past the right margin.
 - Button hints wider than their button ("Connect", "« Cancel") get a wider outline instead of touching it.
 - Clear the DNS cache safely when Wi-Fi addresses change to prevent a possible crash.

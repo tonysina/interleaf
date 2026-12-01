@@ -1256,6 +1256,34 @@ spine count, publisher font mask, and publisher font signature.
 Replacing or deleting a section through the firmware invalidates the record.
 A missing or mismatched record falls back to individual chapter cache checks.
 
+## Book page counts (`layout/pages_<key>.bin`)
+
+The **Book Page Count** status bar item reads exact screen page counts per
+chapter from this file. One file per layout identity; `<key>` is 8 lowercase hex
+digits of an FNV-1a hash of the three identity words and the suffix hash below.
+The reader keeps the 4 files with the highest stamps per book and removes older
+ones when it writes a new identity.
+
+Version 1, little endian:
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | 4 | Magic `ILPC` |
+| 4 | 1 | Version (1) |
+| 5 | 1 | Reserved (0) |
+| 6 | 2 | Spine count |
+| 8 | 4 | Book bytes: inflated spine bytes of the whole book (`Epub::getBookSize`) |
+| 12 | 12 | Layout identity: section cache version, render settings signature, word layout identity (`Section::completedLayoutIdentity`) |
+| 24 | 4 | FNV-1a hash of the render-mode cache suffix |
+| 28 | 4 | Stamp: one more than the highest stamp in the folder when the identity was first written |
+| 32 | 3 x spines | Per spine: u16 pages, u8 state (0 unknown, 1 exact) |
+| end - 4 | 4 | CRC-32 (IEEE) of every byte before it |
+
+A file whose size, magic, version, CRC or any identity field does not match is
+ignored, so a section cache version bump, a replaced book or another font starts
+a new count. Writes go to `pages_<key>.bin.tmp` and are renamed over the file; a
+reader that finds only the `.tmp` copy uses it if it is valid.
+
 ## `section.bin`
 
 ### Version 125 (current development)

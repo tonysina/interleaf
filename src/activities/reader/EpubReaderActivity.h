@@ -1,5 +1,6 @@
 #pragma once
 #include <Epub.h>
+#include <Epub/BookPageCounts.h>
 #include <Epub/FootnoteEntry.h>
 #include <Epub/Section.h>
 #include <I18nKeys.h>
@@ -357,7 +358,14 @@ class EpubReaderActivity final : public Activity {
   bool nextChapterBuildAttempted = false;
   bool nextChapterBuildReplacesLayout = false;
   std::atomic<unsigned long> lastIdleIndexMs{0};
-  enum class IdleChapterWork : uint8_t { None, BuildAhead, ContinueIndexing, PrepareNextChapter, RefreshCount };
+  enum class IdleChapterWork : uint8_t {
+    None,
+    BuildAhead,
+    ContinueIndexing,
+    PrepareNextChapter,
+    RefreshCount,
+    CountBookPages
+  };
   std::atomic<IdleChapterWork> idleChapterWork{IdleChapterWork::None};
   void requestIdleChapterWork(IdleChapterWork work);
   bool backgroundBuildPausedForLowMemory = false;
@@ -425,6 +433,27 @@ class EpubReaderActivity final : public Activity {
   void clearFootnotePreviewState();
   void silentIndexNextChapterIfNeeded(uint16_t viewportWidth, uint16_t viewportHeight);
   void advanceNextChapterBuild();
+  // Whole-book page X/Y (status bar item Book Page Count): exact chapter counts for the current
+  // layout identity, filled by an idle pass that lays out one parser step per slice.
+  BookPageCounts bookPageCounts;
+  std::unique_ptr<Section> bookCountBuild;
+  int bookCountBuildSpine = -1;
+  bool bookCountBuildReplacesLayout = false;
+  bool bookCountsDirty = false;
+  bool bookCountsOnDisk = false;
+  // Low heap pauses the pass until the next page turn; the chapter it hit keeps its estimate this session.
+  bool bookCountPausedForHeap = false;
+  bool bookCountExactShown = false;
+  bool bookPageCountShown() const;
+  ReaderRenderSpec bookCountSpec() const;
+  void syncBookPageCounts();
+  void noteCurrentChapterCount();
+  void countBookChapter(int spine, uint16_t pages);
+  bool bookCountPassReady() const;
+  void requestBookCountSlice();
+  void advanceBookCountBuild();
+  void suspendBookCountBuild();
+  void saveBookPageCounts();
   void suspendNextChapterBuild();
   void cancelSilentPrefetchForInput();
   bool restoreCurrentPageBufferAfterSilentIndex();

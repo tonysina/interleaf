@@ -581,7 +581,7 @@ void LibraryActivity::applyFilter() {
 void LibraryActivity::resetViewport() {
   recentBadgeWork.reset();
   swipeDelete.close();
-  selection = rowCount() || !mappedInput.hasTouchHardware() ? CONTROL_COUNT : 3;
+  selection = rowCount() ? CONTROL_COUNT : SORT_CONTROL;
   showSelection = !mappedInput.hasTouchHardware();
   topIndex = 0;
   gridPageStart = 0;
@@ -596,7 +596,7 @@ void LibraryActivity::resetViewport() {
 void LibraryActivity::reloadAfterBookAction() {
   swipeDelete.close();
   refreshIndexIfNeeded(true);
-  selection = std::min(selection, std::max(CONTROL_COUNT, CONTROL_COUNT + rowCount() - 1));
+  selection = rowCount() ? std::min(selection, CONTROL_COUNT + rowCount() - 1) : SORT_CONTROL;
   listNav.selected = selection - CONTROL_COUNT;
   listNav.top = topIndex;
   listNav.follow(rowCount());
@@ -679,12 +679,12 @@ void LibraryActivity::openSortPicker(const int selectedIndex) {
   requestUpdate();
 }
 
+// More... on the Sort row (Search is button 3 there).
 void LibraryActivity::openMenu() {
-  static constexpr StrId choices[] = {StrId::STR_SEARCH, StrId::STR_SETTINGS_SHORT, StrId::STR_LIBRARY_RESCAN};
-  actionPopup.show(StrId::STR_MENU, choices, 3, 0, [this](const int selected) {
-    if (selected == 0) openSearch();
-    if (selected == 1) openSettings();
-    if (selected == 2) refreshLibrary();
+  static constexpr StrId choices[] = {StrId::STR_SETTINGS_SHORT, StrId::STR_LIBRARY_RESCAN};
+  actionPopup.show(StrId::STR_MENU, choices, 2, 0, [this](const int selected) {
+    if (selected == 0) openSettings();
+    if (selected == 1) refreshLibrary();
   });
   requestUpdate();
 }
@@ -1003,17 +1003,22 @@ void LibraryActivity::handleInput(const LibraryInputBuffer::Event& input) {
     requestUpdate();
     return;
   }
-  if (!mappedInput.hasTouchHardware()) {
-    if (input.type == Type::LeftRelease) {
-      pendingInput.clear();
-      openSortPicker();
-      return;
+  // Option C: button 3 = the row's other action (book: Delete, Sort row: Search), 4 = More...
+  if (!mappedInput.hasTouchHardware() && (input.type == Type::LeftRelease || input.type == Type::RightRelease)) {
+    pendingInput.clear();
+    const bool third = input.type == Type::LeftRelease;
+    RecentBook book;
+    if (selection < CONTROL_COUNT) {
+      if (third)
+        openSearch();
+      else
+        openMenu();
+    } else if (!third) {
+      showBookActionMenu(selection - CONTROL_COUNT);
+    } else if (readBook(selection - CONTROL_COUNT, book)) {
+      promptDeleteBook(book);  // confirms first
     }
-    if (input.type == Type::RightRelease) {
-      pendingInput.clear();
-      openMenu();
-      return;
-    }
+    return;
   }
   const int count = rowCount() + CONTROL_COUNT;
   const auto move = [this](const int next) {
@@ -1050,15 +1055,20 @@ void LibraryActivity::handleInput(const LibraryInputBuffer::Event& input) {
     const int page = gridEnabled() ? GRID_PAGE_SIZE : listNav.pageRowsFor(rowCount());
     if (input.type == Type::NextPage) move(ButtonNavigator::nextPageIndex(selection, count, page));
     if (input.type == Type::PreviousPage) move(ButtonNavigator::previousPageIndex(selection, count, page));
-  } else if (rowCount() > 0) {
+  } else {
+    // The rocker walks a ring: the Sort row (position 0), then the books. A hold pages through the books.
     const int bookCount = rowCount();
-    const int row = selection - CONTROL_COUNT;
-    const auto moveBook = [&](const int next) { move(CONTROL_COUNT + next); };
-    if (input.type == Type::Next) moveBook(ButtonNavigator::nextIndex(row, bookCount));
-    if (input.type == Type::Previous) moveBook(ButtonNavigator::previousIndex(row, bookCount));
+    const int pos = selection < CONTROL_COUNT ? 0 : selection - CONTROL_COUNT + 1;
+    const auto moveTo = [&](const int next) { move(next == 0 ? SORT_CONTROL : CONTROL_COUNT + next - 1); };
+    const bool onBook = pos > 0;
     const int page = gridEnabled() ? GRID_PAGE_SIZE : listNav.pageRowsFor(bookCount);
-    if (input.type == Type::NextPage) moveBook(ButtonNavigator::nextPageIndex(row, bookCount, page));
-    if (input.type == Type::PreviousPage) moveBook(ButtonNavigator::previousPageIndex(row, bookCount, page));
+    if (input.type == Type::Next || (input.type == Type::NextPage && !onBook))
+      moveTo(ButtonNavigator::nextIndex(pos, bookCount + 1));
+    if (input.type == Type::Previous || (input.type == Type::PreviousPage && !onBook))
+      moveTo(ButtonNavigator::previousIndex(pos, bookCount + 1));
+    if (input.type == Type::NextPage && onBook) moveTo(1 + ButtonNavigator::nextPageIndex(pos - 1, bookCount, page));
+    if (input.type == Type::PreviousPage && onBook)
+      moveTo(1 + ButtonNavigator::previousPageIndex(pos - 1, bookCount, page));
   }
 }
 
@@ -1276,8 +1286,7 @@ void LibraryActivity::buildSortHeader(UiApp::ScreenType& screen) {
   button.text = screen.theme().bodyText;
   button.styles = fui::plainStyles();
   button.styles.selected = screen.theme().button.selected;
-  button.state =
-      mappedInput.hasTouchHardware() && showSelection && selection == 3 ? fui::StateSelected : fui::StateNormal;
+  button.state = showSelection && selection == SORT_CONTROL ? fui::StateSelected : fui::StateNormal;
   screen.button(button, method);
   button.label = nullptr;
   button.icon = fui::bitmapFromIcon(descending ? icon_arrow_down_wide_narrow_32 : icon_arrow_up_narrow_wide_32);
@@ -1603,13 +1612,14 @@ void LibraryActivity::render(RenderLock&&) {
   }
   uiReady = true;
   if (actionPopup.processRender(renderer, mappedInput)) return;
-  const char* confirmLabel = !mappedInput.hasTouchHardware() && rowCount() == 0 ? ""
-                             : selection < CONTROL_COUNT                        ? tr(STR_SELECT)
-                                                                                : tr(STR_OPEN);
+  const bool touch = mappedInput.hasTouchHardware();
+  const bool onBook = selection >= CONTROL_COUNT;
+  // Option C (buttons only): 2 the row's main action, 3 its other action, 4 More...
+  const char* confirmLabel = !onBook ? (touch ? tr(STR_SELECT) : tr(STR_SORT)) : tr(STR_OPEN);
   const auto labels =
       mappedInput.mapLabels(mappedInput.withBackArrow(query.empty() ? tr(STR_HOME) : tr(STR_BACK)), confirmLabel,
-                            mappedInput.hasTouchHardware() ? tr(STR_DIR_UP) : tr(STR_SORT),
-                            mappedInput.hasTouchHardware() ? tr(STR_DIR_DOWN) : tr(STR_MENU));
+                            touch ? tr(STR_DIR_UP) : (onBook ? tr(STR_DELETE) : tr(STR_SEARCH)),
+                            touch ? tr(STR_DIR_DOWN) : tr(STR_MORE_MENU));
   GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
   char footer[32];
   snprintf(footer, sizeof(footer), tr(STR_LIBRARY_FILES_COUNT), static_cast<unsigned>(rowCount()));
@@ -1652,8 +1662,11 @@ void LibraryActivity::promptDeleteBook(const RecentBook& book) {
     reloadAfterBookAction();
   };
 
-  const std::string heading = tr(STR_DELETE_ITEM_CONFIRM);
-  openDialog(makeUniqueNoThrow<ConfirmationActivity>(renderer, mappedInput, heading, book.title), std::move(handler));
+  char heading[160];  // same wording as the Notes delete confirmation
+  std::snprintf(heading, sizeof(heading), tr(STR_DELETE_NOTE_FORMAT), book.title.c_str());
+  auto confirm = makeUniqueNoThrow<ConfirmationActivity>(renderer, mappedInput, heading, tr(STR_CANNOT_BE_UNDONE));
+  if (confirm) confirm->setOptionLabels(StrId::STR_CANCEL, StrId::STR_DELETE);  // same buttons as Notes
+  openDialog(std::move(confirm), std::move(handler));
 }
 
 void LibraryActivity::promptRemoveBook(const std::string& path, const std::string& title) {

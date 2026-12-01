@@ -40,6 +40,9 @@ namespace fui = freeink::ui;
 namespace {
 constexpr uint32_t kReconnectGiveUpMs = 20000;
 constexpr unsigned long kHoldMs = 1000;  // the Library's hold for a row's action popup (GO_HOME_MS)
+// Rocker hold that switches tab: the reader's rocker hold (ReaderUtils::SKIP_HOLD_MS, chapter skip), so one
+// hold length serves the rocker everywhere. Past the 500 ms the old classic scheme used to flip tabs.
+constexpr unsigned long kTabHoldMs = 600;
 }  // namespace
 
 void NotesActivity::onEnter() {
@@ -244,14 +247,13 @@ void NotesActivity::setSelecting(const bool on) {
   requestUpdate();
 }
 
-// Rename, Delete, Select notes, Cancel for one note (the Library's book popup).
+// More... for one note: Delete, Select notes, Cancel (Rename is button 3).
 void NotesActivity::showNoteMenu(const int idx, const bool fromHold) {
   if (idx < 0 || idx >= noteCount) return;
   char title[64];
   note::filenameToTitle(notes[idx].filename, title, sizeof(title));
   std::vector<FileBrowserActionActivity::MenuItem> items;
-  items.reserve(4);
-  items.push_back({FileBrowserAction::Rename, StrId::STR_RENAME});
+  items.reserve(3);
   items.push_back({FileBrowserAction::Delete, StrId::STR_DELETE});
   items.push_back({FileBrowserAction::NoteSelect, StrId::STR_SELECT_NOTES});
   items.push_back({FileBrowserAction::NoteCancel, StrId::STR_CANCEL});
@@ -266,9 +268,6 @@ void NotesActivity::showNoteMenu(const int idx, const bool fromHold) {
     holdHandled = false;  // the popup took the held Select's release
     if (res.isCancelled || idx >= noteCount) return;
     switch (static_cast<FileBrowserAction>(std::get<FileBrowserActionResult>(res.data).action)) {
-      case FileBrowserAction::Rename:
-        startRename(idx);
-        break;
       case FileBrowserAction::Delete:
         confirmDeleteNote(idx);
         break;
@@ -509,7 +508,7 @@ void NotesActivity::setTab(const Tab t) {
     radio->scan(0);  // scanning runs only on the Keyboard tab
     if (!noReconnect && !radio->isConnected() && radio->armBondedReconnect()) reconnectArmedMs = millis();
   }
-  setFocus(0);
+  setFocus(1);  // the first row: the tab band is no longer a stop (a rocker hold switches tab)
 }
 
 void NotesActivity::onBackButton() {
@@ -548,51 +547,65 @@ bool NotesActivity::handleButtons() {
       return true;
     }
     if (!radioReady || startFailed || pairingBusy()) return true;
-    if (focus == 0) {
-      setTab(tab == Tab::Notes ? Tab::Keyboard : Tab::Notes);
-    } else if (focus <= selectableCount()) {
-      activateIndex(focus - 1);
-    }
+    if (focus >= 1 && focus <= selectableCount()) activateIndex(focus - 1);
     return true;
   }
-  return false;
+  // Option C: button 3 is the row's other action, button 4 More... (labels in drawFooter).
+  const bool third = mappedInput.wasReleased(MappedInputManager::Button::Left);
+  if (!third && !mappedInput.wasReleased(MappedInputManager::Button::Right)) return false;
+  if (radioReady && !startFailed && !pairingBusy() && focus >= 1 && focus <= selectableCount()) {
+    if (third) {
+      thirdAction(focus - 1);
+    } else {
+      moreAction(focus - 1);
+    }
+  }
+  return true;
 }
 
-// Same button scheme as Settings: Up/Down walk the tab band plus the rows; Left/Right (or a hold in the
-// classic scheme) change tab.
-void NotesActivity::navigateButtons() {
-  if (!radioReady || startFailed || pairingBusy()) return;
-  const int ring = selectableCount() + 1;
-  const auto go = [this, ring](const bool forward) {
-    if (selecting) {  // selection mode walks the rows only: the tabs are locked
-      const int rows = ring - 1;
-      const int row = focus - 1;
-      setFocus(1 + (forward ? ButtonNavigator::nextIndex(row, rows) : ButtonNavigator::previousIndex(row, rows)));
-      return;
-    }
-    setFocus(forward ? ButtonNavigator::nextIndex(focus, ring) : ButtonNavigator::previousIndex(focus, ring));
-  };
-  const auto flip = [this] {
-    if (!selecting) setTab(tab == Tab::Notes ? Tab::Keyboard : Tab::Notes);
-  };
-  const auto up = mappedInput.menuButton(MappedInputManager::Button::Up);
-  const auto down = mappedInput.menuButton(MappedInputManager::Button::Down);
-  const bool classic = SETTINGS.menuNavigation == CrossPointSettings::MENU_NAV_CLASSIC;
-  const auto previousButtons = classic ? ButtonNavigator::getPreviousButtons() : std::array{up, up};
-  const auto nextButtons = classic ? ButtonNavigator::getNextButtons() : std::array{down, down};
-  buttonNavigator.onRelease(nextButtons, [&] { go(true); });
-  buttonNavigator.onRelease(previousButtons, [&] { go(false); });
-  if (classic) {
-    buttonNavigator.onNextContinuous(flip);
-    buttonNavigator.onPreviousContinuous(flip);
-  } else {
-    buttonNavigator.onContinuous(nextButtons, [&] { go(true); });
-    buttonNavigator.onContinuous(previousButtons, [&] { go(false); });
-    const auto left = mappedInput.menuButton(MappedInputManager::Button::Left);
-    const auto right = mappedInput.menuButton(MappedInputManager::Button::Right);
-    buttonNavigator.onRelease({right, right}, flip);
-    buttonNavigator.onRelease({left, left}, flip);
+void NotesActivity::thirdAction(const int index) {
+  if (tab == Tab::Keyboard) {
+    if (index >= pairedRows()) return;
+    const auto b = radio->bonded(static_cast<uint8_t>(index));  // copy: the radio reuses its buffer
+    confirmForget(b.addr, b.name);
+  } else if (selecting) {
+    confirmDeleteTicked();  // does nothing with no ticks
+  } else if (index >= 1 && index <= noteCount) {
+    startRename(index - 1);
   }
+}
+
+void NotesActivity::moreAction(const int index) {
+  if (tab == Tab::Notes && !selecting && index >= 1 && index <= noteCount) showNoteMenu(index - 1, false);
+}
+
+// Option C: a rocker tap moves one row (on release, so a hold never moves); holding the rocker switches tab.
+// Front buttons 3/4 act on the row (handleButtons), so the Menu Navigation setting has nothing to change here.
+void NotesActivity::navigateButtons() {
+  using B = MappedInputManager::Button;
+  const bool held = mappedInput.isPressed(B::Up) || mappedInput.isPressed(B::Down);
+  if (rockerHoldHandled) {
+    if (!held) rockerHoldHandled = false;  // this pass carries the hold's release: not a move
+    return;
+  }
+  if (!radioReady || startFailed || pairingBusy()) return;
+  const auto flip = [this] {
+    if (!selecting) setTab(tab == Tab::Notes ? Tab::Keyboard : Tab::Notes);  // selection mode locks the tab
+  };
+  if (keyboardbridge::tabKeyPressed()) {
+    flip();
+    return;
+  }
+  if (held && mappedInput.getHeldTime() >= kTabHoldMs) {
+    rockerHoldHandled = true;
+    flip();
+    return;
+  }
+  const bool up = mappedInput.wasReleased(B::Up);
+  if (!up && !mappedInput.wasReleased(B::Down)) return;
+  const int rows = selectableCount();
+  const int row = std::max(focus, 1) - 1;
+  setFocus(1 + (up ? ButtonNavigator::previousIndex(row, rows) : ButtonNavigator::nextIndex(row, rows)));
 }
 
 void NotesActivity::activateIndex(const int index) {
@@ -618,7 +631,14 @@ void NotesActivity::activatePairingRow(const int index) {
   const int paired = pairedRows();
   const int found = foundRows();
   if (index < paired) {
-    showKeyboardMenu(index);
+    if (isConnectedRow(index)) {
+      radio->disconnect();  // the SDK also drops its reconnect plan; noReconnect keeps us from re-arming it
+      noReconnect = true;
+      requestUpdate();
+    } else {
+      const auto b = radio->bonded(static_cast<uint8_t>(index));  // copy: connectTo scans first
+      connectTo(b.addr);
+    }
     return;
   }
   if (index == paired + found) {
@@ -641,35 +661,9 @@ void NotesActivity::connectTo(const char* addr) {
   requestUpdate();
 }
 
-// Options for a paired keyboard: Connect or Disconnect, Forget (after a confirmation), Cancel.
-void NotesActivity::showKeyboardMenu(const int index) {
-  const auto b = radio->bonded(static_cast<uint8_t>(index));  // copy: the radio reuses its buffer
-  const bool isConnected = radio->isConnected() && std::strcmp(b.name, connName) == 0;
-  std::vector<FileBrowserActionActivity::MenuItem> items;
-  items.push_back({isConnected ? FileBrowserAction::KeyboardDisconnect : FileBrowserAction::KeyboardConnect,
-                   isConnected ? StrId::STR_BT_DISCONNECT : StrId::STR_CONNECT});
-  items.push_back({FileBrowserAction::KeyboardForget, StrId::STR_FORGET_BUTTON});
-  items.push_back({FileBrowserAction::KeyboardCancel, StrId::STR_CANCEL});
-  startActivityForResult(
-      std::make_unique<FileBrowserActionActivity>(renderer, mappedInput, b.name, std::move(items)),
-      [this, addr = std::string(b.addr), name = std::string(b.name)](const ActivityResult& res) {
-        if (res.isCancelled || !radio) return;
-        switch (static_cast<FileBrowserAction>(std::get<FileBrowserActionResult>(res.data).action)) {
-          case FileBrowserAction::KeyboardConnect:
-            connectTo(addr.c_str());
-            break;
-          case FileBrowserAction::KeyboardDisconnect:
-            radio->disconnect();  // the SDK also drops its reconnect plan; noReconnect keeps us from re-arming it
-            noReconnect = true;
-            requestUpdate();
-            break;
-          case FileBrowserAction::KeyboardForget:
-            confirmForget(addr, name);
-            break;
-          default:
-            break;
-        }
-      });
+bool NotesActivity::isConnectedRow(const int index) const {
+  return index < pairedRows() && radio->isConnected() &&
+         std::strcmp(radio->bonded(static_cast<uint8_t>(index)).name, connName) == 0;
 }
 
 void NotesActivity::confirmForget(const std::string& addr, const std::string& name) {
@@ -680,7 +674,7 @@ void NotesActivity::confirmForget(const std::string& addr, const std::string& na
   startActivityForResult(std::move(confirm), [this, addr](const ActivityResult& res) {
     if (res.isCancelled || !radio) return;
     radio->forget(addr.c_str());
-    setFocus(0);
+    setFocus(1);
   });
 }
 
@@ -722,7 +716,7 @@ void NotesActivity::loop() {
     }
   }
   const int count = selectableCount();
-  if (focus > count) setFocus(count);
+  if (count > 0 && (focus < 1 || focus > count)) setFocus(std::clamp(focus, 1, count));
   UiListActivity::loop();
 }
 
@@ -814,8 +808,7 @@ void NotesActivity::buildScreen(UiScreen& screen) {
       if (i < paired) {
         const auto& b = radio->bonded(static_cast<uint8_t>(i));
         labels[i] = b.name;
-        values[i] =
-            radio->isConnected() && std::strcmp(b.name, connName) == 0 ? tr(STR_BT_CONNECTED) : tr(STR_BT_PAIRED);
+        values[i] = isConnectedRow(i) ? tr(STR_BT_CONNECTED) : tr(STR_BT_PAIRED);
       } else if (i < paired + found) {
         labels[i] = radio->device(static_cast<uint8_t>(foundDeviceIndex(i - paired))).name;
       } else {
@@ -878,7 +871,7 @@ void NotesActivity::buildScreen(UiScreen& screen) {
   props.labelText = screen.theme().bodyText;
   props.headerText = screen.theme().bodyText;
   props.headerText.bold = true;
-  configureUiListSectionHeaders(props, screen.theme());
+  configureUiListSectionHeaders(props, screen);
   const auto rows = configureUiList(props, screen.theme(), screen.body());
   nav.visibleRows = rows > 0 ? rows : 1;
   syncListViewport(screen, props);
@@ -908,6 +901,8 @@ void NotesActivity::drawFooter() {
       pageH - metrics.buttonHintsHeight - metrics.verticalSpacing - renderer.getLineHeight(UI_10_FONT_ID);
   const char* confirm = "";
   const char* back = tr(STR_EXIT);
+  const char* third = nullptr;  // option C: button 3 = the row's other action, 4 = More...
+  const char* more = nullptr;
 
   if (!radio || startFailed) {
     renderer.drawCenteredText(UI_12_FONT_ID, mid - 20, tr(STR_BT_START_FAILED), true, EpdFontFamily::BOLD);
@@ -936,21 +931,27 @@ void NotesActivity::drawFooter() {
       renderer.drawCenteredText(UI_10_FONT_ID, mid + lineH,
                                 pairedRows() > 0 ? tr(STR_NO_NOTES_HINT) : tr(STR_NO_NOTES_PAIR_HINT));
     }
-    const Tab next = tab == Tab::Notes ? Tab::Keyboard : Tab::Notes;
     if (selecting) {
       back = tr(STR_CANCEL);
-      confirm = focus <= 1 ? (tickedCount() > 0 ? tr(STR_DELETE) : "") : tr(STR_TOGGLE);
+      const bool anyTicked = tickedCount() > 0;
+      confirm = focus <= 1 ? (anyTicked ? tr(STR_DELETE) : "") : tr(STR_TOGGLE);
+      if (anyTicked) third = tr(STR_DELETE);
       if (statusMsg[0] != '\0') renderer.drawText(UI_10_FONT_ID, x, statusY, statusMsg);
-    } else if (focus == 0) {
-      confirm = next == Tab::Notes ? tr(STR_NOTES) : tr(STR_BT_TAB_KEYBOARD);  // names the tab Select switches to
     } else if (tab == Tab::Notes) {
-      confirm = tr(STR_OPEN);
+      confirm = focus <= 1 ? tr(STR_NEW) : tr(STR_OPEN);
+      if (focus >= 2) {
+        third = tr(STR_RENAME);
+        more = tr(STR_MORE_MENU);
+      }
       if (statusMsg[0] != '\0') renderer.drawText(UI_10_FONT_ID, x, statusY, statusMsg);
     } else {
       const int paired = pairedRows();
       const int found = foundRows();
       const int sel = focus - 1;
-      confirm = sel < paired ? tr(STR_OPTIONS) : sel < paired + found ? tr(STR_CONNECT) : tr(STR_BT_RESCAN);
+      confirm = sel < paired           ? (isConnectedRow(sel) ? tr(STR_BT_DISCONNECT) : tr(STR_CONNECT))
+                : sel < paired + found ? tr(STR_CONNECT)
+                                       : tr(STR_BT_RESCAN);
+      if (sel < paired) third = tr(STR_FORGET_BUTTON);
       if (connectFailed) {
         renderer.drawText(UI_10_FONT_ID, x, statusY, tr(STR_BT_CONNECT_FAILED));
       } else if (radio->isScanning() && paired + found > 0) {
@@ -964,8 +965,6 @@ void NotesActivity::drawFooter() {
       renderer.drawCenteredText(UI_10_FONT_ID, mid + lineH, tr(STR_BT_PAIRING_MODE));
     }
   }
-  const bool navigable = radio && !startFailed && !pairingBusy();
-  const auto labels = mappedInput.mapLabels(mappedInput.withBackArrow(back), confirm, navigable ? tr(STR_DIR_UP) : "",
-                                            navigable ? tr(STR_DIR_DOWN) : "");
+  const auto labels = mappedInput.mapLabels(mappedInput.withBackArrow(back), confirm, third, more);
   GUI.drawButtonHints(renderer, hint(labels.btn1), hint(labels.btn2), hint(labels.btn3), hint(labels.btn4));
 }
