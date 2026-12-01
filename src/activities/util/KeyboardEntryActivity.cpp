@@ -188,6 +188,7 @@ bool KeyboardEntryActivity::takeTypedKeys() {
   bool changed = false;
   while (btRadio->popKey(k)) {
     using S = keyboardradio::SpecialKey;
+    if (k.mods & keyboardradio::ModCtrl) continue;  // shortcuts are the editor's; never typed
     if (k.ch != 0) {
       const char typed[2] = {k.ch, '\0'};
       insertUtf8(typed);

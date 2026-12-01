@@ -524,6 +524,8 @@ void CrossPointSettings::toJson(JsonDocument& doc) const {
   doc["language"] = languageCode;
   doc["languageCacheGeneration"] = languageCacheGeneration;
   if (keyboardLayouts != 0) doc["keyboardLayouts"] = keyboardLayouts;
+  doc["noteFontSize"] = noteFontSize;
+  if (noteKeyboardLayout[0] != '\0') doc["noteKeyboardLayout"] = noteKeyboardLayout;
   doc["tiltPageTurnDirectionSchema"] = TILT_DIRECTION_SCHEMA_CURRENT;
   doc["clockDateHasBeenSynced"] = clockDateHasBeenSynced;
   doc["screenInverted"] = screenInverted;
@@ -1009,6 +1011,15 @@ bool CrossPointSettings::fromJson(JsonVariantConst doc, bool importingCrossPoint
     keyboardLayouts = doc["keyboardLayouts"].as<uint16_t>();
   }
   clockDateHasBeenSynced = clamp(doc["clockDateHasBeenSynced"] | static_cast<uint8_t>(0), 2, 0);
+  noteFontSize = clamp(doc["noteFontSize"] | static_cast<uint8_t>(1), 3, 1);
+  const char* noteLayout = doc["noteKeyboardLayout"] | "";
+  // A bare file name in /notes/layouts; anything else falls back to US.
+  if (std::strlen(noteLayout) < sizeof(noteKeyboardLayout) && !std::strchr(noteLayout, '/') &&
+      !std::strchr(noteLayout, '\\') && noteLayout[0] != '.') {
+    std::strcpy(noteKeyboardLayout, noteLayout);
+  } else {
+    noteKeyboardLayout[0] = '\0';
+  }
 
   if (needsResave) requestResave();
   WifiTransmitPower::setLimit(wifiTransmitPower);

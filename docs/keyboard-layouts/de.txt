@@ -1,0 +1,32 @@
+# InterLeaf keyboard layout: German (QWERTZ). Copy to /notes/layouts/ on the SD card.
+# Only the keys that differ from US are listed (base = us). AltGr is the right Alt key.
+# Accent keys (´ ` ^) type the accent itself; they do not combine with the next letter.
+name = Deutsch (QWERTZ)
+short = DE
+base = us
+
+GRAVE = ^ °
+2 = 2 " ²
+3 = 3 § ³
+6 = 6 &
+7 = 7 / {
+8 = 8 ( [
+9 = 9 ) ]
+0 = 0 = }
+MINUS = ß ? \\
+EQUAL = ´ `
+Q = q Q @
+E = e E €
+Y = z Z
+Z = y Y
+LBRACKET = ü Ü
+RBRACKET = + * ~
+SEMICOLON = ö Ö
+APOSTROPHE = ä Ä
+BACKSLASH = # '
+HASH = # '
+ISO_BACKSLASH = < > |
+M = m M µ
+COMMA = , ;
+DOT = . :
+SLASH = - _

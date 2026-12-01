@@ -21,6 +21,8 @@ NoteEditor::NoteEditor() {
     buffer_.reset();
     return;
   }
+  lines_[0] = 0;
+  lineCount_ = 1;
 }
 
 NoteEditor::~NoteEditor() = default;
@@ -32,7 +34,6 @@ void NoteEditor::clear() {
   dirty_ = false;
   paragraphBreakPending_ = false;
   viewportStartLine_ = 0;
-  lineBreaksDirty_ = true;
   recalculateLines();
 }
 
@@ -45,7 +46,6 @@ void NoteEditor::openNote(const char* data, size_t len) {
   dirty_ = false;
   paragraphBreakPending_ = false;
   viewportStartLine_ = 0;
-  lineBreaksDirty_ = true;
   recalculateLines();
   ensureCursorVisible();
 }
@@ -96,13 +96,15 @@ int NoteEditor::columnByteOffset(int line, int col) const {
   return std::min(pos, le);
 }
 
-bool NoteEditor::growLineTable() {
-  // The buffer can hold kBufferSize - 1 newlines at most, so that is the ceiling.
-  if (lineCount_ >= static_cast<int>(kBufferSize) || lineCount_ < lineCap_) return true;
-  const int newCap = std::min<int>(lineCap_ * 2, static_cast<int>(kBufferSize));
+bool NoteEditor::ensureLineCapacity(const int needed) {
+  // The buffer holds at most kBufferSize - 1 characters, so kBufferSize line starts is the ceiling.
+  if (needed <= lineCap_) return true;
+  if (needed > static_cast<int>(kBufferSize)) return false;
+  int newCap = lineCap_;
+  while (newCap < needed) newCap = std::min<int>(newCap * 2, static_cast<int>(kBufferSize));
   auto grown = std::unique_ptr<uint16_t[]>(new (std::nothrow) uint16_t[newCap]);
   if (!grown) {
-    LOG_ERR("NOTES", "Note line table out of memory");
+    LOG_ERR("NOTES", "Note line table out of memory (%d lines)", newCap);
     return false;
   }
   std::memcpy(grown.get(), lines_.get(), static_cast<size_t>(lineCount_) * sizeof(uint16_t));
@@ -111,59 +113,147 @@ bool NoteEditor::growLineTable() {
   return true;
 }
 
+int32_t NoteEditor::advanceAt(const int pos) const {
+  if (!advance_) return 1;
+  const auto* p = reinterpret_cast<const unsigned char*>(buffer_.get()) + pos;
+  const int len = utf8CharLenAt(static_cast<size_t>(pos));
+  uint32_t cp = p[0];
+  if (len == 2)
+    cp = ((p[0] & 0x1Fu) << 6) | (p[1] & 0x3Fu);
+  else if (len == 3)
+    cp = ((p[0] & 0x0Fu) << 12) | ((p[1] & 0x3Fu) << 6) | (p[2] & 0x3Fu);
+  else if (len == 4)
+    cp = ((p[0] & 0x07u) << 18) | ((p[1] & 0x3Fu) << 12) | ((p[2] & 0x3Fu) << 6) | (p[3] & 0x3Fu);
+  return advance_(advanceCtx_, cp);
+}
+
+void NoteEditor::wrapFrom(const int from, const EmitFn emit, void* ctx) const {
+  const char* buf = buffer_.get();
+  const int end = static_cast<int>(textLength_);
+  int lineStartPos = from;
+  int lastSpace = -1;
+  int32_t width = 0;
+  for (int i = from; i < end;) {
+    if (buf[i] == '\n') {
+      if (!emit(ctx, i + 1)) return;
+      lineStartPos = i + 1;
+      lastSpace = -1;
+      width = 0;
+      i++;
+      continue;
+    }
+    const int32_t adv = advanceAt(i);
+    // The character does not fit: break before it. A line always takes at least one character.
+    if (width + adv > wrapWidth_ && i > lineStartPos) {
+      // Word wrap after the last space of the line (not a leading one); else a hard break mid-word.
+      const int breakPos = lastSpace > lineStartPos ? lastSpace + 1 : i;
+      if (!emit(ctx, breakPos)) return;
+      lineStartPos = breakPos;
+      lastSpace = -1;
+      width = 0;
+      for (int k = breakPos; k < i; k = utf8NextPos(static_cast<size_t>(k))) width += advanceAt(k);  // carried word
+    }
+    width += adv;
+    if (buf[i] == ' ') lastSpace = i;
+    i = utf8NextPos(static_cast<size_t>(i));
+  }
+}
+
 void NoteEditor::recalculateLines() {
   if (!ready()) return;
-  if (lineBreaksDirty_) {
-    if (!growLineTable()) {
-      // Out of memory for the table: keep what we have; editing still works on
-      // the buffer, the display lags until memory frees.
-      lineCount_ = 1;
-      lines_[0] = 0;
-    } else {
-      lineCount_ = 1;
-      lines_[0] = 0;
-      int col = 0;
-      int lastSpace = -1;
-      for (size_t i = 0; i < textLength_ && lineCount_ < static_cast<int>(kBufferSize);) {
-        if (buffer_.get()[i] == '\n') {
-          if (growLineTable()) lines_[lineCount_++] = static_cast<uint16_t>(i + 1);
-          col = 0;
-          lastSpace = -1;
-          i++;
-          continue;
-        }
-        const int charEnd = utf8NextPos(i);
-        if (buffer_.get()[i] == ' ') lastSpace = static_cast<int>(i);
-        col++;
-        if (col >= charsPerLine_) {
-          int breakPos;
-          if (lastSpace > static_cast<int>(lines_[lineCount_ - 1]))
-            breakPos = lastSpace + 1;  // word wrap: break after the space
-          else
-            breakPos = charEnd;  // hard break mid-word, never inside UTF-8
-          // A break right before a hard line break, or at the very end of the
-          // text, would open an empty line; don't.
-          const bool atHardBreak =
-              breakPos == charEnd && charEnd < static_cast<int>(textLength_) && buffer_.get()[charEnd] == '\n';
-          const bool atEnd = breakPos == charEnd && charEnd >= static_cast<int>(textLength_);
-          if ((!atHardBreak && !atEnd) && growLineTable()) lines_[lineCount_++] = static_cast<uint16_t>(breakPos);
-          col = utf8CountChars(static_cast<size_t>(breakPos), static_cast<size_t>(charEnd));
-          lastSpace = -1;
-        }
-        i = static_cast<size_t>(charEnd);
-      }
-    }
-    lineBreaksDirty_ = false;
+  struct Fill {
+    uint16_t* out;
+    int n;
+  };
+  Fill count{nullptr, 0};
+  const auto emit = [](void* c, const int start) {
+    auto* f = static_cast<Fill*>(c);
+    if (f->out) f->out[f->n] = static_cast<uint16_t>(start);
+    f->n++;
+    return true;
+  };
+  wrapFrom(0, emit, &count);
+  if (!ensureLineCapacity(count.n + 1)) {
+    // Out of memory for the table: editing still works on the buffer, the display lags until memory frees.
+    lineCount_ = 1;
+    lines_[0] = 0;
+  } else {
+    Fill fill{&lines_[1], 0};
+    wrapFrom(0, emit, &fill);
+    lines_[0] = 0;
+    lineCount_ = 1 + fill.n;
   }
+  updateCursor();
+}
 
-  // Cursor line/col: always recomputed; cheap with the early exit.
-  cursorLine_ = 0;
-  for (int i = 1; i < lineCount_; i++) {
-    if (cursorPos_ >= static_cast<int>(lines_[i]))
-      cursorLine_ = i;
-    else
-      break;
+void NoteEditor::rewrapEdit(const int pos, const int inserted, const int removed) {
+  // Re-wrap from the line before the edited one (a shorter first word may now fit there) until a new line
+  // start meets an old one moved by the edit: from that start on, the old wrap holds. Typing re-measures a
+  // line or two, not the paragraph. A change of more than kNewStarts line starts (joining two long paragraphs)
+  // re-wraps everything.
+  constexpr int kNewStarts = 64;
+  struct Splice {
+    const uint16_t* old;
+    int oldCount;
+    int j;           // old line scanned for a match
+    int editEndNew;  // new starts from here on may meet an old one
+    int delta;
+    int matched;  // old index of the meeting start, -1 = none yet
+    bool overflow;
+    int n;
+    uint16_t starts[kNewStarts];  // 128 B on the stack
+  };
+  const uint16_t* lines = lines_.get();
+  const int edited =
+      static_cast<int>(std::upper_bound(lines, lines + lineCount_, static_cast<uint16_t>(pos)) - lines) - 1;
+  const int first = std::max(0, edited - 1);
+  Splice sp{lines, lineCount_, first + 1, pos + inserted, inserted - removed, -1, false, 0, {}};
+  wrapFrom(
+      lines[first],
+      [](void* c, const int start) {
+        auto* s = static_cast<Splice*>(c);
+        if (start >= s->editEndNew) {
+          const int oldStart = start - s->delta;
+          while (s->j < s->oldCount && s->old[s->j] < oldStart) s->j++;
+          if (s->j < s->oldCount && s->old[s->j] == oldStart) {
+            s->matched = s->j;
+            return false;
+          }
+        }
+        if (s->n == kNewStarts) {
+          s->overflow = true;
+          return false;
+        }
+        s->starts[s->n++] = static_cast<uint16_t>(start);
+        return true;
+      },
+      &sp);
+  if (sp.overflow) {
+    recalculateLines();
+    return;
   }
+  const int keepFrom = sp.matched >= 0 ? sp.matched : lineCount_;  // old lines kept (moved by delta)
+  const int tail = lineCount_ - keepFrom;
+  const int total = first + 1 + sp.n + tail;
+  if (!ensureLineCapacity(total)) {
+    lineCount_ = 1;
+    lines_[0] = 0;
+    updateCursor();
+    return;
+  }
+  uint16_t* table = lines_.get();
+  std::memmove(table + first + 1 + sp.n, table + keepFrom, static_cast<size_t>(tail) * sizeof(uint16_t));
+  std::memcpy(table + first + 1, sp.starts, static_cast<size_t>(sp.n) * sizeof(uint16_t));
+  for (int k = first + 1 + sp.n; k < total; ++k) table[k] = static_cast<uint16_t>(table[k] + sp.delta);
+  lineCount_ = total;
+  updateCursor();
+}
+
+void NoteEditor::updateCursor() {
+  const uint16_t* lines = lines_.get();
+  cursorLine_ =
+      static_cast<int>(std::upper_bound(lines, lines + lineCount_, static_cast<uint16_t>(cursorPos_)) - lines) - 1;
+  if (cursorLine_ < 0) cursorLine_ = 0;
   cursorCol_ = utf8CountChars(static_cast<size_t>(lines_[cursorLine_]), static_cast<size_t>(cursorPos_));
 }
 
@@ -174,7 +264,8 @@ void NoteEditor::ensureCursorVisible() {
   } else if (cursorLine_ >= viewportStartLine_ + visibleLines_) {
     viewportStartLine_ = cursorLine_ - visibleLines_ + 1;
   }
-  viewportStartLine_ = std::clamp(viewportStartLine_, 0, std::max(0, lineCount_ - 1));
+  // No empty screen below the last line when there is text above it (after a font size change, a delete).
+  viewportStartLine_ = std::clamp(viewportStartLine_, 0, std::max(0, lineCount_ - visibleLines_));
 }
 
 bool NoteEditor::insertText(const char* utf8) {
@@ -187,8 +278,8 @@ bool NoteEditor::insertText(const char* utf8) {
   textLength_ += insertLen;
   buffer_.get()[textLength_] = '\0';
   if (std::strpbrk(utf8, "\n")) paragraphBreakPending_ = true;
-  markChanged();
-  recalculateLines();
+  dirty_ = true;
+  rewrapEdit(cursorPos_ - static_cast<int>(insertLen), static_cast<int>(insertLen), 0);
   ensureCursorVisible();
   return true;
 }
@@ -216,48 +307,48 @@ void NoteEditor::deleteByteRange(int start, int end) {
   textLength_ -= static_cast<size_t>(end - start);
   buffer_.get()[textLength_] = '\0';
   cursorPos_ = start;
-  markChanged();
-  recalculateLines();
+  dirty_ = true;
+  rewrapEdit(start, 0, end - start);
   ensureCursorVisible();
 }
 
 void NoteEditor::moveLeft() {
   if (cursorPos_ <= 0) return;
   cursorPos_ = utf8PrevPos(static_cast<size_t>(cursorPos_));
-  recalculateLines();
+  updateCursor();
   ensureCursorVisible();
 }
 
 void NoteEditor::moveRight() {
   if (cursorPos_ >= static_cast<int>(textLength_)) return;
   cursorPos_ = utf8NextPos(static_cast<size_t>(cursorPos_));
-  recalculateLines();
+  updateCursor();
   ensureCursorVisible();
 }
 
 void NoteEditor::moveUp() {
   if (cursorLine_ <= 0) return;
   cursorPos_ = columnByteOffset(cursorLine_ - 1, cursorCol_);
-  recalculateLines();
+  updateCursor();
   ensureCursorVisible();
 }
 
 void NoteEditor::moveDown() {
   if (cursorLine_ >= lineCount_ - 1) return;
   cursorPos_ = columnByteOffset(cursorLine_ + 1, cursorCol_);
-  recalculateLines();
+  updateCursor();
   ensureCursorVisible();
 }
 
 void NoteEditor::moveHome() {
   cursorPos_ = lineStart(cursorLine_);
-  recalculateLines();
+  updateCursor();
   ensureCursorVisible();
 }
 
 void NoteEditor::moveEnd() {
   cursorPos_ = lineEnd(cursorLine_);
-  recalculateLines();
+  updateCursor();
   ensureCursorVisible();
 }
 
@@ -275,11 +366,10 @@ int NoteEditor::lineEnd(int line) const {
   return end;
 }
 
-void NoteEditor::setCharsPerLine(int n) {
-  n = std::clamp(n, 1, 200);
-  if (n == charsPerLine_) return;
-  charsPerLine_ = n;
-  lineBreaksDirty_ = true;
+void NoteEditor::setWrapWidth(const int32_t maxWidth, const AdvanceFn advance, void* ctx) {
+  wrapWidth_ = std::max<int32_t>(1, maxWidth);
+  advance_ = advance;
+  advanceCtx_ = ctx;
   recalculateLines();
   ensureCursorVisible();
 }
@@ -306,4 +396,45 @@ void NoteEditor::firstLine(char* out, size_t maxLen) const {
       return;
     }
   }
+}
+
+NoteEditor::Counts NoteEditor::counts() const { return ready() ? countText(buffer_.get(), textLength_) : Counts{}; }
+
+NoteEditor::Counts NoteEditor::countText(const char* text, const size_t len) {
+  Counts c;
+  bool inWord = false;  // inside a run of non-space characters
+  bool wordHasAlnum = false;
+  const auto* p = reinterpret_cast<const unsigned char*>(text);
+  for (size_t i = 0; i < len;) {
+    const unsigned char b = p[i];
+    uint32_t cp = b;
+    size_t n = 1;
+    if (b >= 0xF0 && i + 3 < len) {
+      cp = ((b & 0x07u) << 18) | ((p[i + 1] & 0x3Fu) << 12) | ((p[i + 2] & 0x3Fu) << 6) | (p[i + 3] & 0x3Fu);
+      n = 4;
+    } else if (b >= 0xE0 && i + 2 < len) {
+      cp = ((b & 0x0Fu) << 12) | ((p[i + 1] & 0x3Fu) << 6) | (p[i + 2] & 0x3Fu);
+      n = 3;
+    } else if (b >= 0xC0 && i + 1 < len) {
+      cp = ((b & 0x1Fu) << 6) | (p[i + 1] & 0x3Fu);
+      n = 2;
+    }
+    i += n;
+    const bool space = cp == ' ' || cp == '\t' || cp == '\n' || cp == '\r' || cp == 0xA0 ||
+                       (cp >= 0x2000 && cp <= 0x200B) || cp == 0x3000;
+    if (cp != '\n') c.chars++;
+    if (space) {
+      if (inWord && wordHasAlnum) c.words++;
+      inWord = false;
+      wordHasAlnum = false;
+      continue;
+    }
+    inWord = true;
+    const bool asciiAlnum = cp < 0x80 && std::isalnum(static_cast<int>(cp));
+    // Non-ASCII outside Latin-1 punctuation/symbols (U+0080-U+00BF, U+00D7, U+00F7) and General Punctuation.
+    const bool otherLetter = cp > 0xBF && cp != 0xD7 && cp != 0xF7 && !(cp >= 0x2000 && cp <= 0x206F);
+    if (asciiAlnum || otherLetter) wordHasAlnum = true;
+  }
+  if (inWord && wordHasAlnum) c.words++;
+  return c;
 }

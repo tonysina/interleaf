@@ -1,0 +1,19 @@
+# InterLeaf keyboard layout: English (UK). Copy to /notes/layouts/ on the SD card.
+# Only the keys that differ from US are listed (base = us).
+name = English (UK)
+short = UK
+base = us
+
+GRAVE = ` ¬ ¦
+2 = 2 "
+3 = 3 £
+4 = 4 $ €
+APOSTROPHE = ' @
+HASH = # ~
+BACKSLASH = # ~
+ISO_BACKSLASH = \\ |
+A = a A á Á
+E = e E é É
+I = i I í Í
+O = o O ó Ó
+U = u U ú Ú

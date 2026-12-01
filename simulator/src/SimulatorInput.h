@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cstdint>
+
 // Convert SDL window coordinates back into the panel-native normalized frame
 // expected by the firmware's GfxRenderer::tapToLogical().
 void simulatorWindowPointToPanelNormalized(int windowX, int windowY, float& nx, float& ny);
@@ -19,7 +21,7 @@ void captureSet(bool enabled);
 void textOwnsKeys(bool owns);
 bool capturing();
 // Dropped while capture is off or the queue is full. `ch` = printable ASCII or
-// 0 for a special key.
-void push(char ch, int special);
-bool pop(char& ch, int& special);
+// 0 for a special key; `mods` = keyboardradio::Mod bits (Ctrl = 0x01).
+void push(char ch, int special, uint8_t mods = 0);
+bool pop(char& ch, int& special, uint8_t& mods);
 }  // namespace simulatorKeyboard

@@ -349,3 +349,136 @@ TEST(NoteRead, OpensOnlyACompleteRead) {
   FakeRead tooBig{std::string(64, 'x')};
   EXPECT_FALSE(note::readWhole(fakeRead, &tooBig, tooBig.data.size(), buf, sizeof(buf)));
 }
+
+// --- Slice B: wrap by glyph width, incremental re-wrap, word count ---
+
+namespace {
+// Fake font: 'W' and 'M' are 3 units wide, ' ' 1, every other character 2 (multi-byte ones too).
+int32_t fakeAdvance(void*, uint32_t cp) {
+  if (cp == 'W' || cp == 'M') return 3;
+  if (cp == ' ') return 1;
+  return 2;
+}
+
+std::vector<int> lineStarts(const NoteEditor& ed) {
+  std::vector<int> v;
+  for (int i = 0; i < ed.lineCount(); ++i) v.push_back(ed.lineStart(i));
+  return v;
+}
+}  // namespace
+
+TEST(NoteEditorWrap, WideLettersWrapEarlier) {
+  NoteEditor ed;
+  ed.setWrapWidth(12, fakeAdvance, nullptr);
+  ed.insertText("abcdefgh");  // 2 each: 6 fit in 12
+  ASSERT_EQ(ed.lineCount(), 2);
+  EXPECT_EQ(ed.lineStart(1), 6);
+  NoteEditor wide;
+  wide.setWrapWidth(12, fakeAdvance, nullptr);
+  wide.insertText("WWWWWWWW");  // 3 each: 4 fit
+  ASSERT_EQ(wide.lineCount(), 2);
+  EXPECT_EQ(wide.lineStart(1), 4);
+}
+
+TEST(NoteEditorWrap, WordWrapByWidthAndMultiByteNeverSplit) {
+  NoteEditor ed;
+  ed.setWrapWidth(10, fakeAdvance, nullptr);
+  ed.insertText("ab cd\xC3\xA9\xC3\xA9");  // "ab " = 5, "cdéé" = 8: the word moves to line 2
+  ASSERT_EQ(ed.lineCount(), 2);
+  EXPECT_EQ(ed.lineStart(1), 3);
+  NoteEditor hard;
+  hard.setWrapWidth(5, fakeAdvance, nullptr);
+  hard.insertText("\xC3\xA9\xC3\xA9\xC3\xA9");  // é = 2 bytes, 2 units: two per line, break between codepoints
+  ASSERT_EQ(hard.lineCount(), 2);
+  EXPECT_EQ(hard.lineStart(1), 4);
+}
+
+TEST(NoteEditorWrap, CharacterWiderThanTheLineStillAdvances) {
+  NoteEditor ed;
+  ed.setWrapWidth(2, fakeAdvance, nullptr);
+  ed.insertText("WWW");
+  EXPECT_EQ(ed.lineCount(), 3);
+}
+
+TEST(NoteEditorWrap, IncrementalRewrapMatchesAFullWrap) {
+  // Random edits anywhere in a text with paragraphs; after each one the line table must equal a fresh wrap.
+  NoteEditor ed;
+  ed.setWrapWidth(17, fakeAdvance, nullptr);
+  unsigned seed = 12345;
+  auto rnd = [&seed](unsigned n) {
+    seed = seed * 1103515245u + 12345u;
+    return (seed >> 16) % n;
+  };
+  const char* pieces[] = {"word ", "W", "\n", " ", "M M ", "\xC3\xA9t\xC3\xA9 ", "longwordwithoutspaces", "a"};
+  for (int step = 0; step < 600; ++step) {
+    const int len = static_cast<int>(ed.length());
+    // Move the cursor to a random character boundary.
+    ed.moveEnd();
+    while (ed.cursorPos() > 0 && static_cast<int>(rnd(4)) != 0) ed.moveLeft();
+    if (len > 0 && rnd(3) == 0) {
+      ed.backspace();
+    } else if (len > 0 && rnd(5) == 0) {
+      ed.deleteForward();
+    } else {
+      ed.insertText(pieces[rnd(sizeof(pieces) / sizeof(pieces[0]))]);
+    }
+    NoteEditor fresh;
+    fresh.setWrapWidth(17, fakeAdvance, nullptr);
+    fresh.openNote(ed.buffer(), ed.length());
+    ASSERT_EQ(lineStarts(ed), lineStarts(fresh)) << "after step " << step;
+  }
+}
+
+TEST(NoteEditorCount, EmptyAndSpacesOnly) {
+  auto c = NoteEditor::countText("", 0);
+  EXPECT_EQ(c.words, 0u);
+  EXPECT_EQ(c.chars, 0u);
+  c = NoteEditor::countText("   \t ", 5);
+  EXPECT_EQ(c.words, 0u);
+  EXPECT_EQ(c.chars, 5u);
+}
+
+TEST(NoteEditorCount, PunctuationNewlinesAndMultiByte) {
+  const char* t =
+      "Hello, world! - don't stop.\ne-mail \xE2\x80\x94 \xC3\xBC"
+      "ber Stra\xC3\x9F"
+      "e";
+  // words: Hello, world! don't stop. e-mail über Straße (the lone "-" and the em dash are not words)
+  const auto c = NoteEditor::countText(t, std::strlen(t));
+  EXPECT_EQ(c.words, 7u);
+  // characters: codepoints without the newline: 27 + 6 + 1 + 1 + 1 + 4 + 1 + 6 = 47
+  EXPECT_EQ(c.chars, 47u);
+  const char* cyr = "\xD0\x9F\xD1\x80\xD0\xB8\xD0\xB2\xD0\xB5\xD1\x82 \xD0\xBC\xD0\xB8\xD1\x80";  // Привет мир
+  const auto d = NoteEditor::countText(cyr, std::strlen(cyr));
+  EXPECT_EQ(d.words, 2u);
+  EXPECT_EQ(d.chars, 10u);
+  NoteEditor ed;
+  ed.insertText("one two\n\nthree");
+  EXPECT_EQ(ed.counts().words, 3u);
+  EXPECT_EQ(ed.counts().chars, 12u);
+}
+
+TEST(NoteEditorWrap, JoiningAndSplittingLongParagraphsMatchesAFullWrap) {
+  // Joining two paragraphs re-flows more than 64 lines (the incremental limit): the full re-wrap fallback.
+  std::string text = "short first paragraph\n";
+  for (int i = 0; i < 300; ++i) text += (i % 7 == 0) ? "WWWW " : "word ";
+  NoteEditor ed;
+  ed.setWrapWidth(23, fakeAdvance, nullptr);
+  ed.openNote(text.data(), text.size());
+  const auto check = [&ed](const char* what) {
+    NoteEditor fresh;
+    fresh.setWrapWidth(23, fakeAdvance, nullptr);
+    fresh.openNote(ed.buffer(), ed.length());
+    ASSERT_EQ(lineStarts(ed), lineStarts(fresh)) << what;
+  };
+  ed.moveEnd();
+  for (int i = 0; i < ed.lineCount(); ++i) ed.moveUp();
+  ed.moveEnd();
+  ed.moveRight();  // start of the long paragraph
+  ed.backspace();  // join
+  check("join");
+  ed.newline();  // split again
+  check("split");
+  ed.insertText("x");  // a short edit at the head of a long paragraph
+  check("insert");
+}

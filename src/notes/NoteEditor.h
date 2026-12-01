@@ -8,6 +8,10 @@
 // MicroSlate text_editor.cpp without selection, clipboard, find or rename.
 // No display and no SD code, so host tests can drive it.
 //
+// Wrap follows real glyph widths through an advance callback. An edit re-wraps
+// only the hard paragraph(s) it touches; the line starts after them shift by the
+// edit's length (no re-measure).
+//
 // The 16 KB buffer is heap memory for the lifetime of one editor session
 // (allocated in the constructor, freed in the destructor). It must never be
 // static: a static buffer would cost heap in every mode, reading included.
@@ -50,9 +54,13 @@ class NoteEditor {
   bool hasParagraphBreakPending() const { return paragraphBreakPending_; }
   void clearParagraphBreak() { paragraphBreakPending_ = false; }
 
-  // Wrap at this many (UTF-8) characters per display line.
-  void setCharsPerLine(int n);
-  int charsPerLine() const { return charsPerLine_; }
+  // Advance of one codepoint, in the caller's units (the editor screen: whole pixels, as drawText advances).
+  using AdvanceFn = int32_t (*)(void* ctx, uint32_t codepoint);
+  // A display line holds characters while their advances sum to at most maxWidth. A null `advance` counts
+  // every character as 1 unit. Re-wraps the whole text (font change, screen setup).
+  void setWrapWidth(int32_t maxWidth, AdvanceFn advance, void* ctx);
+  // Fixed-width wrap at n characters per line (host tests).
+  void setCharsPerLine(int n) { setWrapWidth(n < 1 ? 1 : n, nullptr, nullptr); }
   // Visible display lines; keeps the cursor inside the viewport.
   void setVisibleLines(int n);
   int visibleLines() const { return visibleLines_; }
@@ -70,6 +78,17 @@ class NoteEditor {
   // the note has none. Used to derive a new note's filename.
   void firstLine(char* out, size_t maxLen) const;
 
+  // Words and characters of the whole note (see countText).
+  struct Counts {
+    uint32_t words = 0;
+    uint32_t chars = 0;
+  };
+  Counts counts() const;
+  // A word is a run of characters between whitespace that holds at least one letter or digit (any non-ASCII
+  // codepoint outside the punctuation blocks counts as a letter), so "don't" and "e-mail" are one word and a lone
+  // "-" is none. Characters are UTF-8 codepoints, newlines not counted. O(len).
+  static Counts countText(const char* text, size_t len);
+
  private:
   // UTF-8 helpers (ported from MicroSlate).
   static bool isUtf8Continuation(unsigned char c) { return (c & 0xC0) == 0x80; }
@@ -78,15 +97,19 @@ class NoteEditor {
   int utf8PrevPos(size_t pos) const;
   int utf8CountChars(size_t start, size_t end) const;
 
-  void recalculateLines();  // wrap (when dirty) + cursor line/col
+  void recalculateLines();  // full wrap + cursor line/col
+  // Re-wrap after `inserted` bytes replaced `removed` bytes at `pos` (the text is already edited).
+  void rewrapEdit(int pos, int inserted, int removed);
+  // Calls emit(ctx, start) for each display line start after `from` (a line start), to the end of the text;
+  // stops when emit returns false. The one place the wrap rules live.
+  using EmitFn = bool (*)(void* ctx, int start);
+  void wrapFrom(int from, EmitFn emit, void* ctx) const;
+  int32_t advanceAt(int pos) const;
+  void updateCursor();  // cursor line/col from cursorPos_
   void ensureCursorVisible();
-  bool growLineTable();
+  bool ensureLineCapacity(int needed);
   void deleteByteRange(int start, int end);
   int columnByteOffset(int line, int col) const;  // byte offset of `col` chars into the line
-  void markChanged() {
-    dirty_ = true;
-    lineBreaksDirty_ = true;
-  }
 
   std::unique_ptr<char[]> buffer_;
   size_t textLength_ = 0;
@@ -99,8 +122,9 @@ class NoteEditor {
   int cursorCol_ = 0;
   int viewportStartLine_ = 0;
   int visibleLines_ = 0;
-  int charsPerLine_ = 40;
-  bool lineBreaksDirty_ = true;
+  int32_t wrapWidth_ = 40;
+  AdvanceFn advance_ = nullptr;
+  void* advanceCtx_ = nullptr;
   bool dirty_ = false;
   bool paragraphBreakPending_ = false;
 };

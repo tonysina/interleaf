@@ -173,13 +173,16 @@ class FakeRadio final : public Radio {
     if (running && powerManager.lowPower()) return false;
     char ch = 0;
     int special = 0;
+    uint8_t mods = 0;
     do {
-      if (!::simulatorKeyboard::pop(ch, special)) return false;
+      if (!::simulatorKeyboard::pop(ch, special, mods)) return false;
       if (special != ::simulatorKeyboard::CapsLock) break;
       caps = !caps;  // toggled and swallowed, as DeviceRadio::popKey does with the HID usage
     } while (true);
     out.ch = applyCaps(caps, ch);
     out.special = static_cast<SpecialKey>(special);
+    out.mods = mods;
+    out.keycode = 0;  // the host keyboard gives text, not HID usages
     return true;
   }
 
@@ -257,6 +260,7 @@ std::unique_ptr<Radio> createRadio() { return std::make_unique<FakeRadio>(); }
 
 #include <BleKeyboardHost.h>
 #include <HalPowerManager.h>
+#include <NimBLEDevice.h>
 #include <Logging.h>
 #include <esp_system.h>
 #include <freertos/FreeRTOS.h>
@@ -269,6 +273,28 @@ namespace keyboardradio {
 namespace {
 
 freeink::BleKeyboardHost& host() { return freeink::BleKeyboardHost::getInstance(); }
+
+// Writes the keyboard's LED byte (bit 1 = Caps Lock) to its HID Output report: a Report characteristic (0x2A4D) of
+// the HID service (0x1812) whose Report Reference descriptor (0x2908) says type 2. The SDK owns the link; this only
+// writes one byte to it, and only when Caps Lock changes or a keyboard connects, so the lookup is not cached.
+// shortcut: the first writable Output report is taken as the LED report; a keyboard with several Output reports
+// would need its report map parsed for the LED usage page.
+bool writeKeyboardLeds(const uint8_t leds) {
+  for (NimBLEClient* client : NimBLEDevice::getConnectedClients()) {
+    NimBLERemoteService* hid = client->getService(NimBLEUUID(static_cast<uint16_t>(0x1812)));
+    if (!hid) continue;
+    for (NimBLERemoteCharacteristic* c : hid->getCharacteristics(false)) {
+      if (!c || c->getUUID() != NimBLEUUID(static_cast<uint16_t>(0x2A4D))) continue;
+      if (!c->canWrite() && !c->canWriteNoResponse()) continue;
+      NimBLERemoteDescriptor* ref = c->getDescriptor(NimBLEUUID(static_cast<uint16_t>(0x2908)));
+      if (!ref) continue;
+      const NimBLEAttValue v = ref->readValue();
+      if (v.size() < 2 || v[1] != 0x02) continue;
+      return c->writeValue(&leds, 1, !c->canWriteNoResponse());
+    }
+  }
+  return false;
+}
 
 // begin() blocks while the controller and host task come up; run it on its own
 // task (CrossPoint's SdkRadio pattern) so the main loop never stalls.
@@ -353,7 +379,7 @@ class DeviceRadio final : public Radio {
     host().poll();
     if (!host().isConnected()) caps_ = false;  // Caps Lock does not outlive the link
     uint8_t leds = 0;
-    if (capsLed_.update(host().isConnected(), caps_, leds) && !host().setKeyboardLeds(leds)) {
+    if (capsLed_.update(host().isConnected(), caps_, leds) && !writeKeyboardLeds(leds)) {
       LOG_DBG("BLE", "Caps Lock LED not set (no writable output report)");
     }
     if (starting && startTaskDone.load(std::memory_order_acquire)) {
@@ -374,6 +400,8 @@ class DeviceRadio final : public Radio {
       if (k.pressed) caps_ = !caps_;
     } while (true);
     out.ch = 0;
+    out.mods = modsFromHid(k.mods);
+    out.keycode = k.keycode;
     if (k.ch != 0) {
       out.ch = applyCaps(caps_, k.ch);
       out.special = SpecialKey::None;

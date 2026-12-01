@@ -19,9 +19,15 @@ struct Device {
   bool hid = false;     // scan result advertises HID (a keyboard, mouse...); false for bonds
 };
 
+// Modifier bits held with a key (KeyEvent::mods). Ctrl+letter arrives as ch = the US letter with Ctrl set: a
+// shortcut, never text. AltGr is the right Alt key (layouts read it for their third and fourth column).
+enum Mod : uint8_t { ModCtrl = 0x01, ModShift = 0x02, ModAlt = 0x04, ModAltGr = 0x08, ModGui = 0x10 };
+
 struct KeyEvent {
-  char ch = 0;
+  char ch = 0;  // printable US ASCII (after Caps Lock), or 0
   SpecialKey special = SpecialKey::None;
+  uint8_t mods = 0;     // Mod bits
+  uint8_t keycode = 0;  // HID usage when the radio knows it (device), else 0 (simulator)
 };
 
 class Radio {

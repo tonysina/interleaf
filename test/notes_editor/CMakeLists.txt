@@ -1,6 +1,8 @@
 add_executable(NoteEditorTest
   NoteEditorTest.cpp
+  KeyLayoutTest.cpp
   ${REPO_ROOT}/src/notes/NoteEditor.cpp
+  ${REPO_ROOT}/src/notes/KeyLayout.cpp
   ${REPO_ROOT}/src/notes/NoteFiles.cpp
 )
 
@@ -13,6 +15,8 @@ target_link_libraries(NoteEditorTest PRIVATE
   crosspoint_test_common
   GTest::gtest_main
 )
+
+target_compile_definitions(NoteEditorTest PRIVATE INTERLEAF_REPO_ROOT="${REPO_ROOT}")
 
 gtest_discover_tests(NoteEditorTest)
 

@@ -8,6 +8,11 @@
 #include "notes/NoteEditor.h"
 #include "notes/NoteFiles.h"
 
+// Renames /notes/<oldName> (and its .bak sidecar) to the name `title` gives it (note::renameTarget's rules).
+// newName receives the new file name (oldName when only the case differs: nothing is renamed). Returns the
+// message to show when refused or failed, nullptr on success. Used by the list and by the editor (Ctrl+N).
+const char* noteRenameOnCard(const char* oldName, const char* title, char* newName, size_t newLen);
+
 // Root activity of the keyboard boot target (Notes mode): the notes list
 // (newest first, "New note", open) and a Keyboard tab for pairing, switched like
 // the Settings tabs. Both are FreeInkUI lists like Settings and Library. The

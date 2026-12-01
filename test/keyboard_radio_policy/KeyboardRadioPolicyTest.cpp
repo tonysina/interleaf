@@ -1,6 +1,7 @@
 // Host test for the Bluetooth keyboard start decision (X3 numbers).
 #include <gtest/gtest.h>
 
+#include "KeyboardRadio.h"
 #include "KeyboardRadioPolicy.h"
 
 using keyboardradio::canStart;
@@ -53,6 +54,18 @@ TEST(KeyboardRadioPolicy, CapsLockInvertsLettersOnly) {
   EXPECT_EQ(applyCaps(true, '!'), '!');
   EXPECT_EQ(applyCaps(true, ' '), ' ');
   EXPECT_EQ(keyboardradio::kHidCapsLock, 0x39);
+}
+
+TEST(KeyboardRadioPolicy, HidModifiersMapToKeyEventMods) {
+  using keyboardradio::modsFromHid;
+  EXPECT_EQ(modsFromHid(0x00), 0);
+  EXPECT_EQ(modsFromHid(0x01), keyboardradio::ModCtrl);  // left Ctrl
+  EXPECT_EQ(modsFromHid(0x10), keyboardradio::ModCtrl);  // right Ctrl
+  EXPECT_EQ(modsFromHid(0x22), keyboardradio::ModShift);
+  EXPECT_EQ(modsFromHid(0x04), keyboardradio::ModAlt);
+  EXPECT_EQ(modsFromHid(0x40), keyboardradio::ModAltGr);  // right Alt is AltGr
+  EXPECT_EQ(modsFromHid(0x80), keyboardradio::ModGui);
+  EXPECT_EQ(modsFromHid(0x03), keyboardradio::ModCtrl | keyboardradio::ModShift);
 }
 }  // namespace
 

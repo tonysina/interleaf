@@ -376,10 +376,8 @@ void NotesActivity::startRename(const int idx) {
   });
 }
 
-void NotesActivity::renameNote(const int idx, const std::string& title) {
-  const char* oldName = notes[idx].filename;
-  char newName[note::kMaxFileNameLen];
-  const auto check = note::renameTarget(oldName, title.c_str(), newName, sizeof(newName));
+const char* noteRenameOnCard(const char* oldName, const char* title, char* newName, const size_t newLen) {
+  const auto check = note::renameTarget(oldName, title, newName, newLen);
   const char* refusal = check == note::RenameCheck::Empty     ? tr(STR_NOTE_NAME_EMPTY)
                         : check == note::RenameCheck::TooLong ? tr(STR_NOTE_NAME_TOO_LONG)
                                                               : nullptr;
@@ -387,19 +385,18 @@ void NotesActivity::renameNote(const int idx, const std::string& title) {
   char newPath[160];
   std::snprintf(oldPath, sizeof(oldPath), "/notes/%s", oldName);
   std::snprintf(newPath, sizeof(newPath), "/notes/%s", newName);
-  if (!refusal && ::strcasecmp(newName, oldName) == 0) return;  // same name (FAT names ignore case)
+  if (!refusal && ::strcasecmp(newName, oldName) == 0) {  // same name (FAT names ignore case)
+    std::snprintf(newName, newLen, "%s", oldName);
+    return nullptr;
+  }
   if (!refusal && Storage.exists(newPath)) refusal = tr(STR_NOTE_NAME_TAKEN);
   if (refusal) {
-    LOG_INF("NOTES", "Rename of %s to \"%s\" refused: %s", oldName, title.c_str(), refusal);
-    std::snprintf(statusMsg, sizeof(statusMsg), "%s", refusal);
-    requestUpdate();
-    return;
+    LOG_INF("NOTES", "Rename of %s to \"%s\" refused: %s", oldName, title, refusal);
+    return refusal;
   }
   if (!Storage.rename(oldPath, newPath)) {
     LOG_ERR("NOTES", "Could not rename %s to %s", oldPath, newPath);
-    std::snprintf(statusMsg, sizeof(statusMsg), "%s", tr(STR_NOTE_RENAME_FAILED));
-    requestUpdate();
-    return;
+    return tr(STR_NOTE_RENAME_FAILED);
   }
   char oldBak[168];
   char newBak[168];
@@ -409,6 +406,18 @@ void NotesActivity::renameNote(const int idx, const std::string& title) {
     LOG_ERR("NOTES", "Could not rename %s to %s", oldBak, newBak);  // the old .bak stays: recovered as a copy
   }
   LOG_INF("NOTES", "Renamed %s to %s", oldPath, newPath);
+  return nullptr;
+}
+
+void NotesActivity::renameNote(const int idx, const std::string& title) {
+  char newName[note::kMaxFileNameLen];
+  const char* refusal = noteRenameOnCard(notes[idx].filename, title.c_str(), newName, sizeof(newName));
+  if (refusal) {
+    std::snprintf(statusMsg, sizeof(statusMsg), "%s", refusal);
+    requestUpdate();
+    return;
+  }
+  if (std::strcmp(newName, notes[idx].filename) == 0) return;
   loadNotes();
   LOG_INF("NOTES", "[MEM] list after rename: free=%u maxAlloc=%u", static_cast<uint32_t>(ESP.getFreeHeap()),
           static_cast<uint32_t>(ESP.getMaxAllocHeap()));

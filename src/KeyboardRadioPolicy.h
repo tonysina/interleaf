@@ -30,6 +30,13 @@ inline constexpr char applyCaps(const bool capsOn, const char ch) {
   return capsOn && letter ? static_cast<char>(ch ^ 0x20) : ch;
 }
 
+// HID modifier byte (boot report byte 0: LCtrl 0x01, LShift 0x02, LAlt 0x04, LGui 0x08, then the right-hand
+// keys << 4) -> KeyEvent::mods. Right Alt is AltGr, not Alt.
+inline constexpr uint8_t modsFromHid(const uint8_t hid) {
+  return static_cast<uint8_t>(((hid & 0x11) ? 0x01 : 0) | ((hid & 0x22) ? 0x02 : 0) | ((hid & 0x04) ? 0x04 : 0) |
+                              ((hid & 0x40) ? 0x08 : 0) | ((hid & 0x88) ? 0x10 : 0));
+}
+
 // HID LED output report bit for Caps Lock (LED page usage 2; byte layout of the boot keyboard output report).
 inline constexpr uint8_t kLedCapsLock = 0x02;
 

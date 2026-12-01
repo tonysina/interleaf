@@ -65,10 +65,12 @@ static bool simulatorSleepRequested = false;
 // SimulatorInput.h). Single-threaded: producers and consumer all run in the
 // main loop. While off, push() drops everything.
 bool keyboardCapturing = false;
-bool textOwning = false;  // set while the editor or a text field reads typed keys
+constexpr uint8_t kCtrlMod = 0x01;  // keyboardradio::ModCtrl
+bool textOwning = false;            // set while the editor or a text field reads typed keys
 struct KeySlot {
   char ch;
   int special;
+  uint8_t mods;
 };
 constexpr int kKeyQueueSize = 64;
 KeySlot keyQueue[kKeyQueueSize];
@@ -79,17 +81,18 @@ namespace simulatorKeyboard {
 void captureSet(bool enabled) { keyboardCapturing = enabled; }
 void textOwnsKeys(bool owns) { textOwning = owns; }
 bool capturing() { return keyboardCapturing; }
-void push(char ch, int special) {
+void push(char ch, int special, uint8_t mods) {
   if (!keyboardCapturing || keyQueueCount == kKeyQueueSize) return;
-  keyQueue[keyQueueHead] = {ch, special};
+  keyQueue[keyQueueHead] = {ch, special, mods};
   keyQueueHead = (keyQueueHead + 1) % kKeyQueueSize;
   ++keyQueueCount;
 }
-bool pop(char& ch, int& special) {
+bool pop(char& ch, int& special, uint8_t& mods) {
   if (keyQueueCount == 0) return false;
   const int tail = (keyQueueHead - keyQueueCount + kKeyQueueSize) % kKeyQueueSize;
   ch = keyQueue[tail].ch;
   special = keyQueue[tail].special;
+  mods = keyQueue[tail].mods;
   --keyQueueCount;
   return true;
 }
@@ -437,6 +440,10 @@ void processSyntheticEvents() {
           special = simulatorKeyboard::CapsLock;
         if (special != simulatorKeyboard::None) {
           simulatorKeyboard::push(0, special);
+        } else if (upper.size() == 6 && upper.compare(0, 5, "CTRL+") == 0) {
+          // KEY:CTRL+S: a shortcut, as Ctrl+S on a Bluetooth keyboard (ch = the lowercase US letter, Ctrl set).
+          const char c = static_cast<char>(std::tolower(static_cast<unsigned char>(upper[5])));
+          simulatorKeyboard::push(c, 0, kCtrlMod);
         } else {
           for (const char c : event.keySpec) {
             if (static_cast<unsigned char>(c) >= 0x20 && static_cast<unsigned char>(c) < 0x7F)
@@ -544,6 +551,13 @@ void HalGPIO::update() {
   while (pollSdlEvent(&e)) {
     if (e.type == SDL_QUIT) {
       quitRequested.store(true);
+    } else if ((e.type == SDL_KEYDOWN || e.type == SDL_KEYUP) && keyboardCapturing &&
+               isLetterKey(e.key.keysym.scancode) && (e.key.keysym.mod & KMOD_CTRL) != 0) {
+      // Ctrl+letter in the keyboard mode is a shortcut for the fake Bluetooth keyboard (US key position), never
+      // Home/Sleep/Power and never text.
+      if (e.type == SDL_KEYDOWN)
+        simulatorKeyboard::push(static_cast<char>('a' + (e.key.keysym.scancode - SDL_SCANCODE_A)), 0, kCtrlMod);
+      continue;
     } else if ((e.type == SDL_KEYDOWN || e.type == SDL_KEYUP) && keyboardCapturing && textOwning &&
                isLetterKey(e.key.keysym.scancode)) {
       continue;  // typing in the keyboard mode: H, S and P are letters there, not Home, Sleep and Power
@@ -583,7 +597,7 @@ void HalGPIO::update() {
     } else if (e.type == SDL_TEXTINPUT) {
       // Printable host keystrokes for the keyboard mode's capture queue.
       // shortcut: ASCII only; multibyte UTF-8 is dropped for the test area.
-      if (keyboardCapturing) {
+      if (keyboardCapturing && (SDL_GetModState() & KMOD_CTRL) == 0) {  // Ctrl+key is a shortcut, sent above
         for (const char* p = e.text.text; *p; ++p) {
           if (static_cast<unsigned char>(*p) >= 0x20 && static_cast<unsigned char>(*p) < 0x7F)
             simulatorKeyboard::push(*p, 0);
