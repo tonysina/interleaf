@@ -221,7 +221,7 @@ struct MappedInputManager {
   static constexpr size_t BUTTON_COUNT=9;
   enum class Button {Back};
   Gpio gpio;
-  std::array<bool,BUTTON_COUNT> held{},injectedReleases{},simulatorPressed{},simulatorReleased{};
+  std::array<bool,BUTTON_COUNT> held{},injectedReleases{},injectedKeys{},simulatorPressed{},simulatorReleased{};
   struct {bool pressed=false,pressedThisFrame=false,releasedThisFrame=false,longPressFired=false;} simulatorTouch;
   bool isPhysicalPressed(Button b)const{return held[size_t(b)];}
   bool wasAnyPressed()const{assert(false && "peek must not route mapped input");return false;}
@@ -232,7 +232,7 @@ struct MappedInputManager {
 INPUT_TEST = r'''
 int main(){
   MappedInputManager m;assert(!m.hasPendingActivity());
-  for(bool* state:{&m.gpio.pressed,&m.gpio.released,&m.held[4],&m.injectedReleases[6]}){
+  for(bool* state:{&m.gpio.pressed,&m.gpio.released,&m.held[4],&m.injectedReleases[6],&m.injectedKeys[3]}){
     *state=true;assert(m.hasPendingActivity());assert(m.hasPendingActivity());assert(*state);*state=false;
   }
 #ifndef SIMULATOR
