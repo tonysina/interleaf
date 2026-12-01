@@ -4,8 +4,10 @@
 #include <cstdint>
 #include <memory>
 
+#include "notes/EditHistory.h"
+
 // Cursor/viewport word-wrap editor core for the notes mode, ported from
-// MicroSlate text_editor.cpp without selection, clipboard, find or rename.
+// MicroSlate text_editor.cpp without selection, clipboard or rename.
 // No display and no SD code, so host tests can drive it.
 //
 // Wrap follows real glyph widths through an advance callback. An edit re-wraps
@@ -19,6 +21,15 @@ class NoteEditor {
  public:
   static constexpr size_t kBufferSize = 16384;  // 16 KiB
   static constexpr size_t kMaxFileSize = kBufferSize - 1;
+  // Undo history (EditHistory): ~150 word steps of typing at ~6 B a word plus an 8 B header.
+  static constexpr size_t kUndoBytes = 2048;
+
+  // How the viewport follows the cursor.
+  enum class ViewMode : uint8_t {
+    Normal,      // scrolls a line at a time when the cursor leaves the screen
+    Typewriter,  // the cursor line stays on the middle row; the viewport start may be negative (blank rows above)
+    Pagination,  // whole pages of visibleLines(); the view turns a page when the cursor leaves it
+  };
 
   NoteEditor();
   ~NoteEditor();
@@ -47,6 +58,17 @@ class NoteEditor {
   void moveDown();
   void moveHome();
   void moveEnd();
+  void setCursor(int pos);  // byte offset, clamped and moved back to a character start
+
+  // Undo/redo one step (see EditHistory). False when there is none or it no longer fits.
+  bool undo();
+  bool redo();
+  bool undoAvailable() const { return history_.enabled(); }
+  const EditHistory& history() const { return history_; }
+
+  // Case-insensitive (ASCII) search for query in text[0, len), from `from` to the end, then from the start
+  // (wrap-around). Returns the match's byte offset or -1. No copy of the text.
+  static int find(const char* text, size_t len, const char* query, size_t from);
 
   bool isDirty() const { return dirty_; }
   void clearDirty() { dirty_ = false; }
@@ -64,6 +86,11 @@ class NoteEditor {
   // Visible display lines; keeps the cursor inside the viewport.
   void setVisibleLines(int n);
   int visibleLines() const { return visibleLines_; }
+  void setViewMode(ViewMode mode);
+  ViewMode viewMode() const { return viewMode_; }
+  // Pagination: the cursor's page (1-based) and the page count.
+  int page() const { return visibleLines_ > 0 ? cursorLine_ / visibleLines_ + 1 : 1; }
+  int pageCount() const { return visibleLines_ > 0 ? (lineCount_ - 1) / visibleLines_ + 1 : 1; }
   int viewportStartLine() const { return viewportStartLine_; }
   int lineCount() const { return lineCount_; }
   int lineStart(int line) const;  // byte offset of a display line
@@ -107,6 +134,8 @@ class NoteEditor {
   int32_t advanceAt(int pos) const;
   void updateCursor();  // cursor line/col from cursorPos_
   void ensureCursorVisible();
+  // Replace text[at, at + oldLen) by text (len bytes) without recording it; cursor to `cursor`.
+  bool applyChange(const EditHistory::Change& change);
   bool ensureLineCapacity(int needed);
   void deleteByteRange(int start, int end);
   int columnByteOffset(int line, int col) const;  // byte offset of `col` chars into the line
@@ -122,6 +151,8 @@ class NoteEditor {
   int cursorCol_ = 0;
   int viewportStartLine_ = 0;
   int visibleLines_ = 0;
+  ViewMode viewMode_ = ViewMode::Normal;
+  EditHistory history_;
   int32_t wrapWidth_ = 40;
   AdvanceFn advance_ = nullptr;
   void* advanceCtx_ = nullptr;

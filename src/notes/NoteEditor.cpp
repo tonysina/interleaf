@@ -23,6 +23,7 @@ NoteEditor::NoteEditor() {
   }
   lines_[0] = 0;
   lineCount_ = 1;
+  history_.allocate(kUndoBytes);  // optional: the editor works without undo (logged)
 }
 
 NoteEditor::~NoteEditor() = default;
@@ -34,6 +35,7 @@ void NoteEditor::clear() {
   dirty_ = false;
   paragraphBreakPending_ = false;
   viewportStartLine_ = 0;
+  history_.clear();
   recalculateLines();
 }
 
@@ -46,6 +48,7 @@ void NoteEditor::openNote(const char* data, size_t len) {
   dirty_ = false;
   paragraphBreakPending_ = false;
   viewportStartLine_ = 0;
+  history_.clear();
   recalculateLines();
   ensureCursorVisible();
 }
@@ -259,6 +262,14 @@ void NoteEditor::updateCursor() {
 
 void NoteEditor::ensureCursorVisible() {
   if (visibleLines_ <= 0) return;
+  if (viewMode_ == ViewMode::Typewriter) {
+    viewportStartLine_ = cursorLine_ - visibleLines_ / 2;
+    return;
+  }
+  if (viewMode_ == ViewMode::Pagination) {
+    viewportStartLine_ = cursorLine_ / visibleLines_ * visibleLines_;
+    return;
+  }
   if (cursorLine_ < viewportStartLine_) {
     viewportStartLine_ = cursorLine_;
   } else if (cursorLine_ >= viewportStartLine_ + visibleLines_) {
@@ -272,6 +283,7 @@ bool NoteEditor::insertText(const char* utf8) {
   if (!ready() || !utf8 || utf8[0] == '\0') return false;
   const size_t insertLen = std::strlen(utf8);
   if (textLength_ + insertLen >= kBufferSize) return false;  // no room; buffer untouched
+  history_.record(cursorPos_, nullptr, 0, utf8, static_cast<int>(insertLen), cursorPos_);
   std::memmove(&buffer_[cursorPos_] + insertLen, &buffer_[cursorPos_], textLength_ - cursorPos_);
   std::memcpy(&buffer_[cursorPos_], utf8, insertLen);
   cursorPos_ += static_cast<int>(insertLen);
@@ -303,6 +315,7 @@ void NoteEditor::deleteForward() {
 void NoteEditor::deleteByteRange(int start, int end) {
   if (start < 0 || end <= start || start >= static_cast<int>(textLength_)) return;
   end = std::min(end, static_cast<int>(textLength_));
+  history_.record(start, &buffer_[start], end - start, nullptr, 0, cursorPos_);
   std::memmove(&buffer_[start], &buffer_[end], textLength_ - end);
   textLength_ -= static_cast<size_t>(end - start);
   buffer_.get()[textLength_] = '\0';
@@ -315,6 +328,7 @@ void NoteEditor::deleteByteRange(int start, int end) {
 void NoteEditor::moveLeft() {
   if (cursorPos_ <= 0) return;
   cursorPos_ = utf8PrevPos(static_cast<size_t>(cursorPos_));
+  history_.breakGroup();
   updateCursor();
   ensureCursorVisible();
 }
@@ -322,6 +336,7 @@ void NoteEditor::moveLeft() {
 void NoteEditor::moveRight() {
   if (cursorPos_ >= static_cast<int>(textLength_)) return;
   cursorPos_ = utf8NextPos(static_cast<size_t>(cursorPos_));
+  history_.breakGroup();
   updateCursor();
   ensureCursorVisible();
 }
@@ -329,6 +344,7 @@ void NoteEditor::moveRight() {
 void NoteEditor::moveUp() {
   if (cursorLine_ <= 0) return;
   cursorPos_ = columnByteOffset(cursorLine_ - 1, cursorCol_);
+  history_.breakGroup();
   updateCursor();
   ensureCursorVisible();
 }
@@ -336,19 +352,92 @@ void NoteEditor::moveUp() {
 void NoteEditor::moveDown() {
   if (cursorLine_ >= lineCount_ - 1) return;
   cursorPos_ = columnByteOffset(cursorLine_ + 1, cursorCol_);
+  history_.breakGroup();
   updateCursor();
   ensureCursorVisible();
 }
 
 void NoteEditor::moveHome() {
   cursorPos_ = lineStart(cursorLine_);
+  history_.breakGroup();
   updateCursor();
   ensureCursorVisible();
 }
 
 void NoteEditor::moveEnd() {
   cursorPos_ = lineEnd(cursorLine_);
+  history_.breakGroup();
   updateCursor();
+  ensureCursorVisible();
+}
+
+void NoteEditor::setCursor(int pos) {
+  pos = std::clamp(pos, 0, static_cast<int>(textLength_));
+  while (pos > 0 && pos < static_cast<int>(textLength_) &&
+         isUtf8Continuation(static_cast<unsigned char>(buffer_.get()[pos]))) {
+    pos--;
+  }
+  cursorPos_ = pos;
+  history_.breakGroup();
+  updateCursor();
+  ensureCursorVisible();
+}
+
+bool NoteEditor::applyChange(const EditHistory::Change& change) {
+  const int at = change.at;
+  const int oldLen = change.oldLen;
+  if (at < 0 || oldLen < 0 || at + oldLen > static_cast<int>(textLength_) ||
+      textLength_ - static_cast<size_t>(oldLen) + static_cast<size_t>(change.len) >= kBufferSize) {
+    LOG_ERR("NOTES", "Undo step does not match the text (at %d, %d -> %d bytes); history cleared", at, oldLen,
+            change.len);
+    history_.clear();
+    return false;
+  }
+  char* buf = buffer_.get();
+  std::memmove(buf + at + change.len, buf + at + oldLen, textLength_ - static_cast<size_t>(at + oldLen));
+  std::memcpy(buf + at, change.text, static_cast<size_t>(change.len));
+  textLength_ = textLength_ - static_cast<size_t>(oldLen) + static_cast<size_t>(change.len);
+  buf[textLength_] = '\0';
+  cursorPos_ = std::clamp(change.cursor, 0, static_cast<int>(textLength_));
+  dirty_ = true;
+  rewrapEdit(at, change.len, oldLen);
+  ensureCursorVisible();
+  return true;
+}
+
+bool NoteEditor::undo() {
+  EditHistory::Change change{};
+  return ready() && history_.undo(change) && applyChange(change);
+}
+
+bool NoteEditor::redo() {
+  EditHistory::Change change{};
+  return ready() && history_.redo(change) && applyChange(change);
+}
+
+int NoteEditor::find(const char* text, const size_t len, const char* query, size_t from) {
+  const size_t qlen = query ? std::strlen(query) : 0;
+  if (qlen == 0 || qlen > len) return -1;
+  const size_t last = len - qlen;  // last possible match start
+  if (from > last) from = 0;
+  const auto matchesAt = [&](const size_t pos) {
+    for (size_t k = 0; k < qlen; ++k) {
+      if (std::tolower(static_cast<unsigned char>(text[pos + k])) != std::tolower(static_cast<unsigned char>(query[k])))
+        return false;
+    }
+    return true;
+  };
+  for (size_t pos = from; pos <= last; ++pos)
+    if (matchesAt(pos)) return static_cast<int>(pos);
+  for (size_t pos = 0; pos < from; ++pos)
+    if (matchesAt(pos)) return static_cast<int>(pos);
+  return -1;
+}
+
+void NoteEditor::setViewMode(const ViewMode mode) {
+  viewMode_ = mode;
+  // Back to Normal: start from a valid, non-negative viewport around the cursor.
+  viewportStartLine_ = std::clamp(viewportStartLine_, 0, std::max(0, lineCount_ - 1));
   ensureCursorVisible();
 }
 

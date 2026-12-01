@@ -260,8 +260,8 @@ std::unique_ptr<Radio> createRadio() { return std::make_unique<FakeRadio>(); }
 
 #include <BleKeyboardHost.h>
 #include <HalPowerManager.h>
-#include <NimBLEDevice.h>
 #include <Logging.h>
+#include <NimBLEDevice.h>
 #include <esp_system.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>

@@ -525,6 +525,8 @@ void CrossPointSettings::toJson(JsonDocument& doc) const {
   doc["languageCacheGeneration"] = languageCacheGeneration;
   if (keyboardLayouts != 0) doc["keyboardLayouts"] = keyboardLayouts;
   doc["noteFontSize"] = noteFontSize;
+  doc["noteWritingMode"] = noteWritingMode;
+  doc["noteFocusMode"] = noteFocusMode;
   if (noteKeyboardLayout[0] != '\0') doc["noteKeyboardLayout"] = noteKeyboardLayout;
   doc["tiltPageTurnDirectionSchema"] = TILT_DIRECTION_SCHEMA_CURRENT;
   doc["clockDateHasBeenSynced"] = clockDateHasBeenSynced;
@@ -1012,6 +1014,8 @@ bool CrossPointSettings::fromJson(JsonVariantConst doc, bool importingCrossPoint
   }
   clockDateHasBeenSynced = clamp(doc["clockDateHasBeenSynced"] | static_cast<uint8_t>(0), 2, 0);
   noteFontSize = clamp(doc["noteFontSize"] | static_cast<uint8_t>(1), 3, 1);
+  noteWritingMode = clamp(doc["noteWritingMode"] | static_cast<uint8_t>(0), 3, 0);
+  noteFocusMode = clamp(doc["noteFocusMode"] | static_cast<uint8_t>(0), 2, 0);
   const char* noteLayout = doc["noteKeyboardLayout"] | "";
   // A bare file name in /notes/layouts; anything else falls back to US.
   if (std::strlen(noteLayout) < sizeof(noteKeyboardLayout) && !std::strchr(noteLayout, '/') &&

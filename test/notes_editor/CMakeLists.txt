@@ -1,7 +1,9 @@
 add_executable(NoteEditorTest
   NoteEditorTest.cpp
   KeyLayoutTest.cpp
+  NoteEditorModesTest.cpp
   ${REPO_ROOT}/src/notes/NoteEditor.cpp
+  ${REPO_ROOT}/src/notes/EditHistory.cpp
   ${REPO_ROOT}/src/notes/KeyLayout.cpp
   ${REPO_ROOT}/src/notes/NoteFiles.cpp
 )

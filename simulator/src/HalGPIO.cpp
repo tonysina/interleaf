@@ -56,6 +56,7 @@ static const SDL_Scancode buttonScancode[NUM_BUTTONS] = {
 };
 
 static bool pressedThisFrame[NUM_BUTTONS] = {};
+static bool hostKeyPressedButton[NUM_BUTTONS] = {};  // a host key's press reached this button (not the fake keyboard)
 static bool releasedThisFrame[NUM_BUTTONS] = {};
 static unsigned long buttonPressTime[NUM_BUTTONS] = {};
 static bool syntheticButtonDown[NUM_BUTTONS] = {};
@@ -65,8 +66,9 @@ static bool simulatorSleepRequested = false;
 // SimulatorInput.h). Single-threaded: producers and consumer all run in the
 // main loop. While off, push() drops everything.
 bool keyboardCapturing = false;
-constexpr uint8_t kCtrlMod = 0x01;  // keyboardradio::ModCtrl
-bool textOwning = false;            // set while the editor or a text field reads typed keys
+constexpr uint8_t kCtrlMod = 0x01;   // keyboardradio::ModCtrl
+constexpr uint8_t kShiftMod = 0x02;  // keyboardradio::ModShift
+bool textOwning = false;             // set while the editor or a text field reads typed keys
 struct KeySlot {
   char ch;
   int special;
@@ -444,6 +446,8 @@ void processSyntheticEvents() {
           // KEY:CTRL+S: a shortcut, as Ctrl+S on a Bluetooth keyboard (ch = the lowercase US letter, Ctrl set).
           const char c = static_cast<char>(std::tolower(static_cast<unsigned char>(upper[5])));
           simulatorKeyboard::push(c, 0, kCtrlMod);
+        } else if (upper.size() == 12 && upper.compare(0, 11, "CTRL+SHIFT+") == 0) {
+          simulatorKeyboard::push(upper[11], 0, kCtrlMod | kShiftMod);  // KEY:CTRL+SHIFT+Z (uppercase, as shifted)
         } else {
           for (const char c : event.keySpec) {
             if (static_cast<unsigned char>(c) >= 0x20 && static_cast<unsigned char>(c) < 0x7F)
@@ -555,8 +559,12 @@ void HalGPIO::update() {
                isLetterKey(e.key.keysym.scancode) && (e.key.keysym.mod & KMOD_CTRL) != 0) {
       // Ctrl+letter in the keyboard mode is a shortcut for the fake Bluetooth keyboard (US key position), never
       // Home/Sleep/Power and never text.
-      if (e.type == SDL_KEYDOWN)
-        simulatorKeyboard::push(static_cast<char>('a' + (e.key.keysym.scancode - SDL_SCANCODE_A)), 0, kCtrlMod);
+      if (e.type == SDL_KEYDOWN) {
+        const bool shift = (e.key.keysym.mod & KMOD_SHIFT) != 0;
+        const int letter = e.key.keysym.scancode - SDL_SCANCODE_A;
+        simulatorKeyboard::push(static_cast<char>((shift ? 'A' : 'a') + letter), 0,
+                                shift ? kCtrlMod | kShiftMod : kCtrlMod);
+      }
       continue;
     } else if ((e.type == SDL_KEYDOWN || e.type == SDL_KEYUP) && keyboardCapturing && textOwning &&
                isLetterKey(e.key.keysym.scancode)) {
@@ -577,6 +585,7 @@ void HalGPIO::update() {
           scancodeToKeyboardSpecial(e.key.keysym.scancode) != simulatorKeyboard::None)
         btn = -1;
       if (btn >= 0) {
+        hostKeyPressedButton[btn] = true;
         pressedThisFrame[btn] = true;
         buttonPressTime[btn] = SDL_GetTicks();
       }
@@ -591,7 +600,10 @@ void HalGPIO::update() {
         continue;
       }
       int btn = scancodeToButton(e.key.keysym.scancode);
-      if (btn >= 0) {
+      // Only a press that went to the button releases it: Esc that closed the find field in the
+      // editor went to the fake keyboard, and its release must not also be an X3 Back.
+      if (btn >= 0 && hostKeyPressedButton[btn]) {
+        hostKeyPressedButton[btn] = false;
         releasedThisFrame[btn] = true;
       }
     } else if (e.type == SDL_TEXTINPUT) {

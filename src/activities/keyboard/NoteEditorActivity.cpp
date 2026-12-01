@@ -15,6 +15,8 @@
 #include <cctype>
 #include <cstdio>
 #include <cstring>
+#include <iterator>
+#include <optional>
 #include <vector>
 
 #include "CrossPointSettings.h"
@@ -52,6 +54,12 @@ constexpr char kLayoutDir[] = "/notes/layouts";
 // The Shortcuts page (keep in step with NoteEditorActivity::kShortcuts).
 const NoteShortcutsActivity::Row kShortcutRows[] = {
     {"Ctrl+S", StrId::STR_SC_SAVE},
+    {"Ctrl+Z", StrId::STR_SC_UNDO},
+    {"Ctrl+Y", StrId::STR_SC_REDO},
+    {"Ctrl+F", StrId::STR_SC_FIND},
+    {"Ctrl+T", StrId::STR_SC_TYPEWRITER},
+    {"Ctrl+P", StrId::STR_SC_PAGINATION},
+    {"Ctrl+H", StrId::STR_SC_FOCUS},
     {"Ctrl+N", StrId::STR_SC_RENAME},
     {"Ctrl+W", StrId::STR_SC_WORD_COUNT},
     {"Ctrl+M", StrId::STR_SC_MENU},
@@ -60,16 +68,41 @@ const NoteShortcutsActivity::Row kShortcutRows[] = {
     {nullptr, StrId::STR_SC_MOVE, StrId::STR_SC_ARROWS},
 };
 
-enum MenuRow : int { RowFontSize = 0, RowWordCount, RowLayout, RowShortcuts, RowRename };
+enum MenuRow : int { RowWritingMode = 0, RowFocus, RowFontSize, RowWordCount, RowLayout, RowShortcuts, RowRename };
+constexpr StrId kModeNames[] = {StrId::STR_NOTE_MODE_NORMAL, StrId::STR_NOTE_MODE_TYPEWRITER,
+                                StrId::STR_NOTE_MODE_PAGINATION};
 
 uint8_t fontSizeSetting() { return SETTINGS.noteFontSize < kFontCount ? SETTINGS.noteFontSize : 1; }
+
+// The render task reads the text, line table, viewport, layout and file name. Keys are applied with the render
+// lock held (loop()); menu and rename result handlers run without it, so their changes take it here. The mutex
+// is not recursive on the device: never take it twice.
+class EditLock {
+ public:
+  EditLock() {
+    if (!RenderLock::heldByCurrentTask()) lock_.emplace();
+  }
+
+ private:
+  std::optional<RenderLock> lock_;
+};
 }  // namespace
 
 const NoteEditorActivity::Shortcut NoteEditorActivity::kShortcuts[] = {
-    {'s', &NoteEditorActivity::saveShortcut}, {'n', &NoteEditorActivity::renameNote},
-    {'w', &NoteEditorActivity::showCounts},   {'m', &NoteEditorActivity::openMenu},
+    {'s', &NoteEditorActivity::saveShortcut},
+    {'n', &NoteEditorActivity::renameNote},
+    {'w', &NoteEditorActivity::showCounts},
+    {'m', &NoteEditorActivity::openMenu},
     {'k', &NoteEditorActivity::nextLayout},
+    {'z', &NoteEditorActivity::undo},
+    {'y', &NoteEditorActivity::redo},
+    {'f', &NoteEditorActivity::openFind},
+    {'t', &NoteEditorActivity::toggleTypewriter},
+    {'p', &NoteEditorActivity::togglePagination},
+    {'h', &NoteEditorActivity::toggleFocus},
 };
+
+uint8_t NoteEditorActivity::writingMode() { return SETTINGS.noteWritingMode < 3 ? SETTINGS.noteWritingMode : 0; }
 
 void NoteEditorActivity::onEnter() {
   Activity::onEnter();
@@ -86,6 +119,9 @@ void NoteEditorActivity::onEnter() {
   saveFailed_ = false;
   full_ = false;
   backFailed_ = false;
+  finding_ = false;
+  pendingCount_ = 0;
+  lastRenderStart_ = editor_.viewportStartLine();
   requestUpdate();
 }
 
@@ -100,6 +136,9 @@ void NoteEditorActivity::onExit() {
             static_cast<unsigned>(editTotalUs_ / editCount_), static_cast<unsigned>(editor_.length()),
             editor_.lineCount());
   }
+  LOG_INF("NOTES", "[PERF] note editor display: %u updates, %u moved the text (mode %u, focus %u)",
+          static_cast<unsigned>(renderCount_), static_cast<unsigned>(movedCount_), static_cast<unsigned>(writingMode()),
+          static_cast<unsigned>(SETTINGS.noteFocusMode));
   Activity::onExit();
 }
 
@@ -114,7 +153,26 @@ int32_t NoteEditorActivity::advanceOf(void* ctx, const uint32_t codepoint) {
   return self->asciiAdvance_['?' - 32];
 }
 
+void NoteEditorActivity::layoutRows(int& bodyTop, int& statusY) const {
+  const auto& metrics = UITheme::getInstance().getMetrics();
+  const int statusHeight = renderer.getLineHeight(UI_10_FONT_ID);
+  if (SETTINGS.noteFocusMode) {
+    int top = 0;
+    int right = 0;
+    int bottom = 0;
+    int left = 0;
+    renderer.getOrientedViewableTRBL(&top, &right, &bottom, &left);
+    bodyTop = top + metrics.verticalSpacing;
+    statusY = renderer.getScreenHeight() - bottom - metrics.verticalSpacing - statusHeight;
+    return;
+  }
+  const Rect header = TouchHeaderBackButton::headerRect(renderer, mappedInput);
+  bodyTop = header.y + header.height + metrics.verticalSpacing;
+  statusY = renderer.getScreenHeight() - metrics.buttonHintsHeight - metrics.verticalSpacing - statusHeight;
+}
+
 void NoteEditorActivity::applyFont() {
+  EditLock lock;
   fontId_ = kFontIds[fontSizeSetting()];
   for (uint32_t cp = 32; cp < 127; ++cp) {
     int32_t advance = 0;
@@ -130,17 +188,21 @@ void NoteEditorActivity::applyFont() {
   editor_.setWrapWidth(contentWidth - kCaretWidth, &NoteEditorActivity::advanceOf, this);
   const int lineHeight = renderer.getLineHeight(fontId_);
   rowHeight_ = lineHeight * 14 / 15;  // UI 12 (30 px line): the 28 px rows of before
-  // Same layout as render(): rows between the header and the status line above the button hints.
-  const Rect header = TouchHeaderBackButton::headerRect(renderer, mappedInput);
-  const int bodyTop = header.y + header.height + metrics.verticalSpacing;
-  const int statusTop = renderer.getScreenHeight() - metrics.buttonHintsHeight - metrics.verticalSpacing -
-                        renderer.getLineHeight(UI_10_FONT_ID);
+  // Same layout as render(): rows between the header and the status line.
+  int bodyTop = 0;
+  int statusTop = 0;
+  layoutRows(bodyTop, statusTop);
   visibleLines_ = std::max(1, (statusTop - bodyTop) / rowHeight_);
   editor_.setVisibleLines(visibleLines_);
-  LOG_INF("NOTES", "[MEM] note editor: free=%u maxAlloc=%u (buffer %u B, font size %u, row %d px, layout %s)",
+  editor_.setViewMode(static_cast<NoteEditor::ViewMode>(writingMode()));
+  LOG_INF("NOTES",
+          "[MEM] note editor: free=%u maxAlloc=%u (buffer %u B, undo %u B, font size %u, row %d px, %d rows, layout "
+          "%s, mode %u, focus %u)",
           static_cast<uint32_t>(ESP.getFreeHeap()), static_cast<uint32_t>(ESP.getMaxAllocHeap()),
-          static_cast<unsigned>(NoteEditor::kBufferSize), static_cast<unsigned>(fontSizeSetting()), rowHeight_,
-          layout_ ? layout_->tag() : "US");
+          static_cast<unsigned>(NoteEditor::kBufferSize),
+          static_cast<unsigned>(editor_.undoAvailable() ? NoteEditor::kUndoBytes : 0),
+          static_cast<unsigned>(fontSizeSetting()), rowHeight_, visibleLines_, layout_ ? layout_->tag() : "US",
+          static_cast<unsigned>(writingMode()), static_cast<unsigned>(SETTINGS.noteFocusMode));
 }
 
 void NoteEditorActivity::stepFontSize() {
@@ -148,6 +210,77 @@ void NoteEditorActivity::stepFontSize() {
   if (!SETTINGS.saveToFile()) LOG_ERR("NOTES", "Could not save the editor font size");
   applyFont();
   requestUpdate();
+}
+
+void NoteEditorActivity::setWritingMode(const uint8_t mode) {
+  SETTINGS.noteWritingMode = mode;
+  if (!SETTINGS.saveToFile()) LOG_ERR("NOTES", "Could not save the writing mode");
+  LOG_INF("NOTES", "Writing mode %u", static_cast<unsigned>(mode));
+  applyFont();
+  requestUpdate();
+}
+
+void NoteEditorActivity::toggleFocus() {
+  SETTINGS.noteFocusMode = SETTINGS.noteFocusMode ? 0 : 1;
+  if (!SETTINGS.saveToFile()) LOG_ERR("NOTES", "Could not save Focus mode");
+  applyFont();
+  requestUpdate();
+}
+
+void NoteEditorActivity::undo() {
+  if (!editor_.undo()) std::snprintf(message_, sizeof(message_), "%s", tr(STR_NOTE_NOTHING_TO_UNDO));
+}
+
+void NoteEditorActivity::redo() {
+  if (!editor_.redo()) std::snprintf(message_, sizeof(message_), "%s", tr(STR_NOTE_NOTHING_TO_REDO));
+}
+
+void NoteEditorActivity::openFind() {
+  finding_ = true;
+  findHit_ = false;
+  findMissed_ = false;
+  query_[0] = '\0';
+  requestUpdate();
+}
+
+void NoteEditorActivity::findNext() {
+  if (query_[0] == '\0') return;
+  // From the cursor; after a hit, from just past it, so Enter walks through the matches.
+  const size_t from = static_cast<size_t>(editor_.cursorPos()) + (findHit_ ? 1 : 0);
+  const int at = NoteEditor::find(editor_.buffer(), editor_.length(), query_, from);
+  findMissed_ = at < 0;
+  findHit_ = at >= 0;
+  if (at >= 0) editor_.setCursor(at);
+}
+
+// The find field owns the typed keys: text goes into the query, Enter finds, Esc closes with the cursor at the
+// match. Ctrl shortcuts do nothing while it is open.
+void NoteEditorActivity::findKey(const keyboardradio::KeyEvent& key) {
+  using S = keyboardradio::SpecialKey;
+  requestUpdate();
+  if (key.special == S::Escape) {
+    finding_ = false;
+    return;
+  }
+  if (key.special == S::Enter) {
+    findNext();
+    return;
+  }
+  if ((key.mods & keyboardradio::ModCtrl) != 0) return;
+  size_t len = std::strlen(query_);
+  if (key.special == S::Backspace) {
+    while (len > 0 && (static_cast<unsigned char>(query_[len - 1]) & 0xC0) == 0x80) len--;  // continuation bytes
+    if (len > 0) len--;
+    query_[len] = '\0';
+  } else if (key.special == S::None) {
+    char scratch[2];
+    const char* text = typedText(key, scratch);
+    if (len + std::strlen(text) < sizeof(query_)) std::strcat(query_, text);
+  } else {
+    return;  // arrows and Tab: no change
+  }
+  findHit_ = false;
+  findMissed_ = false;
 }
 
 bool NoteEditorActivity::loadLayout(const char* fileName) {
@@ -190,6 +323,7 @@ bool NoteEditorActivity::loadLayout(const char* fileName) {
 
 // US -> each /notes/layouts/*.txt in name order -> US. One directory pass, no list kept.
 void NoteEditorActivity::nextLayout() {
+  EditLock lock;  // layout_ is replaced; the render reads its tag
   const char* current = SETTINGS.noteKeyboardLayout;
   char next[sizeof(SETTINGS.noteKeyboardLayout)] = {0};
   HalFile dir = Storage.open(kLayoutDir, O_RDONLY);
@@ -231,8 +365,12 @@ void NoteEditorActivity::saveShortcut() {
 
 void NoteEditorActivity::openMenuAt(const int row) {
   std::vector<std::string> labels;
-  labels.reserve(5);
+  labels.reserve(7);
   char buf[96];
+  std::snprintf(buf, sizeof(buf), "%s: %s", tr(STR_NOTE_WRITING_MODE), I18N.get(kModeNames[writingMode()]));
+  labels.emplace_back(buf);
+  std::snprintf(buf, sizeof(buf), "%s: %s", tr(STR_NOTE_FOCUS_MODE), SETTINGS.noteFocusMode ? tr(STR_ON) : tr(STR_OFF));
+  labels.emplace_back(buf);
   std::snprintf(buf, sizeof(buf), "%s: %s", tr(STR_FONT_SIZE), I18N.get(kFontNames[fontSizeSetting()]));
   labels.emplace_back(buf);
   std::snprintf(buf, sizeof(buf), "%s: %u", tr(STR_NOTE_WORD_COUNT), static_cast<unsigned>(editor_.counts().words));
@@ -255,6 +393,14 @@ void NoteEditorActivity::openMenuAt(const int row) {
     const auto* choice = std::get_if<FileBrowserActionResult>(&res.data);
     if (!choice) return;
     switch (choice->action) {
+      case RowWritingMode:
+        stepWritingMode();
+        openMenuAt(RowWritingMode);
+        break;
+      case RowFocus:
+        toggleFocus();
+        openMenuAt(RowFocus);
+        break;
       case RowFontSize:
         stepFontSize();
         openMenuAt(RowFontSize);  // Settings-style: Select steps the value, the menu stays
@@ -329,6 +475,7 @@ void NoteEditorActivity::renameNote() {
     } else {
       refusal = noteRenameOnCard(filename_.c_str(), typed->text.c_str(), newName, sizeof(newName));
     }
+    EditLock lock;  // the header draws filename_
     if (refusal) {
       std::snprintf(message_, sizeof(message_), "%s", refusal);
     } else {
@@ -340,17 +487,19 @@ void NoteEditorActivity::renameNote() {
 }
 
 // Typed text through the active layout (US: the key's own character).
-void NoteEditorActivity::insertTyped(const keyboardradio::KeyEvent& key) {
+const char* NoteEditorActivity::typedText(const keyboardradio::KeyEvent& key, char (&scratch)[2]) const {
   if (!layout_) {
-    if (key.ch != 0 && !editor_.insertChar(key.ch) && !full_) {
-      LOG_INF("NOTES", "Note full: key refused at %u bytes", static_cast<unsigned>(editor_.length()));
-      full_ = true;
-    }
-    return;
+    scratch[0] = key.ch;
+    scratch[1] = '\0';
+    return scratch;
   }
+  return layout_->map(key.ch, key.keycode, (key.mods & keyboardradio::ModShift) != 0,
+                      (key.mods & keyboardradio::ModAltGr) != 0, scratch);
+}
+
+void NoteEditorActivity::insertTyped(const keyboardradio::KeyEvent& key) {
   char scratch[2];
-  const char* text = layout_->map(key.ch, key.keycode, (key.mods & keyboardradio::ModShift) != 0,
-                                  (key.mods & keyboardradio::ModAltGr) != 0, scratch);
+  const char* text = typedText(key, scratch);
   if (text[0] != '\0' && !editor_.insertText(text) && !full_) {
     LOG_INF("NOTES", "Note full: key refused at %u bytes", static_cast<unsigned>(editor_.length()));
     full_ = true;
@@ -359,22 +508,25 @@ void NoteEditorActivity::insertTyped(const keyboardradio::KeyEvent& key) {
 
 void NoteEditorActivity::applyKey(const keyboardradio::KeyEvent& key) {
   using S = keyboardradio::SpecialKey;
+  if (finding_) {
+    findKey(key);
+    return;
+  }
+  const size_t lengthBefore = editor_.length();
   if (key.ch != 0 && (key.mods & keyboardradio::ModCtrl) != 0) {
     // A shortcut, never text; unknown combinations do nothing.
     message_[0] = '\0';
-    const char letter = static_cast<char>(std::tolower(static_cast<unsigned char>(key.ch)));
-    for (const auto& shortcut : kShortcuts) {
-      if (shortcut.key == letter) {
-        (this->*shortcut.run)();
-        break;
-      }
-    }
+    char letter = static_cast<char>(std::tolower(static_cast<unsigned char>(key.ch)));
+    if (letter == 'z' && (key.mods & keyboardradio::ModShift) != 0) letter = 'y';  // Ctrl+Shift+Z: redo
+    const auto* shortcut = std::find_if(std::begin(kShortcuts), std::end(kShortcuts),
+                                        [letter](const Shortcut& s) { return s.key == letter; });
+    if (shortcut != std::end(kShortcuts)) (this->*shortcut->run)();
+    if (editor_.length() != lengthBefore) noteEdited(lengthBefore);  // undo/redo
     requestUpdate();
     return;
   }
   const bool hadMessage = message_[0] != '\0';
   message_[0] = '\0';  // any key closes the word count or a layout message
-  const size_t lengthBefore = editor_.length();
   const int cursorBefore = editor_.cursorPos();
   const bool fullBefore = full_;
   const uint32_t startUs = micros();
@@ -416,12 +568,16 @@ void NoteEditorActivity::applyKey(const keyboardradio::KeyEvent& key) {
     editCount_++;
     editTotalUs_ += us;
     editMaxUs_ = std::max(editMaxUs_, us);
-    if (editor_.length() < lengthBefore) full_ = false;
-    lastKeyMs_ = millis();
-    saveFailed_ = false;  // new text supersedes a failed save's message
-    backFailed_ = false;
+    noteEdited(lengthBefore);
   }
   if (changed || hadMessage || full_ != fullBefore || editor_.cursorPos() != cursorBefore) requestUpdate();
+}
+
+void NoteEditorActivity::noteEdited(const size_t lengthBefore) {
+  if (editor_.length() < lengthBefore) full_ = false;
+  lastKeyMs_ = millis();
+  saveFailed_ = false;  // new text supersedes a failed save's message
+  backFailed_ = false;
 }
 
 bool NoteEditorActivity::saveNow() {
@@ -484,14 +640,34 @@ void NoteEditorActivity::autosave(unsigned long now) {
 void NoteEditorActivity::loop() {
   childOpen_ = false;
   radio_->poll();
-  keyboardradio::KeyEvent k;
-  // A shortcut that opens a screen (menu, rename) leaves later keys in the queue for that screen.
-  while (!childOpen_ && radio_->popKey(k)) {
-    applyKey(k);
-    lastInputMs_ = millis();
+  {
+    // Edits change the text, line table and viewport the render task draws: apply keys only while it is not
+    // drawing. Try, not wait: during an e-ink refresh the keys stay in the radio's queue (16 on the device) and
+    // in pending_ (16 more), and the main loop keeps running.
+    RenderLock lock(RenderLock::Mode::Try);
+    keyboardradio::KeyEvent k;
+    if (!lock.ownsLock()) {
+      while (pendingCount_ < kPendingKeys && radio_->popKey(k)) pending_[pendingCount_++] = k;
+    } else {
+      // A shortcut that opens a screen (menu, rename) leaves later radio keys in the queue for that screen;
+      // keys already taken into pending_ are dropped then.
+      bool any = false;
+      for (int i = 0; i < pendingCount_ && !childOpen_; ++i, any = true) applyKey(pending_[i]);
+      pendingCount_ = 0;
+      while (!childOpen_ && radio_->popKey(k)) {
+        applyKey(k);
+        any = true;
+      }
+      if (any) lastInputMs_ = millis();
+    }
   }
   if (childOpen_) return;
   autosave(millis());
+  if (finding_ && mappedInput.wasReleased(MappedInputManager::Button::Back)) {
+    finding_ = false;  // Back closes the find field first, like Esc
+    requestUpdate();
+    return;
+  }
   if (mappedInput.wasReleased(MappedInputManager::Button::Back) || escapePressed_) {
     escapePressed_ = false;
     // Back leaves the editor; a failed save keeps the text on screen. A second Back in a row
@@ -501,7 +677,7 @@ void NoteEditorActivity::loop() {
     } else {
       backFailed_ = true;
     }
-  } else if (mappedInput.wasPressed(MappedInputManager::Button::Confirm)) {
+  } else if (!finding_ && mappedInput.wasPressed(MappedInputManager::Button::Confirm)) {
     // Button 2: the menu. On the press: the popup chooses on a press, and the release that follows a choice
     // must not open the menu again.
     openMenu();
@@ -515,6 +691,10 @@ bool NoteEditorActivity::preventAutoSleep() {
 bool NoteEditorActivity::readyToSleep() { return !(editor_.isDirty() && editor_.length() > 0) || saveNow(); }
 
 void NoteEditorActivity::statusLine(char* out, size_t maxLen) const {
+  if (finding_) {
+    std::snprintf(out, maxLen, findMissed_ ? tr(STR_NOTE_FIND_NOT_FOUND_FORMAT) : tr(STR_NOTE_FIND_FORMAT), query_);
+    return;
+  }
   if (message_[0] != '\0') {
     std::snprintf(out, maxLen, "%s", message_);
     return;
@@ -527,44 +707,64 @@ void NoteEditorActivity::render(RenderLock&&) {
   renderer.clearScreen();
   const auto& metrics = UITheme::getInstance().getMetrics();
   const int x = metrics.contentSidePadding;
-  const int pageH = renderer.getScreenHeight();
+  const bool focus = SETTINGS.noteFocusMode != 0;
+  int bodyTop = 0;
+  int statusY = 0;
+  layoutRows(bodyTop, statusY);
 
-  const Rect header = TouchHeaderBackButton::headerRect(renderer, mappedInput);
-  char headerTitle[80] = {0};
-  if (filename_.empty()) {
-    std::snprintf(headerTitle, sizeof(headerTitle), "%s", tr(STR_NEW_NOTE));
-  } else {
-    note::filenameToTitle(filename_.c_str(), headerTitle, sizeof(headerTitle));
+  if (!focus) {
+    const Rect header = TouchHeaderBackButton::headerRect(renderer, mappedInput);
+    char headerTitle[80] = {0};
+    if (filename_.empty()) {
+      std::snprintf(headerTitle, sizeof(headerTitle), "%s", tr(STR_NEW_NOTE));
+    } else {
+      note::filenameToTitle(filename_.c_str(), headerTitle, sizeof(headerTitle));
+    }
+    if (mappedInput.hasTouchHardware()) {
+      TouchHeaderBackButton::draw(renderer, header, headerTitle, false);
+    } else {
+      GUI.drawHeader(renderer, header, headerTitle);
+    }
   }
-  if (mappedInput.hasTouchHardware()) {
-    TouchHeaderBackButton::draw(renderer, header, headerTitle, false);
-  } else {
-    GUI.drawHeader(renderer, header, headerTitle);
+
+  // Status line at the bottom, in black: it shows whether the note is saved. Focus mode shows only what
+  // matters (a failed save, a full note, a message, the find field).
+  if (!focus || finding_ || saveFailed_ || full_ || message_[0] != '\0') {
+    char status[160] = {0};
+    statusLine(status, sizeof(status));
+    renderer.drawText(UI_10_FONT_ID, x, statusY, status);
+    if (finding_ && !findMissed_) {
+      // Caret after the query.
+      renderer.fillRect(x + renderer.getTextWidth(UI_10_FONT_ID, status) + 1, statusY, kCaretWidth,
+                        renderer.getLineHeight(UI_10_FONT_ID), true);
+    }
+  }
+  if (!focus) {
+    // Page (Pagination), layout tag (when not US) and keyboard state, right-aligned on the same line.
+    char page[24] = "";
+    if (writingMode() == 2) {
+      std::snprintf(page, sizeof(page), tr(STR_NOTE_PAGE_FORMAT), editor_.page(), editor_.pageCount());
+    }
+    char right[96];
+    std::snprintf(right, sizeof(right), "%s%s%s%s%s", page, page[0] ? "   " : "", layout_ ? layout_->tag() : "",
+                  layout_ ? "   " : "", radio_->isConnected() ? tr(STR_BT_KEYBOARD_ON) : tr(STR_BT_KEYBOARD_OFF));
+    renderer.drawText(UI_10_FONT_ID, renderer.getScreenWidth() - x - renderer.getTextWidth(UI_10_FONT_ID, right),
+                      statusY, right);
   }
 
-  // Status line sits at the bottom; the body fills the space between.
-  char status[160] = {0};
-  statusLine(status, sizeof(status));
-  // Above the button hints, in black: the status shows whether the note is saved.
-  const int statusY =
-      pageH - metrics.buttonHintsHeight - metrics.verticalSpacing - renderer.getLineHeight(UI_10_FONT_ID);
-  renderer.drawText(UI_10_FONT_ID, x, statusY, status);
-  // Layout tag (when not US) and keyboard state, right-aligned on the same line.
-  char right[64];
-  std::snprintf(right, sizeof(right), "%s%s%s", layout_ ? layout_->tag() : "", layout_ ? "   " : "",
-                radio_->isConnected() ? tr(STR_BT_KEYBOARD_ON) : tr(STR_BT_KEYBOARD_OFF));
-  renderer.drawText(UI_10_FONT_ID, renderer.getScreenWidth() - x - renderer.getTextWidth(UI_10_FONT_ID, right), statusY,
-                    right);
-  const int bodyTop = header.y + header.height + metrics.verticalSpacing;
-
+  // Typewriter mode starts above the first line (blank rows) to keep the cursor on the middle row.
   const int start = editor_.viewportStartLine();
-  const int lines = std::min(visibleLines_, std::max(0, editor_.lineCount() - start));
+  if (renderCount_ > 0 && start != lastRenderStart_) movedCount_++;
+  renderCount_++;
+  lastRenderStart_ = start;
   const int cursorPos = editor_.cursorPos();
   const int cursorLine = editor_.cursorLine();
   const int lineHeight = renderer.getLineHeight(fontId_);
   const char* buf = editor_.buffer();
-  for (int i = 0; i < lines; ++i) {
+  for (int i = 0; i < visibleLines_; ++i) {
     const int line = start + i;
+    if (line < 0) continue;
+    if (line >= editor_.lineCount()) break;
     const int lineStart = editor_.lineStart(line);
     const int lineEnd = editor_.lineEnd(line);
     const int y = bodyTop + i * rowHeight_;
@@ -586,9 +786,11 @@ void NoteEditorActivity::render(RenderLock&&) {
     if (auto* fontCache = renderer.getFontCacheManager()) fontCache->clearCache();
   }
 
-  const auto labels = mappedInput.mapLabels(mappedInput.withBackArrow(tr(STR_NOTE_SAVE_CLOSE)), tr(STR_MENU), "", "");
-  // Empty slots go in as nullptr: "" would draw an inactive-button outline.
-  const auto hint = [](const char* s) { return s != nullptr && s[0] != '\0' ? s : nullptr; };
-  GUI.drawButtonHints(renderer, hint(labels.btn1), hint(labels.btn2), hint(labels.btn3), hint(labels.btn4));
+  if (!focus) {
+    const auto labels = mappedInput.mapLabels(mappedInput.withBackArrow(tr(STR_NOTE_SAVE_CLOSE)), tr(STR_MENU), "", "");
+    // Empty slots go in as nullptr: "" would draw an inactive-button outline.
+    const auto hint = [](const char* s) { return s != nullptr && s[0] != '\0' ? s : nullptr; };
+    GUI.drawButtonHints(renderer, hint(labels.btn1), hint(labels.btn2), hint(labels.btn3), hint(labels.btn4));
+  }
   renderer.displayBuffer();
 }

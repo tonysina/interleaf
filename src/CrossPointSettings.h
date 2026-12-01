@@ -740,6 +740,9 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
   // editor menu edits them.
   uint8_t noteFontSize = 1;
   char noteKeyboardLayout[32] = "";
+  // Notes editor writing mode (0 Normal, 1 Typewriter, 2 Pagination) and Focus mode (text only), editor menu too.
+  uint8_t noteWritingMode = 0;
+  uint8_t noteFocusMode = 0;
   // Custom KOReader sync device display name. Empty means use the hardware default.
   char deviceName[21] = "";
   // Quick Resume: keep current content visible with moon icon instead of showing a static sleep screen.
