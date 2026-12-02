@@ -13,4 +13,5 @@ for device in X3; do
   for scenario in normal shared-service signal-failure service-failure partial-attach-failure partial-type-failure touch-attach-failure other-touch-controller toggle timeout-wrap; do
     "$BUILD_DIR/test_$device" "$scenario"
   done
+  "$BUILD_DIR/test_$device" capture-backend
 done
