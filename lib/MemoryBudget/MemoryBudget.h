@@ -48,6 +48,9 @@ constexpr uint32_t OPTIONAL_EPUB_REBUILD_MIN_MAX_ALLOC = 48U * 1024U;
 // Book page count background pass: same as an optional rebuild, but the largest block is reported per allocator
 // class (a free 48 KB block reads 49,140 B on the X3), so 48 KB would hold the pass back until the next class up.
 constexpr uint32_t BOOK_PAGE_COUNT_MIN_MAX_ALLOC = 47U * 1024U;
+// Same reporting effect for the pass's mid-build guard: a free 32 KB block reads 32,756 B, so 32 KB paused chapters
+// with a 32 KB block free (16-book simulator run, 2026-12-01). The reader's own build keeps 32 KB.
+constexpr uint32_t BOOK_PAGE_COUNT_CONTINUE_MIN_MAX_ALLOC = 31U * 1024U;
 constexpr uint32_t OPTIONAL_EPUB_PREFETCH_AFTER_SD_FONT_RELEASE_MIN_FREE = 88U * 1024U;
 // Initial C3 guard for switching to a different dictionary .cpfont. Both total
 // free heap and contiguous maxAlloc matter because font metadata and prewarm

@@ -3073,7 +3073,7 @@ bool EpubReaderActivity::backgroundBuildCanUsePageBuffer() const {
          !pendingSafeModeToast && !pendingFontDamagedToast;
 }
 
-bool EpubReaderActivity::backgroundSectionBuildHasHeap() {
+bool EpubReaderActivity::backgroundSectionBuildHasHeap(const uint32_t minMaxAlloc) {
   auto heap = MemoryBudget::snapshot();
   if (backgroundBuildMemoryGuard.shouldReclaim(heap)) {
     // Both callers hold RenderLock, between layout ticks. Drop only rebuildable
@@ -3089,14 +3089,14 @@ bool EpubReaderActivity::backgroundSectionBuildHasHeap() {
     LOG_DBG("ERS", "Background pressure reclaim: free=%u->%u maxAlloc=%u->%u", before.freeHeap, heap.freeHeap,
             before.maxAllocHeap, heap.maxAllocHeap);
   }
-  if (BackgroundBuildMemoryGuard::hasHeap(heap)) {
+  if (MemoryBudget::hasHeap(heap, MemoryBudget::EPUB_TEXT_LAYOUT_MIN_FREE, minMaxAlloc)) {
     backgroundBuildPausedForLowMemory = false;
     return true;
   }
 
   if (!backgroundBuildPausedForLowMemory) {
     LOG_DBG("ERS", "Pausing background section build: low heap (free=%u, maxAlloc=%u, need %u/%u)", heap.freeHeap,
-            heap.maxAllocHeap, MemoryBudget::EPUB_TEXT_LAYOUT_MIN_FREE, MemoryBudget::EPUB_TEXT_LAYOUT_MIN_MAX_ALLOC);
+            heap.maxAllocHeap, MemoryBudget::EPUB_TEXT_LAYOUT_MIN_FREE, minMaxAlloc);
   }
   backgroundBuildPausedForLowMemory = true;
   return false;
@@ -3123,7 +3123,11 @@ void EpubReaderActivity::advanceBackgroundSectionBuild() {
 
   const bool currentChapterComplete = !section->isBuilding() && !section->isPartial();
   const bool nearPartialEnd = section->currentPage + PARTIAL_REBUILD_START_MARGIN >= section->pageCount;
-  const bool needsPages = section->isBuilding() ? sectionBuildNeedsFastTick() : section->isPartial() && nearPartialEnd;
+  // A partial chapter that low heap stopped, or that the book page count suspended, is not extended from the idle
+  // slices (it would stall again on the heap it lacks); a page turn past its built pages extends it.
+  const bool needsPages = section->isBuilding() ? sectionBuildNeedsFastTick()
+                                                : section->isPartial() && !partialRebuildAbortedForLowMemory &&
+                                                      !readerBuildSuspendedForCount && nearPartialEnd;
   const bool yieldForInput = backgroundBuildYieldForInput.load(std::memory_order_relaxed);
   const bool backgroundIndexing =
       hasIndexingPsram && SETTINGS.indexingMethod == CrossPointSettings::INDEXING_INCREMENTAL;
@@ -3307,14 +3311,23 @@ void EpubReaderActivity::countBookChapter(const int spine, const uint16_t pages)
 // Main loop, under RenderLock::Try. Everything here is a cheap check; the work runs in renderIdle().
 bool EpubReaderActivity::bookCountPassReady() const {
   // Unsaved counts (the last chapter, or the reader's own) still get a slice to write them.
-  const bool work = bookCountsDirty || (!bookPageCounts.allExact() && !bookCountPausedForHeap &&
-                                        bookPageCounts.nextToCount(currentSpineIndex) >= 0);
+  // A pass low heap paused resumes once the heap is back to what starting a chapter needs, so a reader idle on a page
+  // still gets the count (the low point is usually the paused build itself). Checked every 2 s: it walks the heap.
+  bool paused = bookCountPausedForHeap;
+  if (paused && millis() - bookCountHeapCheckMs >= 2000) {
+    bookCountHeapCheckMs = millis();
+    paused = !MemoryBudget::hasHeap(MemoryBudget::snapshot(), MemoryBudget::OPTIONAL_EPUB_REBUILD_MIN_FREE,
+                                    MemoryBudget::BOOK_PAGE_COUNT_MIN_MAX_ALLOC);
+  }
+  const bool work =
+      bookCountsDirty || (!bookPageCounts.allExact() && !paused && bookPageCounts.nextToCount(currentSpineIndex) >= 0);
   return bookPageCounts.loaded() && work && epub && section && section->pageCount > 0 && !automaticPageTurnActive &&
          !completionPromptQueued && !readerInputWakePending() && lastPresentedSpine == currentSpineIndex &&
          lastPresentedPage == section->currentPage && activityManager.canUpdateBackdropInPlace();
 }
 
 void EpubReaderActivity::requestBookCountSlice() {
+  bookCountPausedForHeap = false;  // bookCountPassReady() let it run; the heap guards below pause it again if needed
   // The reader's own unfinished chapter goes first: its live builder holds the heap that another
   // chapter would need to start (96 KB free). After it, earlier chapters, then later ones.
   const bool ownChapterOpen = (section->isBuilding() || section->isPartial()) &&
@@ -3326,9 +3339,7 @@ void EpubReaderActivity::requestBookCountSlice() {
   }
   // The reader's own chapter: extend its section. Completion is noted in runBackgroundSectionBuildStep().
   if (backgroundBuildPausedForLowMemory) {
-    // Its own build waits for heap; the chapter keeps its estimate until the reader pages through it.
-    bookPageCounts.markSkipped(currentSpineIndex);
-    bookCountPausedForHeap = true;
+    suspendStalledReaderBuild();
   } else if (section->isBuilding()) {
     requestIdleChapterWork(IdleChapterWork::ContinueIndexing);
   } else if (section->isPartial() && buildViewportWidth != 0 && !partialRebuildStartFailed &&
@@ -3397,8 +3408,8 @@ void EpubReaderActivity::advanceBookCountBuild() {
       LOG_ERR("ERS", "Failed to start book page count build: spine=%d", spine);
       bookPageCounts.markSkipped(spine);
     }
-  } else if (!backgroundSectionBuildHasHeap()) {
-    // Same 44 KB / 32 KB guard as the reader's own background build, after one cache reclaim.
+  } else if (!backgroundSectionBuildHasHeap(MemoryBudget::BOOK_PAGE_COUNT_CONTINUE_MIN_MAX_ALLOC)) {
+    // The reader's own background build guard (44 KB free), after one cache reclaim; largest block 31 KB, not 32.
     LOG_DBG("ERS", "Suspending book page count build under memory pressure: spine=%d free=%u maxAlloc=%u",
             bookCountBuildSpine, ESP.getFreeHeap(), ESP.getMaxAllocHeap());
     // This chapter keeps its estimate for this session (its laid-out pages are kept); the pass moves on
@@ -3435,12 +3446,35 @@ void EpubReaderActivity::saveBookPageCounts() {
   if (book_page_counts_file::save(*epub, bookPageCounts, !bookCountsOnDisk)) bookCountsOnDisk = true;
 }
 
+// The reader's own chapter build waits for heap that its own live builder holds (parser, CSS arena, an image's inflate
+// window), so neither it nor the book page count pass can move. With the count shown, suspend it: the pages so far
+// persist (as on Back mid-build); the idle slices go to the pass, and a page turn past the built pages extends the
+// chapter again (the normal partial-chapter path). The chapter keeps its estimate this session.
+void EpubReaderActivity::suspendStalledReaderBuild() {
+  if (bookPageCounts.loaded()) bookPageCounts.markSkipped(currentSpineIndex);
+  // Once per chapter: back on its last built page the reader's build waits for heap as before, without a
+  // suspend/restart cycle every slice (seen: 47 in 1.4 s on The Face of Another).
+  if (!bookPageCounts.loaded() || !section || !section->isBuilding() || section->pageCount == 0 ||
+      readerBuildSuspendedSpine == currentSpineIndex)
+    return;
+  readerBuildSuspendedSpine = currentSpineIndex;
+  section->suspendBuild();
+  if (section->isPartial()) sectionCacheRepair.markCommitted(currentSpineIndex);
+  readerBuildSuspendedForCount = true;
+  LOG_DBG("ERS", "Book page count suspends the reader's chapter build: spine=%d pages=%u free=%u maxAlloc=%u",
+          currentSpineIndex, section->pageCount, ESP.getFreeHeap(), ESP.getMaxAllocHeap());
+}
+
 // Called with RenderLock held. Yield to foreground rendering between steps.
 void EpubReaderActivity::runBackgroundSectionBuildStep() {
   releaseGrayscaleStripScratch();
-  if (!backgroundSectionBuildHasHeap()) return;
+  if (!backgroundSectionBuildHasHeap()) {
+    suspendStalledReaderBuild();
+    return;
+  }
   const uint32_t loansBefore = renderer.frameBufferLoanCount();
   if (!section->isBuilding()) {
+    readerBuildSuspendedForCount = false;  // the reader's own build takes over again
     const int fontId = activeSectionFontId != 0 ? activeSectionFontId : SETTINGS.getReaderFontId();
     const auto profile = buildProfileForRenderMode(normalizeRenderMode(SETTINGS.epubRenderMode));
     SectionBuildOptions options{};
@@ -7025,6 +7059,7 @@ void EpubReaderActivity::render(RenderLock&& lock) {
     bool safeModeBuildSucceeded = false;
     partialRebuildStartFailed = false;
     partialRebuildAbortedForLowMemory = false;
+    readerBuildSuspendedForCount = false;
     auto loadSectionWithFont = [&](const int fontId, const EpubRenderMode renderMode) {
       if (forceCacheRepair) {
         // The section header can be valid while a page payload is permanently

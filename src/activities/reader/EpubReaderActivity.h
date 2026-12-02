@@ -5,6 +5,7 @@
 #include <Epub/Section.h>
 #include <I18nKeys.h>
 #include <Memory.h>
+#include <MemoryBudget.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 
@@ -441,8 +442,12 @@ class EpubReaderActivity final : public Activity {
   bool bookCountBuildReplacesLayout = false;
   bool bookCountsDirty = false;
   bool bookCountsOnDisk = false;
-  // Low heap pauses the pass until the next page turn; the chapter it hit keeps its estimate this session.
+  // Low heap pauses the pass until a page turn or until the heap recovers (bookCountPassReady); the chapter it hit
+  // keeps its estimate this session.
   bool bookCountPausedForHeap = false;
+  bool readerBuildSuspendedForCount = false;       // suspendStalledReaderBuild(): the pass has the idle slices
+  int readerBuildSuspendedSpine = -1;              // the chapter suspendStalledReaderBuild() already suspended
+  mutable unsigned long bookCountHeapCheckMs = 0;  // last heap check of a paused pass (bookCountPassReady)
   bool bookCountExactShown = false;
   bool bookPageCountShown() const;
   ReaderRenderSpec bookCountSpec() const;
@@ -453,6 +458,7 @@ class EpubReaderActivity final : public Activity {
   void requestBookCountSlice();
   void advanceBookCountBuild();
   void suspendBookCountBuild();
+  void suspendStalledReaderBuild();
   void saveBookPageCounts();
   void suspendNextChapterBuild();
   void cancelSilentPrefetchForInput();
@@ -643,7 +649,7 @@ class EpubReaderActivity final : public Activity {
   }
   void advanceBackgroundSectionBuild();
   void runBackgroundSectionBuildStep();
-  bool backgroundSectionBuildHasHeap();
+  bool backgroundSectionBuildHasHeap(uint32_t minMaxAlloc = MemoryBudget::EPUB_TEXT_LAYOUT_MIN_MAX_ALLOC);
   void idlePrewarmNextPage();
   bool skipLoopDelay() override {
     return backgroundBuildCanUsePageBuffer() && sectionBuildNeedsFastTick() && !backgroundBuildPausedForLowMemory &&
