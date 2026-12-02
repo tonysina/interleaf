@@ -595,6 +595,7 @@ STR_TOUCHSCREEN_ESCAPE_HATCH_NOTE: "When touchscreen is disabled, this shortcut 
 STR_AUTO_TURN_INTERVAL_SECONDS: "Auto Page Turn"
 STR_SLEEP_TIMER_VALUE_FORMAT: "%u min"
 STR_READING_STATS: "Reading Stats"
+STR_STATS: "Stats"
 STR_EDIT: "Edit"
 STR_MORE: "More"
 STR_TRACK_READING_STATS: "Track Reading Stats"

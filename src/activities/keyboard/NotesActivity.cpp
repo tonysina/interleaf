@@ -502,13 +502,14 @@ void NotesActivity::setFocus(const int f) {
 void NotesActivity::setTab(const Tab t) {
   if (t == tab) return;
   tab = t;
+  LOG_DBG("NOTES", "Tab: %s", t == Tab::Keyboard ? "Keyboard" : "Notes");
   connectFailed = false;
   activeNav().reset();
   if (t == Tab::Notes && radio) {
     radio->scan(0);  // scanning runs only on the Keyboard tab
     if (!noReconnect && !radio->isConnected() && radio->armBondedReconnect()) reconnectArmedMs = millis();
   }
-  setFocus(1);  // the first row: the tab band is no longer a stop (a rocker hold switches tab)
+  setFocus(focus == 0 ? 0 : 1);  // from the tab row stay on it; from a row (rocker hold) go to the first row
 }
 
 void NotesActivity::onBackButton() {
@@ -547,7 +548,11 @@ bool NotesActivity::handleButtons() {
       return true;
     }
     if (!radioReady || startFailed || pairingBusy()) return true;
-    if (focus >= 1 && focus <= selectableCount()) activateIndex(focus - 1);
+    if (focus == 0 && !selecting) {
+      setTab(tab == Tab::Notes ? Tab::Keyboard : Tab::Notes);  // tab row: button 2 = next tab
+    } else if (focus >= 1 && focus <= selectableCount()) {
+      activateIndex(focus - 1);
+    }
     return true;
   }
   // Option C: button 3 is the row's other action, button 4 More... (labels in drawFooter).
@@ -579,7 +584,9 @@ void NotesActivity::moreAction(const int index) {
   if (tab == Tab::Notes && !selecting && index >= 1 && index <= noteCount) showNoteMenu(index - 1, false);
 }
 
-// Option C: a rocker tap moves one row (on release, so a hold never moves); holding the rocker switches tab.
+// Tabs (every tabbed screen): the tab row is a stop at the top of the list, so a rocker tap moves onto it and off it;
+// there button 2 switches tab. Holding the rocker switches tab from any row. A tap moves on release, so a hold never
+// moves.
 // Front buttons 3/4 act on the row (handleButtons), so the Menu Navigation setting has nothing to change here.
 void NotesActivity::navigateButtons() {
   using B = MappedInputManager::Button;
@@ -603,9 +610,11 @@ void NotesActivity::navigateButtons() {
   }
   const bool up = mappedInput.wasReleased(B::Up);
   if (!up && !mappedInput.wasReleased(B::Down)) return;
-  const int rows = selectableCount();
-  const int row = std::max(focus, 1) - 1;
-  setFocus(1 + (up ? ButtonNavigator::previousIndex(row, rows) : ButtonNavigator::nextIndex(row, rows)));
+  // Stops: the tab row (focus 0), then the rows (focus 1..). Selection mode locks the tab, so it has no tab stop.
+  const int first = selecting ? 1 : 0;
+  const int stops = selectableCount() + 1 - first;
+  const int pos = std::max(focus, first) - first;
+  setFocus(first + (up ? ButtonNavigator::previousIndex(pos, stops) : ButtonNavigator::nextIndex(pos, stops)));
 }
 
 void NotesActivity::activateIndex(const int index) {
@@ -716,7 +725,9 @@ void NotesActivity::loop() {
     }
   }
   const int count = selectableCount();
-  if (count > 0 && (focus < 1 || focus > count)) setFocus(std::clamp(focus, 1, count));
+  // Keep focus on a row that exists; the tab row (0) is a stop except in selection mode.
+  const int first = selecting ? 1 : 0;
+  if (count > 0 && (focus < first || focus > count)) setFocus(std::clamp(focus, first, count));
   UiListActivity::loop();
 }
 
@@ -924,6 +935,7 @@ void NotesActivity::drawFooter() {
       renderer.drawCenteredText(UI_12_FONT_ID, mid - lineH, tr(STR_CONNECTING), true, EpdFontFamily::BOLD);
     }
   } else {
+    const bool onTabRow = focus == 0 && !selecting;
     if (tab == Tab::Notes && noteCount == 0) {
       // Empty state: what to do next; with no keyboard paired, where to pair one first.
       const int lineH = renderer.getLineHeight(UI_10_FONT_ID);
@@ -957,6 +969,11 @@ void NotesActivity::drawFooter() {
       } else if (radio->isScanning() && paired + found > 0) {
         renderer.drawText(UI_10_FONT_ID, x, statusY, tr(STR_BT_PAIRING_MODE));  // a quiet status line
       }
+    }
+    if (onTabRow) {  // the tab row: button 2 names the tab it switches to, as in Settings
+      confirm = tab == Tab::Notes ? tr(STR_BT_TAB_KEYBOARD) : tr(STR_NOTES);
+      third = nullptr;
+      more = nullptr;
     }
     // Keyboard tab empty state (whatever has focus): say what to do.
     if (tab == Tab::Keyboard && !connectFailed && pairedRows() + foundRows() == 0) {

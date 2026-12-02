@@ -24,7 +24,8 @@
 
 ### Changed
 
-- Notes and Library use the new button scheme: the side buttons move through the list (hold to switch tabs in Notes), and the front buttons act on the selected row: button 2 opens, button 3 is the row's most-used other action (Notes: Rename; Library: Delete; Keyboard tab: Forget), button 4 is More... for the rest. Library's Sort, Search and Settings moved to a Sort row above the first book. Delete always asks first.
+- Notes and Library use the new button scheme: the side buttons move through the list, and the front buttons act on the selected row: button 2 opens, button 3 is the row's most-used other action (Notes: Rename; Library: Reading Stats; Keyboard tab: Forget), button 4 is More... for the rest. Library's Sort, Search and Settings moved to a Sort row above the first book. Delete is in More... and always asks first.
+- Notes tabs: the tab row is a stop at the top of the list again; on it, button 2 switches to the tab it names. Holding a side button switches tabs from any row.
 - Delete confirmations read "Delete <name>? This cannot be undone." in Library, Browse Files and Notes.
 - With Incremental indexing, devices with PSRAM finish laying out the current EPUB chapter while you read instead of stopping after a set number of pages.
 - Focus Reading bolds the first letter of short words and half of longer words, rounded up to a maximum of nine letters.

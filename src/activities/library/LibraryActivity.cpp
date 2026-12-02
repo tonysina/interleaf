@@ -1003,7 +1003,7 @@ void LibraryActivity::handleInput(const LibraryInputBuffer::Event& input) {
     requestUpdate();
     return;
   }
-  // Option C: button 3 = the row's other action (book: Delete, Sort row: Search), 4 = More...
+  // Option C: button 3 = the row's other action (book: Reading Stats, Sort row: Search), 4 = More... (Delete is there).
   if (!mappedInput.hasTouchHardware() && (input.type == Type::LeftRelease || input.type == Type::RightRelease)) {
     pendingInput.clear();
     const bool third = input.type == Type::LeftRelease;
@@ -1015,8 +1015,9 @@ void LibraryActivity::handleInput(const LibraryInputBuffer::Event& input) {
         openMenu();
     } else if (!third) {
       showBookActionMenu(selection - CONTROL_COUNT);
-    } else if (readBook(selection - CONTROL_COUNT, book)) {
-      promptDeleteBook(book);  // confirms first
+    } else if (SETTINGS.shouldTrackReadingStats() && readBook(selection - CONTROL_COUNT, book)) {
+      openDialog(BookActions::createReadingStatsActivity(renderer, mappedInput, book.path, book.title),
+                 [this](const ActivityResult&) { requestUpdate(); });
     }
     return;
   }
@@ -1618,7 +1619,9 @@ void LibraryActivity::render(RenderLock&&) {
   const char* confirmLabel = !onBook ? (touch ? tr(STR_SELECT) : tr(STR_SORT)) : tr(STR_OPEN);
   const auto labels =
       mappedInput.mapLabels(mappedInput.withBackArrow(query.empty() ? tr(STR_HOME) : tr(STR_BACK)), confirmLabel,
-                            touch ? tr(STR_DIR_UP) : (onBook ? tr(STR_DELETE) : tr(STR_SEARCH)),
+                            touch    ? tr(STR_DIR_UP)
+                            : onBook ? (SETTINGS.shouldTrackReadingStats() ? tr(STR_STATS) : "")
+                                     : tr(STR_SEARCH),
                             touch ? tr(STR_DIR_DOWN) : tr(STR_MORE_MENU));
   GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
   char footer[32];
