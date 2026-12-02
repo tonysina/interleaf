@@ -6,6 +6,20 @@
 // expected by the firmware's GfxRenderer::tapToLogical().
 void simulatorWindowPointToPanelNormalized(int windowX, int windowY, float& nx, float& ny);
 
+// The X3 button (HalGPIO::BTN_*) drawn at this window point on the portrait device body, or -1.
+int simulatorDeviceButtonAt(int windowX, int windowY);
+
+// Run the window in a viewer process that outlives the firmware's relaunches (simulated wake or restart). Call first
+// in main(): the first launch starts the viewer as a second process; in the viewer process this never returns.
+void simulatorStartViewer(char** argv);
+
+// Host keys held, as forwarded from the viewer (this process has no window, so SDL's own keyboard state stays empty).
+bool simulatorKeyDown(int scancode);
+uint16_t simulatorKeyMods();
+// Next input event forwarded from the viewer, if any (HalGPIO reads these before SDL's own queue).
+union SDL_Event;
+bool simulatorPollForwardedEvent(SDL_Event* e);
+
 // Capture queue for the Bluetooth keyboard mode (simulator only). While
 // capture is on, HalGPIO's SDL event loop and the scripted `KEY:` input push
 // host keystrokes here instead of the device's own keyboard; the fake radio

@@ -2,9 +2,12 @@
 
 #include <unistd.h>
 
+#include <atomic>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+
+extern std::atomic<bool> quitRequested;  // HalDisplay.cpp
 
 namespace {
 
@@ -42,6 +45,9 @@ void clearSilentRebootToken() {
 }
 
 [[noreturn]] void reexec() {
+  // The window closed (or the viewer went away): a restart the firmware asks for on the way out, such as the charging
+  // sleep path's, must end the simulator, not relaunch it.
+  if (quitRequested.load()) _exit(0);
   if (!gArgv || !gArgv[0]) {
     std::fputs("SimulatorLifecycle: missing argv for reboot\n", stderr);
     _exit(1);

@@ -60,6 +60,7 @@ static bool hostKeyPressedButton[NUM_BUTTONS] = {};  // a host key's press reach
 static bool releasedThisFrame[NUM_BUTTONS] = {};
 static unsigned long buttonPressTime[NUM_BUTTONS] = {};
 static bool syntheticButtonDown[NUM_BUTTONS] = {};
+static int mouseHeldButton = -1;  // X3 button held by a click on its drawn button
 static bool simulatorSleepRequested = false;
 
 // Capture queue for the Bluetooth keyboard mode's fake radio (see
@@ -535,7 +536,7 @@ static bool isLetterKey(const SDL_Scancode code) { return code >= SDL_SCANCODE_A
 
 static bool pollSdlEvent(SDL_Event* e) {
   simulator_heap::BusyScope uncounted;
-  return SDL_PollEvent(e) != 0;
+  return simulatorPollForwardedEvent(e) || SDL_PollEvent(e) != 0;
 }
 
 void HalGPIO::update() {
@@ -609,12 +610,22 @@ void HalGPIO::update() {
     } else if (e.type == SDL_TEXTINPUT) {
       // Printable host keystrokes for the keyboard mode's capture queue.
       // shortcut: ASCII only; multibyte UTF-8 is dropped for the test area.
-      if (keyboardCapturing && (SDL_GetModState() & KMOD_CTRL) == 0) {  // Ctrl+key is a shortcut, sent above
+      if (keyboardCapturing && (simulatorKeyMods() & KMOD_CTRL) == 0) {  // Ctrl+key is a shortcut, sent above
         for (const char* p = e.text.text; *p; ++p) {
           if (static_cast<unsigned char>(*p) >= 0x20 && static_cast<unsigned char>(*p) < 0x7F)
             simulatorKeyboard::push(*p, 0);
         }
       }
+    } else if (e.type == SDL_MOUSEBUTTONDOWN && e.button.button == SDL_BUTTON_LEFT &&
+               (mouseHeldButton = simulatorDeviceButtonAt(e.button.x, e.button.y)) >= 0) {
+      // A held click is a held button, so long presses and the 600 ms rocker hold work with the mouse too.
+      pressedThisFrame[mouseHeldButton] = true;
+      syntheticButtonDown[mouseHeldButton] = true;
+      buttonPressTime[mouseHeldButton] = SDL_GetTicks();
+    } else if (e.type == SDL_MOUSEBUTTONUP && e.button.button == SDL_BUTTON_LEFT && mouseHeldButton >= 0) {
+      releasedThisFrame[mouseHeldButton] = true;
+      syntheticButtonDown[mouseHeldButton] = false;
+      mouseHeldButton = -1;
     } else if (e.type == SDL_MOUSEBUTTONDOWN && e.button.button == SDL_BUTTON_LEFT) {
       float panelNx = 0.0f;
       float panelNy = 0.0f;
@@ -640,8 +651,7 @@ void HalGPIO::setKeyboardCapture(bool enabled) { keyboardCapturing = enabled; }
 
 bool HalGPIO::isPressed(uint8_t buttonIndex) const {
   if (buttonIndex >= NUM_BUTTONS) return false;
-  const uint8_t* state = SDL_GetKeyboardState(NULL);
-  return state[buttonScancode[buttonIndex]] || syntheticButtonDown[buttonIndex];
+  return simulatorKeyDown(buttonScancode[buttonIndex]) || syntheticButtonDown[buttonIndex];
 }
 
 bool HalGPIO::wasPressed(uint8_t buttonIndex) const {
@@ -672,9 +682,8 @@ unsigned long HalGPIO::getHeldTime() const {
   // Return the longest held time among all currently pressed buttons
   unsigned long now = SDL_GetTicks();
   unsigned long maxHeld = 0;
-  const uint8_t* state = SDL_GetKeyboardState(NULL);
   for (int i = 0; i < NUM_BUTTONS; i++) {
-    if ((state[buttonScancode[i]] || syntheticButtonDown[i]) && buttonPressTime[i] > 0) {
+    if ((simulatorKeyDown(buttonScancode[i]) || syntheticButtonDown[i]) && buttonPressTime[i] > 0) {
       unsigned long held = now - buttonPressTime[i];
       if (held > maxHeld) maxHeld = held;
     }
@@ -683,8 +692,8 @@ unsigned long HalGPIO::getHeldTime() const {
 }
 
 unsigned long HalGPIO::getPowerButtonHeldTime() const {
-  const uint8_t* state = SDL_GetKeyboardState(NULL);
-  if ((!state[buttonScancode[BTN_POWER]] && !syntheticButtonDown[BTN_POWER]) || buttonPressTime[BTN_POWER] == 0)
+  if ((!simulatorKeyDown(buttonScancode[BTN_POWER]) && !syntheticButtonDown[BTN_POWER]) ||
+      buttonPressTime[BTN_POWER] == 0)
     return 0;
   return SDL_GetTicks() - buttonPressTime[BTN_POWER];
 }
@@ -797,7 +806,10 @@ void HalGPIO::startDeepSleep() {
         return;
       }
 
-      if (e.type == SDL_KEYDOWN && !e.key.repeat && scancodeToButton(e.key.keysym.scancode) >= 0) {
+      const bool keyWake = e.type == SDL_KEYDOWN && !e.key.repeat && scancodeToButton(e.key.keysym.scancode) >= 0;
+      const bool clickWake = e.type == SDL_MOUSEBUTTONDOWN && e.button.button == SDL_BUTTON_LEFT &&
+                             simulatorDeviceButtonAt(e.button.x, e.button.y) >= 0;
+      if (keyWake || clickWake) {
         clearButtonState();
         SimulatorLifecycle::rebootAsPowerWake();
       }

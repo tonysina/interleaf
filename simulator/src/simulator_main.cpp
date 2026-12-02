@@ -5,6 +5,7 @@
 #include "Arduino.h"
 #include "HalDisplay.h"
 #include "HalGPIO.h"
+#include "SimulatorInput.h"
 #include "SimulatorLifecycle.h"
 #include "SimulatorStackCheck.h"
 #include "esp_heap_caps.h"
@@ -16,6 +17,7 @@ void simulatorHeapStartCounting();  // SimulatorHeapHooks.cpp
 void simulatorHeapDumpLive();       // SimulatorHeapHooks.cpp
 
 int main(int argc, char** argv) {
+  simulatorStartViewer(argv);  // the window runs in a second process that outlives firmware relaunches
   SimulatorLifecycle::initProcessArgs(argv);
   simulatorHeapStartCounting();
   simStackCheckStartup();
@@ -26,9 +28,8 @@ int main(int argc, char** argv) {
     // reset here at the frame boundary.
     gpio.beginFrame();
     loop();
-    // SDL must be driven from the main thread on macOS.
-    // The render task writes pixels and sets pendingPresent; we flush them
-    // here.
+    // The render task writes pixels and sets pendingPresent; we send them to
+    // the viewer process here.
     display.presentIfNeeded();
     // Yield to the OS so macOS delivers pending keyboard/window events to SDL.
     // Without this, the tight spin-loop starves the Cocoa event system and key

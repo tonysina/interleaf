@@ -36,6 +36,14 @@ if [ -z "$CROSSPOINT_SIM_SD" ]; then
   cp -Rc fs_ "$scratch/fs_" || exit 1 # -c: APFS clone, no copy of the data
   export CROSSPOINT_SIM_SD="$scratch/fs_"
 fi
+# The Dock names a bare executable after its file: a hard link gives it a clear name instead of "program".
+# Relink only after a build, and by rename: replacing the link while another simulator starts from it makes macOS kill
+# that start (Killed: 9) or find no file (exit 127), as four parallel test runs did.
+prog=.pio/build-sim/simulator-X3/program
+link=".pio/build-sim/simulator-X3/InterLeaf X3"
+if [ ! "$prog" -ef "$link" ]; then
+  ln -f "$prog" "$link.$$" && mv -f "$link.$$" "$link" || exit 1
+fi
 CROSSINK_SIMULATOR_RESOURCE_MODE=on CROSSINK_SIMULATOR_RESOURCE_CALIBRATED=boot_20261128 \
 CROSSINK_SIMULATOR_INTERNAL_POOLS=128028,62000,2044 \
-.pio/build-sim/simulator-X3/program "$@"
+.pio/build-sim/simulator-X3/"InterLeaf X3" "$@"
