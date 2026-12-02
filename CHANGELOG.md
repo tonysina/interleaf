@@ -12,6 +12,7 @@
 - Settings: stepping a value with the side buttons 3/4 saves it once, when you move to another row or leave Settings, instead of writing the settings file on every press. Button 2 still saves at once.
 - Indexing a book with a large stylesheet or an SD font uses less memory: stylesheet rules spill to a temporary file on the SD card instead of being cut short when memory runs low, and an SD font rebuilds only the letters of the current page when the larger set does not fit (CrossInk).
 - Button presses are read straight from the two button ladders and the power button, and a crash report now names the cause (for example "Load access fault" or "Task watchdog reset") when the crash left no message (CrossInk #998).
+- The firmware build now uses the chip's built-in (ROM) memory-copy routines and fails if memcpy would sit where it cannot run while the flash is busy, which on CrossInk caused start-up loops. This also leaves about 600 bytes more free memory (CrossInk).
 
 ## [2026.12.4] - 2026-12-09
 
