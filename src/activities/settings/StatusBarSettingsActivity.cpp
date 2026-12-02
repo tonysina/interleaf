@@ -412,6 +412,9 @@ void StatusBarSettingsActivity::openOptionPicker() {
     auto updated = SETTINGS.readerStatusBar(position);
     const uint8_t value = rawValues[selected];
     if (item <= SLOT_RIGHT_3) {
+      // A slot changing that the user did not pick was reported twice (2026-12-01): log what was written where.
+      LOG_DBG("SBS", "%s slot %d = item %u", position == ReaderStatusBarPosition::Top ? "Top" : "Bottom", item,
+              static_cast<unsigned>(value));
       updated.slots[item] = static_cast<ReaderStatusBarItem>(value);
     } else if (item == PERCENTAGE_FORMAT) {
       updated.percentageFormat = value;
@@ -605,6 +608,8 @@ void StatusBarSettingsActivity::render(RenderLock&&) {
     content.chapterPageCount = 32;
     content.stablePage = 120;
     content.stablePageCount = 540;
+    content.bookPage = 930;  // 75 % of the book, like bookProgress
+    content.bookPageCount = 1240;
     content.bookTitle = tr(STR_EXAMPLE_BOOK);
     content.chapterTitle = tr(STR_EXAMPLE_CHAPTER);
     content.timeLeftBook = "3h 40m";
