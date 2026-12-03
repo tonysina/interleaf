@@ -15,7 +15,8 @@
 - The firmware build now uses the chip's built-in (ROM) memory-copy routines and fails if memcpy would sit where it cannot run while the flash is busy, which on CrossInk caused start-up loops. This also leaves about 600 bytes more free memory (CrossInk).
 - Uploading a new copy of a book, or clearing its cache, keeps the book's own dictionary choice and its footnote return position (CrossInk).
 - Closing a dictionary definition with an SD font no longer re-indexes the chapter when memory was short: the reader first retries loading the font sizes the chapter uses (CrossInk #1001).
-- A cached book that opens quickly, from Home or after sleep, no longer flashes a Loading popup first: it shows only when the open takes longer than 0.3 s (CrossInk #995).
+- Opening a book no longer flashes a Loading popup first: an EPUB goes straight to its page (or to Indexing on a first open), and other books show Loading only when the open takes longer than 0.3 s, including from Home or after sleep (CrossInk #995).
+- After a layout change, the rebuilt pages of the current chapter are kept even if you leave before the chapter finishes indexing, so reopening the book does not index it again. The log names the layout setting that changed (CrossInk #995).
 
 ## [2026.12.4] - 2026-12-09
 

@@ -2588,16 +2588,13 @@ void EpubReaderActivity::onEnter() {
   captureGlobalReaderSettings();
   loadBookReaderSettings();
   ReaderUtils::applyOrientation(renderer, SETTINGS.orientation);
-  showOpeningFeedback();
   epub->setupCacheDir();
   {
     GfxRenderer::FrameBufferLoan loan(renderer);
     epub->ensureOptimizerImageIndex();
   }
-  showOpeningFeedback();
   sdFontSystem.setSettingsPersistenceCallback(persistReaderSdFontSettingsForBook, this);
   ensureReaderSdFontLoaded(renderer, epub.get());
-  showOpeningFeedback();
   ImageBlock::clearSessionRenderFailures();
   ImageBlock::setExtractor(
       epub.get(),
@@ -2616,7 +2613,6 @@ void EpubReaderActivity::onEnter() {
 
   BOOKMARKS.loadForBook(epub->getPath(), epub->getTitle(), epub->getAuthor(), "epub");
   CLIPPINGS.loadForBook(epub->getPath(), epub->getTitle(), epub->getAuthor(), "epub");
-  showOpeningFeedback();
 
   uint16_t restartPageBuildSpine = UINT16_MAX;
   uint16_t restartPageBuildTarget = 0;
@@ -2745,7 +2741,6 @@ void EpubReaderActivity::onEnter() {
                                  coverState);
   }
 
-  showOpeningFeedback();
   // Trigger first update
   requestUpdate();
 }
@@ -6908,7 +6903,6 @@ void EpubReaderActivity::render(RenderLock&& lock) {
     ~FlushStatsOnReturn() { reader.flushDeferredReadingStats(false); }
   } flushStats{*this};
 
-  showOpeningFeedback();
   // The render task now owns the mutex requested by the input action. Background
   // indexing may resume only after this render releases it.
   backgroundBuildYieldForInput.store(false, std::memory_order_relaxed);
@@ -7085,6 +7079,7 @@ void EpubReaderActivity::render(RenderLock&& lock) {
     const bool buildingFootnotePreview = !pendingFootnotePreviewAnchor.empty();
     const bool forceCacheRepair = sectionCacheRepair.shouldBypassCache(currentSpineIndex);
     bool loadedSection = false;
+    bool layoutMismatch = false;
     bool safeModeBuildSucceeded = false;
     partialRebuildStartFailed = false;
     partialRebuildAbortedForLowMemory = false;
@@ -7109,7 +7104,7 @@ void EpubReaderActivity::render(RenderLock&& lock) {
       }
       const ReaderRenderSpec spec =
           readerRenderSpecForProfile(fontId, viewportWidth, viewportHeight, buildProfileForRenderMode(renderMode));
-      if (!section->loadSectionFile(spec)) {
+      if (!section->loadSectionFile(spec, &layoutMismatch)) {
         section.reset();
         return false;
       }
@@ -7119,7 +7114,6 @@ void EpubReaderActivity::render(RenderLock&& lock) {
     };
 
     loadedSection = loadSectionWithFont(readerFontId, selectedRenderMode);
-    showOpeningFeedback();
     if (loadedSection && !buildingFootnotePreview && !pendingReferenceUnitOffset && !pendingPageJump) {
       const auto spec = readerRenderSpecForProfile(readerFontId, viewportWidth, viewportHeight,
                                                    buildProfileForRenderMode(selectedRenderMode));
@@ -7256,10 +7250,10 @@ void EpubReaderActivity::render(RenderLock&& lock) {
             return page.has_value() &&
                    (static_cast<int>(*page) < static_cast<int>(section->pageCount) || section->isBuildComplete());
           };
-          const bool deferPartialBuild =
-              section->isPartial() && (anchorJump ? anchorPageReady()
-                                                  : target + (hasIndexingPsram ? 0 : PARTIAL_REBUILD_START_MARGIN) <
-                                                        static_cast<int>(section->pageCount));
+          const bool targetAvailable =
+              target < static_cast<int>(section->pageCount) && isRelayoutCatchUpComplete(*section);
+          // Show a saved page before replaying its chapter to prepare later pages.
+          const bool deferPartialBuild = section->isPartial() && (anchorJump ? anchorPageReady() : targetAvailable);
           if (deferPartialBuild) {
             LOG_DBG("ERS", "Partial covers target %d of %d; deferring extension build", target, section->pageCount);
             buildSucceeded = true;
@@ -7268,7 +7262,6 @@ void EpubReaderActivity::render(RenderLock&& lock) {
             if (anchorJump) {
               showPopup = !anchorPageReady() && spineBytes > BUILD_POPUP_BYTE_THRESHOLD;
             } else {
-              const bool targetAvailable = target < static_cast<int>(section->pageCount);
               showPopup = !targetAvailable && ((spineBytes > BUILD_POPUP_BYTE_THRESHOLD && willInflate) ||
                                                target > BUILD_POPUP_PAGE_THRESHOLD);
             }
@@ -7325,6 +7318,10 @@ void EpubReaderActivity::render(RenderLock&& lock) {
                 LOG_ERR("ERS", "Incremental section build paused for low heap after reaching requested page");
                 attemptLayoutAbortedForLowMemory = false;
                 buildFailed = false;
+              }
+              if (!buildCancelledForBack && !buildFailed && requestedPageAvailable && layoutMismatch &&
+                  profile.renderMode == selectedRenderMode && !profile.safeMode) {
+                section->keepReplacementLayoutOnSuspend();
               }
               buildSucceeded =
                   buildCancelledForBack || (!buildFailed && (section->pageCount > 0 || section->isBuildComplete()));
@@ -7705,7 +7702,6 @@ void EpubReaderActivity::render(RenderLock&& lock) {
     syncBookPageCounts();
   }
 
-  showOpeningFeedback();
   renderer.clearScreen(ReaderUtils::readerBackgroundColor());
 
   if (section->pageCount == 0) {
@@ -7774,7 +7770,6 @@ void EpubReaderActivity::render(RenderLock&& lock) {
     if (sectionCacheRepair.isStaging(currentSpineIndex) && !section->isBuilding()) {
       sectionCacheRepair.markCommitted(currentSpineIndex);
     }
-    if (showOpeningFeedback()) renderer.clearScreen(ReaderUtils::readerBackgroundColor());
 
     // Preview pages are transient note windows, not full chapter pages with reusable footnote metadata.
     if (activeFootnotePreview) {
@@ -8386,12 +8381,7 @@ bool EpubReaderActivity::renderContents(std::unique_ptr<Page> page, const int fo
   const bool pageHasImagesNeedingDecode =
       !deferImageLoading && pageHasImages && page->hasImagesNeedingDecode(needsImageGrayscale);
 
-  if (updatePanel) {
-    // First-page glyph and image checks can be slower than opening the book.
-    // Clear a newly drawn popup before composing the page; no second buffer is needed.
-    if (showOpeningFeedback()) renderer.clearScreen(ReaderUtils::readerBackgroundColor());
-    openingFeedback.finish();
-  }
+  if (updatePanel) openingFeedback.finish();
 
   const auto finalizeBufferComposition = [&]() {
     drawClippingHighlights(*page, fontId, orientedMarginTop, orientedMarginLeft);

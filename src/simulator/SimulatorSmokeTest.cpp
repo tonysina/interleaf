@@ -8873,8 +8873,10 @@ class SimulatorSmokeTest {
           RenderLock lock;
           BookLoadingFeedback feedback;
           feedback.start();
-          if (!feedback.showIfPending(renderer)) fail("Book open omitted immediate loading feedback");
-          captureStatusBarScreen("book-loading-immediate");
+          if (feedback.showIfPending(renderer)) fail("Book loading refreshed before the delay");
+          delay(310);
+          if (!feedback.showIfPending(renderer)) fail("Slow book open omitted loading feedback");
+          captureStatusBarScreen("book-loading-delayed");
           if (feedback.showIfPending(renderer)) fail("Book loading feedback refreshed twice");
           const auto frameHash = []() {
             uint32_t hash = 2166136261U;
@@ -8888,11 +8890,13 @@ class SimulatorSmokeTest {
           const auto originalOrientation = renderer.getOrientation();
           for (const auto orientation : {GfxRenderer::Portrait, GfxRenderer::LandscapeClockwise,
                                          GfxRenderer::PortraitInverted, GfxRenderer::LandscapeCounterClockwise}) {
-            // Reproduce the old handoff: portrait Loading followed by rotated Indexing.
-            renderer.setOrientation(GfxRenderer::Portrait);
-            feedback.start();
-            feedback.showIfPending(renderer);
+            // EPUBs can wait for their layout check without painting Loading over Home.
             renderer.setOrientation(orientation);
+            feedback.start(ReaderOpeningNotice::IndexingOnly);
+            delay(310);
+            const uint32_t beforeIndexing = frameHash();
+            if (feedback.showIfPending(renderer) || frameHash() != beforeIndexing)
+              fail("EPUB cache lookup painted Loading");
             feedback.showIndexing(renderer);
             char capture[48];
             snprintf(capture, sizeof(capture), "book-indexing-orientation-%d", static_cast<int>(orientation));
@@ -8900,11 +8904,11 @@ class SimulatorSmokeTest {
             const uint32_t actualFrame = frameHash();
             renderer.clearScreen();
             GUI.drawPopup(renderer, tr(STR_INDEXING));
-            if (actualFrame != frameHash()) fail("Indexing retained pixels from the previous notice");
+            if (actualFrame != frameHash()) fail("Indexing retained pixels from the previous screen");
             if (feedback.showIfPending(renderer)) fail("Loading replaced Indexing");
           }
           renderer.setOrientation(originalOrientation);
-          LOG_INF("SMOKE", "Immediate book loading feedback passed");
+          LOG_INF("SMOKE", "Delayed book loading and EPUB indexing feedback passed");
         }
         activityManager.goToFileBrowser("/books");
         queueStep("File Browser", SmokeStep::FileBrowser);
