@@ -68,6 +68,10 @@ uint32_t wordLayoutIdentity(const ReaderRenderSpec& spec, const std::string& lan
   // Older cached pages added paragraph spacing at explicit HTML line breaks.
   // Complete and suspended layouts without that setting are unchanged.
   if (spec.extraParagraphSpacing) identity ^= 0x42525331u;
+  // Existing EPUB overrides now apply to prose only. Invalidate only affected
+  // layouts, including suspended sections; Book's Style and styles-off are unchanged.
+  if (spec.embeddedStyle && spec.paragraphAlignment != static_cast<uint8_t>(CssTextAlign::None))
+    identity ^= 0x50414C31u;
   // Native 18/20 pt bitmaps change word wrapping and ruled-row heights.
   if (spec.renderMode != EpubRenderMode::Light) identity ^= 0x21A7D4B4u;
   return identity;

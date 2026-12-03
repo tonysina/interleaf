@@ -18,6 +18,7 @@
 - Opening a book no longer flashes a Loading popup first: an EPUB goes straight to its page (or to Indexing on a first open), and other books show Loading only when the open takes longer than 0.3 s, including from Home or after sleep (CrossInk #995).
 - After a layout change, the rebuilt pages of the current chapter are kept even if you leave before the chapter finishes indexing, so reopening the book does not index it again. The log names the layout setting that changed (CrossInk #995).
 - A line break (`<br>`) in verse or letters no longer adds paragraph spacing when Extra Paragraph Spacing is on; blank lines and gaps between stanzas stay. Only books read with Extra Paragraph Spacing lay out again (CrossInk).
+- With Embedded Style on, a forced Paragraph Alignment (Justify, Left, Center or Right) now sets only the alignment of prose: centred headings, captions, images and verse keep the book's alignment. Only books read with Embedded Style on and a forced alignment lay out again (inspired by CrossPoint #4682, via CrossInk).
 
 ## [2026.12.4] - 2026-12-09
 
