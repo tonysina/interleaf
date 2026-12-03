@@ -54,11 +54,11 @@ class SdPageIndexSpill final : public SectionPageIndexSpill {
 };
 constexpr uint32_t SECTION_CACHE_MAGIC = 0x535843FF;  // bytes: 0xFF, "CXS"
 
-constexpr uint8_t SECTION_FILE_VERSION = 126;
+constexpr uint8_t SECTION_FILE_VERSION = 127;
 // Suspended incremental build: valid pages plus LUTs and a parse-watermark trailer.
 // Change this with layout or payload changes so stale partial pages cannot resume
 // under a different layout contract.
-constexpr uint8_t SECTION_FILE_PARTIAL_VERSION = 0xEF;
+constexpr uint8_t SECTION_FILE_PARTIAL_VERSION = 0x82;
 constexpr uint32_t SHAPING_STAMP_MAGIC = 0x31524853;  // "SHR1"
 constexpr uint32_t SHAPING_STAMP_BYTES = 7 * sizeof(uint32_t);
 
@@ -1005,6 +1005,11 @@ bool Section::createSectionFile(const ReaderRenderSpec& spec, const std::functio
     ~ClearPageWriteBuffer() { buffer = nullptr; }
   } clearPageWriteBuffer{fullBuildPageWriteBuffer_};
 
+  auto* layoutFontCache = renderer.getFontCacheManager();
+  if (layoutFontCache) layoutFontCache->beginSdLayoutKerning(fontId);
+  const ScopedCleanup releaseLayoutKerning{[layoutFontCache] {
+    if (layoutFontCache) layoutFontCache->releaseSdLayoutKerning();
+  }};
   ChapterHtmlSlimParser visitor(
       *epub, parsePath, renderer, fontId, lineCompression, extraParagraphSpacing, forceParagraphIndents,
       paragraphAlignment, viewportWidth, viewportHeight, hyphenationEnabled, effectiveFocusReadingEnabled,
@@ -1541,6 +1546,7 @@ bool Section::startBuild(const ReaderRenderSpec& spec, const SectionBuildOptions
   Hyphenator::setPreferredLanguage(epub->getLanguage());
   ComplexShaper::setDocumentLanguage(epub->getLanguage().c_str());
   build_ = std::move(ctx);
+  if (auto* cache = renderer.getFontCacheManager()) cache->beginSdLayoutKerning(fontId);
   buildSetupTransferred = true;
   build_->parser->setRuled(spec.ruled);
   build_->parser->setPublisherFonts(spec.publisherFonts);
@@ -1914,6 +1920,7 @@ bool Section::finalizeBuild() {
   }
 
   const bool committed = commitBuildFile(SECTION_FILE_VERSION, 0, 0);
+  if (auto* cache = renderer.getFontCacheManager()) cache->releaseSdLayoutKerning();
   if (build_->cssParser) build_->cssParser->clear();
   if (!build_->reusedHtml && Storage.exists(build_->tmpHtmlPath.c_str())) {
     Storage.remove(build_->tmpHtmlPath.c_str());
@@ -1939,6 +1946,7 @@ void Section::keepReplacementLayoutOnSuspend() {
 
 void Section::suspendBuild(const bool replaceIncompatibleLayout) {
   if (!build_) return;
+  if (auto* cache = renderer.getFontCacheManager()) cache->releaseSdLayoutKerning();
 
   if (build_->parser->wasMalformedMarkupTruncated()) build_->parser->releaseInputFile();
   const auto sourceCheck =
@@ -2031,6 +2039,7 @@ void Section::restoreFailedBuildState(const BuildContext& context) {
 
 void Section::abandonBuild() {
   if (!build_) return;
+  if (auto* cache = renderer.getFontCacheManager()) cache->releaseSdLayoutKerning();
   if (build_->parser) {
     build_->parser->abortParse();
   }

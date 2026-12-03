@@ -23,6 +23,7 @@
 - With an SD font, publisher font sizes (small print, headings) use the nearest size that is loaded, so text no longer shrinks far below the chosen size; books read with an SD font lay out again. A font-size change made in the reader menu on the X3 buttons is kept even when the menu had too little memory to draw its preview (CrossInk).
 - Soft hyphens no longer show in chapter titles in the table of contents and the status bar, also in books indexed before this change; their cache is not rewritten (CrossPoint #4659 by kanavnet, via CrossInk).
 - A Bluetooth keyboard or page turner no longer disconnects after about 8 seconds idle: the reader accepts the keyboard's connection timing request and keeps its own 8 s timeout (Free-Ink SDK #236).
+- With an SD-card font (Bitter, ChareInk, Lexend Deca), the space after a word that ends in a positively kerned pair no longer disappears: word widths now include the kerning. While a chapter is laid out the reader keeps a small kerning table (up to 20 KB, only when at least 44 KB stays free; otherwise it measures as before). Books lay out again once (CrossPoint #4553, via CrossInk).
 
 ## [2026.12.4] - 2026-12-09
 

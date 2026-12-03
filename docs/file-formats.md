@@ -1286,7 +1286,13 @@ reader that finds only the `.tmp` copy uses it if it is valid.
 
 ## `section.bin`
 
-### Version 126 (current development)
+### Version 127 (current development)
+
+EPUB layout accounts for positive kerning within words using SD-card fonts.
+Complete sections use version 127 and suspended sections use `0x82` so
+previously laid-out pages rebuild automatically. The binary payload is unchanged.
+
+### Version 126
 
 In a paragraph of four or more lines, the first line no longer sits alone at the
 bottom of a page and the last line no longer sits alone at the top of the next:
