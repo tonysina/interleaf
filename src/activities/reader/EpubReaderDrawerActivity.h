@@ -230,6 +230,7 @@ class EpubReaderDrawerActivity final : public Activity {
   void renderPreviewUnavailable();
   void renderSamplePreviewText(const ReaderSettingsDraft& settings, int fontId);
   void buildTabBar(UiApp::ScreenType& screen, freeink::ui::Rect rect, bool drawBottomRule);
+  void buildSectionTitle(UiApp::ScreenType& screen, int16_t bandHeight);
   void buildPaneHeader(UiApp::ScreenType& screen);
   void buildRows(UiApp::ScreenType& screen);
   void buildSimplePane(UiApp::ScreenType& screen);
@@ -257,6 +258,7 @@ class EpubReaderDrawerActivity final : public Activity {
   void openPane(ReaderDrawerPane pane);
   void closePane();
   void changeTab(ReaderDrawerTab tab);
+  void returnToFrontPage();
   void closeAndReturn(bool cancelled, EpubReaderMenuAction action = EpubReaderMenuAction::GO_HOME,
                       bool reopenDrawer = true);
   void commitSettings();

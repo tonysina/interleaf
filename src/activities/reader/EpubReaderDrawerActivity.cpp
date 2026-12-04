@@ -518,7 +518,7 @@ void EpubReaderDrawerActivity::onEnter() {
     rootRows[tab].assign(catalog[tab].items.begin(), catalog[tab].items.begin() + catalog[tab].count);
   }
   if (!mappedInput.hasTouchHardware()) {
-    buttonFocusActive = state.pane != ReaderDrawerPane::Root;
+    buttonFocusActive = true;  // no tab bar to focus (PLAN phase 9): the selection is always on a row
     if (state.pane == ReaderDrawerPane::Root) {
       const auto count = rootRows[static_cast<size_t>(state.tab)].size();
       state.selectedIndex =
@@ -905,8 +905,11 @@ void EpubReaderDrawerActivity::buildDrawer(UiApp::ScreenType& screen) {
   // Give every tab row four pixels of white space above and below its icons.
   // The tab pill keeps its previous size so the selected background does not
   // become taller with the row.
-  const fui::Rect tabs = buttonDevice ? screen.takeTop(tabBarHeight) : screen.takeBottom(tabBarHeight);
-  buildTabBar(screen, tabs, buttonDevice);
+  if (buttonDevice) {
+    buildSectionTitle(screen, tabBarHeight);  // no tabs (PLAN phase 9)
+  } else {
+    buildTabBar(screen, screen.takeBottom(tabBarHeight), false);
+  }
   samplePreviewBounds = {};
 #if CROSSINK_APP_READER_SAMPLE_PREVIEW
   if (showsSamplePreview()) {
@@ -992,6 +995,27 @@ void EpubReaderDrawerActivity::drawButtonBookHeader() {
                            percentSeed / 100);
   ReaderBookSummary::draw(renderer, Rect{safe.x, header.y + header.height, safe.width, 0}, chapterTitle.c_str(),
                           progress, timeLeft);
+}
+
+// Button devices: a rule under the book summary; on a section page the section's name sits above the rule.
+void EpubReaderDrawerActivity::buildSectionTitle(UiApp::ScreenType& screen, const int16_t bandHeight) {
+  const char* title = nullptr;
+  for (const RowId row : rootRows[static_cast<size_t>(ReaderDrawerTab::More)]) {
+    if (readerDrawerSectionTab(row) == state.tab) title = rowLabel(row);
+  }
+  const fui::Rect rect = screen.takeTop(title != nullptr ? bandHeight : 1);
+  if (title != nullptr) {
+    fui::TextStyle style = screen.theme().bodyText;
+    style.bold = true;
+    style.maxLines = 1;
+    const int16_t lineHeight = screen.target().lineHeight(style.font);
+    screen.target().text(fui::Rect{static_cast<int16_t>(rect.x + DRAWER_SIDE_INSET),
+                                   static_cast<int16_t>(rect.y + (rect.height - lineHeight) / 2),
+                                   static_cast<int16_t>(rect.width - 2 * DRAWER_SIDE_INSET), lineHeight},
+                         title, style);
+  }
+  screen.target().fill(fui::Rect{rect.x, static_cast<int16_t>(rect.bottom() - 1), rect.width, 1},
+                       fui::Paint::solid(fui::Color::Black));
 }
 
 void EpubReaderDrawerActivity::buildTabBar(UiApp::ScreenType& screen, const fui::Rect rect, const bool drawBottomRule) {
@@ -1570,7 +1594,6 @@ void EpubReaderDrawerActivity::closePane() {
   }
   state.paneTopIndex = 0;
   state.selectedIndex = 0;
-  if (!mappedInput.hasTouchHardware() && state.pane == ReaderDrawerPane::Root) buttonFocusActive = false;
   requestUpdate();
 }
 
@@ -1579,8 +1602,20 @@ void EpubReaderDrawerActivity::changeTab(const ReaderDrawerTab tab) {
   state.pane = ReaderDrawerPane::Root;
   percentKeypadActive = false;
   state.selectedIndex = 0;
-  if (!mappedInput.hasTouchHardware()) buttonFocusActive = false;
+  buttonFocusActive = !mappedInput.hasTouchHardware();
   requestUpdate();
+}
+
+// Button devices: Back on a section page returns to the front page, on the row that opened the section.
+void EpubReaderDrawerActivity::returnToFrontPage() {
+  const ReaderDrawerTab section = state.tab;
+  changeTab(ReaderDrawerTab::More);
+  const auto& rows = rootRows[static_cast<size_t>(ReaderDrawerTab::More)];
+  for (size_t i = 0; i < rows.size(); ++i) {
+    if (readerDrawerSectionTab(rows[i]) == section) state.selectedIndex = static_cast<int16_t>(i);
+  }
+  state.rootTopIndex[static_cast<size_t>(ReaderDrawerTab::More)] =
+      static_cast<int16_t>(followListSelection(state.selectedIndex, 0, visibleRows, static_cast<int>(rows.size())));
 }
 
 void EpubReaderDrawerActivity::activateListIndex(const int index) {
@@ -1636,6 +1671,10 @@ void EpubReaderDrawerActivity::activateListIndex(const int index) {
 }
 
 void EpubReaderDrawerActivity::activateRow(const RowId row) {
+  if (readerDrawerSectionTab(row) != ReaderDrawerTab::Count) {
+    changeTab(readerDrawerSectionTab(row));
+    return;
+  }
   switch (row) {
     case RowId::CharacterSpacing:
       openPane(ReaderDrawerPane::CharacterSpacing);
@@ -2709,9 +2748,8 @@ void EpubReaderDrawerActivity::loop() {
     return;
   }
   if (mappedInput.wasReleased(MappedInputManager::Button::Back)) {
-    if (!mappedInput.hasTouchHardware() && state.pane == ReaderDrawerPane::Root && buttonFocusActive) {
-      buttonFocusActive = false;
-      requestUpdate();
+    if (!mappedInput.hasTouchHardware() && state.pane == ReaderDrawerPane::Root && state.tab != ReaderDrawerTab::More) {
+      returnToFrontPage();
       return;
     }
     buttonFocusActive = true;
@@ -2820,32 +2858,13 @@ void EpubReaderDrawerActivity::loop() {
     }
     return;
   }
-  if (SETTINGS.menuNavigation == CrossPointSettings::MENU_NAV_CLASSIC) {
-    buttonNavigator.onNextRelease([this] { moveSelection(true, false); });
-    buttonNavigator.onPreviousRelease([this] { moveSelection(false, false); });
-    buttonNavigator.onNextContinuous([this] { moveSelection(true, true); });
-    buttonNavigator.onPreviousContinuous([this] { moveSelection(false, true); });
-  } else {
-    const auto left = mappedInput.menuButton(MappedInputManager::Button::Left);
-    const auto right = mappedInput.menuButton(MappedInputManager::Button::Right);
-    const auto up = mappedInput.menuButton(MappedInputManager::Button::Up);
-    const auto down = mappedInput.menuButton(MappedInputManager::Button::Down);
-    buttonNavigator.onRelease({down, down}, [this] { moveSelection(true, false); });
-    buttonNavigator.onRelease({up, up}, [this] { moveSelection(false, false); });
-    buttonNavigator.onContinuous({down, down}, [this] { moveSelection(true, true); });
-    buttonNavigator.onContinuous({up, up}, [this] { moveSelection(false, true); });
-    if (state.pane == ReaderDrawerPane::Root) {
-      buttonNavigator.onRelease({right, right}, [this] { changeTab(adjacentReaderDrawerTab(state.tab, true)); });
-      buttonNavigator.onRelease({left, left}, [this] { changeTab(adjacentReaderDrawerTab(state.tab, false)); });
-      buttonNavigator.onContinuous({right, right}, [this] { changeTab(adjacentReaderDrawerTab(state.tab, true)); });
-      buttonNavigator.onContinuous({left, left}, [this] { changeTab(adjacentReaderDrawerTab(state.tab, false)); });
-    }
-  }
+  // Lists (no tabs, PLAN phase 9): the side buttons move the selection; front buttons 3/4 do not move it, so the
+  // Menu Navigation setting has nothing to change here.
+  buttonNavigator.onRelease({MappedInputManager::Button::Down, MappedInputManager::Button::Down},
+                            [this] { moveSelection(true, false); });
+  buttonNavigator.onRelease({MappedInputManager::Button::Up, MappedInputManager::Button::Up},
+                            [this] { moveSelection(false, false); });
   if (mappedInput.wasReleased(MappedInputManager::Button::Confirm)) {
-    if (!mappedInput.hasTouchHardware() && state.pane == ReaderDrawerPane::Root && !buttonFocusActive) {
-      changeTab(adjacentReaderDrawerTab(state.tab, true));
-      return;
-    }
     buttonFocusActive = true;
     if (state.pane == ReaderDrawerPane::Percent) {
       completePercentSelection();
@@ -2911,22 +2930,16 @@ void EpubReaderDrawerActivity::render(RenderLock&&) {
     if (bottom > 0) renderer.fillRect(0, safe.y + safe.height, renderer.getScreenWidth(), bottom, false);
 
     const char* confirmLabel = tr(STR_SELECT);
-    if (state.pane == ReaderDrawerPane::AutoPageTurn) {
-      confirmLabel = tr(STR_CONFIRM);
-    } else if (state.pane == ReaderDrawerPane::Root && !buttonFocusActive) {
-      confirmLabel = tr(STR_NEXT_FIELD);
-    }
+    if (state.pane == ReaderDrawerPane::AutoPageTurn) confirmLabel = tr(STR_CONFIRM);
     const bool fineAdjustment = (state.pane == ReaderDrawerPane::Percent && !percentKeypadActive) ||
                                 state.pane == ReaderDrawerPane::AutoPageTurn ||
                                 (readerDrawerStepChangesSettings(state.pane) && buttonSliderState.editing);
     const bool menuNavigation = state.pane != ReaderDrawerPane::Percent &&
                                 state.pane != ReaderDrawerPane::AutoPageTurn &&
                                 !readerDrawerStepChangesSettings(state.pane);
-    const bool horizontalFront =
-        SETTINGS.menuNavigation == CrossPointSettings::MENU_NAV_DIRECTIONAL && menuNavigation &&
-        mappedInput.menuButton(MappedInputManager::Button::Up) == MappedInputManager::Button::Up;
-    const char* previousLabel = horizontalFront ? tr(STR_DIR_LEFT) : tr(STR_DIR_UP);
-    const char* nextLabel = horizontalFront ? tr(STR_DIR_RIGHT) : tr(STR_DIR_DOWN);
+    // Lists: buttons 3/4 are blank (the side buttons move); panes with their own controls label them below.
+    const char* previousLabel = menuNavigation ? nullptr : tr(STR_DIR_UP);
+    const char* nextLabel = menuNavigation ? nullptr : tr(STR_DIR_DOWN);
     if (state.pane == ReaderDrawerPane::Percent && percentKeypadActive) {
       previousLabel = tr(STR_DIR_LEFT);
       nextLabel = tr(STR_DIR_RIGHT);
@@ -2936,7 +2949,9 @@ void EpubReaderDrawerActivity::render(RenderLock&&) {
     }
     const auto labels =
         mappedInput.mapLabels(mappedInput.withBackArrow(tr(STR_BACK)), confirmLabel, previousLabel, nextLabel);
-    GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4, true);
+    // A blank button draws nothing, as in Notes (mapLabels turns nullptr into "").
+    const auto hint = [](const char* label) { return label != nullptr && label[0] != '\0' ? label : nullptr; };
+    GUI.drawButtonHints(renderer, hint(labels.btn1), hint(labels.btn2), hint(labels.btn3), hint(labels.btn4), true);
   }
   renderer.displayBuffer(HalDisplay::FAST_REFRESH);
   // Button menus repaint the sample on every navigation step. A grayscale pass
@@ -3023,6 +3038,14 @@ const char* EpubReaderDrawerActivity::rowLabel(const RowId row) const {
       return tr(STR_EMBEDDED_STYLE);
     case RowId::Images:
       return tr(STR_IMAGES);
+    case RowId::OpenFontSection:
+      return tr(STR_DRAWER_FONT);
+    case RowId::OpenLayoutSection:
+      return tr(STR_LAYOUT);
+    case RowId::OpenLocationSection:
+      return tr(STR_BOOKMARKS_AND_CLIPPINGS);
+    case RowId::OpenSettingsSection:
+      return tr(STR_DRAWER_BOOK_SETTINGS);
     case RowId::SelectChapter:
       return tr(STR_SELECT_CHAPTER);
     case RowId::GoToPercent:

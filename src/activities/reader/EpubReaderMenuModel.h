@@ -156,7 +156,28 @@ enum class ReaderDrawerCatalogItem : uint8_t {
   NearbyPositionSync,
   SendNearbyBook,
   BookWordHoldAction,
+  // Button devices (no tabs, PLAN phase 9): rows on the front page that open a section page.
+  OpenFontSection,
+  OpenLayoutSection,
+  OpenLocationSection,
+  OpenSettingsSection,
 };
+
+// The section page a front-page row opens (button devices); Count when the item is not a section row.
+constexpr ReaderDrawerTab readerDrawerSectionTab(const ReaderDrawerCatalogItem item) {
+  switch (item) {
+    case ReaderDrawerCatalogItem::OpenFontSection:
+      return ReaderDrawerTab::Font;
+    case ReaderDrawerCatalogItem::OpenLayoutSection:
+      return ReaderDrawerTab::Layout;
+    case ReaderDrawerCatalogItem::OpenLocationSection:
+      return ReaderDrawerTab::Location;
+    case ReaderDrawerCatalogItem::OpenSettingsSection:
+      return ReaderDrawerTab::Settings;
+    default:
+      return ReaderDrawerTab::Count;
+  }
+}
 
 struct ReaderDrawerAvailability {
   bool hasFootnotes = false;
@@ -171,7 +192,7 @@ struct ReaderDrawerAvailability {
 };
 
 struct ReaderDrawerTabCatalog {
-  std::array<ReaderDrawerCatalogItem, 13> items{};
+  std::array<ReaderDrawerCatalogItem, 14> items{};
   uint8_t count = 0;
 
   constexpr void add(const ReaderDrawerCatalogItem item) { items[count++] = item; }
@@ -203,20 +224,37 @@ constexpr ReaderDrawerCatalog makeReaderDrawerCatalog(const ReaderDrawerAvailabi
   layout.add(ReaderDrawerCatalogItem::EmbeddedStyle);
 
   auto& more = catalog[static_cast<size_t>(ReaderDrawerTab::More)];
-  if (available.hasDictionary) {
+  if (available.buttonDevice) {
+    // No tabs on button devices: "More" is the front page. The most-used actions first, then one row per section.
+    more.add(ReaderDrawerCatalogItem::SelectChapter);
+    more.add(ReaderDrawerCatalogItem::BookmarkToggle);
+    more.add(ReaderDrawerCatalogItem::GoToPercent);
+    if (available.hasStablePageNumbers) more.add(ReaderDrawerCatalogItem::GoToStablePage);
+    more.add(ReaderDrawerCatalogItem::AutoPageTurn);
+    if (available.hasDictionary) {
+      more.add(ReaderDrawerCatalogItem::Lookup);
+      more.add(ReaderDrawerCatalogItem::LookupHistory);
+    }
+    if (available.globalStatsEnabled && available.bookStatsEnabled) more.add(ReaderDrawerCatalogItem::ReadingStats);
+    if (available.hasFootnotes) more.add(ReaderDrawerCatalogItem::Footnotes);
+    more.add(ReaderDrawerCatalogItem::OpenFontSection);
+    more.add(ReaderDrawerCatalogItem::OpenLayoutSection);
+    more.add(ReaderDrawerCatalogItem::OpenLocationSection);
+    more.add(ReaderDrawerCatalogItem::OpenSettingsSection);
+  } else if (available.hasDictionary) {
     more.add(ReaderDrawerCatalogItem::Lookup);
     more.add(ReaderDrawerCatalogItem::LookupHistory);
   }
-  more.add(ReaderDrawerCatalogItem::SelectChapter);
-  more.add(ReaderDrawerCatalogItem::GoToPercent);
-  if (available.hasStablePageNumbers) more.add(ReaderDrawerCatalogItem::GoToStablePage);
-  more.add(ReaderDrawerCatalogItem::AutoPageTurn);
-  if (available.buttonDevice && available.globalStatsEnabled && available.bookStatsEnabled)
-    more.add(ReaderDrawerCatalogItem::ReadingStats);
-  if (available.hasFootnotes) more.add(ReaderDrawerCatalogItem::Footnotes);
+  if (!available.buttonDevice) {
+    more.add(ReaderDrawerCatalogItem::SelectChapter);
+    more.add(ReaderDrawerCatalogItem::GoToPercent);
+    if (available.hasStablePageNumbers) more.add(ReaderDrawerCatalogItem::GoToStablePage);
+    more.add(ReaderDrawerCatalogItem::AutoPageTurn);
+    if (available.hasFootnotes) more.add(ReaderDrawerCatalogItem::Footnotes);
+  }
 
   auto& location = catalog[static_cast<size_t>(ReaderDrawerTab::Location)];
-  location.add(ReaderDrawerCatalogItem::BookmarkToggle);
+  if (!available.buttonDevice) location.add(ReaderDrawerCatalogItem::BookmarkToggle);  // front page on buttons
   if (available.hasBookmarks) {
     location.add(ReaderDrawerCatalogItem::ViewBookmarks);
     location.add(ReaderDrawerCatalogItem::DeleteBookmarks);

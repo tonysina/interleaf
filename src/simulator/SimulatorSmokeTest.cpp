@@ -9702,106 +9702,83 @@ class SimulatorSmokeTest {
 
     const int turns = pageTurnCount();
     const auto menuDown = mappedInputManager.menuButton(MappedInputManager::Button::Down);
-    const auto menuLeft = mappedInputManager.menuButton(MappedInputManager::Button::Left);
-    const auto menuRight = mappedInputManager.menuButton(MappedInputManager::Button::Right);
     for (int i = 0; i < turns; i++) {
       addTap(MappedInputManager::Button::PageForward);
       inputScript.push_back(render("Reader after page forward", 4));
     }
 
-    addTap(MappedInputManager::Button::Confirm);
+    // No tabs (PLAN phase 9): the drawer opens on its front page; its last four rows open Font, Layout,
+    // Bookmarks & Clippings and Book Settings. Side buttons (Up/Down) move; Back steps out one page.
+    using B = MappedInputManager::Button;
+    addTap(B::Confirm);
     inputScript.push_back(render("Reader Menu opened from EPUB", 4));
     inputScript.push_back(assertReaderMenu(ReaderDrawerTab::More, ReaderDrawerPane::Root, 0));
     // Change the shared setting through the real in-reader Controls screen.
-    addTap(MappedInputManager::Button::Confirm);  // Location
-    addTap(MappedInputManager::Button::Confirm);  // Settings
-    addTap(menuDown);                             // Status Bar
-    addTap(menuDown);                             // Controls
-    addTap(MappedInputManager::Button::Confirm);
+    addTap(B::Up);       // wraps to Book Settings
+    addTap(B::Confirm);  // Book Settings page
+    inputScript.push_back(assertReaderMenu(ReaderDrawerTab::Settings, ReaderDrawerPane::Root, 0));
+    addTap(B::Down);  // Controls
+    addTap(B::Confirm);
     inputScript.push_back(render("In-reader Controls opened", 5));
     inputScript.push_back(assertActivity("ControlsOptions"));
     const int controlsCount = static_cast<int>(buildControlsSettingsParentList(getSettingsList()).size());
     for (int i = 1; i < controlsCount; ++i) addTap(menuDown);
     inputScript.push_back(
         {ScriptActionType::CaptureMenuNavigation, menuDown, "menu-navigation-reader-controls", 0, 0, 0});
-    addTap(MappedInputManager::Button::Confirm);
-    addTap(MappedInputManager::Button::Right);
-    addTap(MappedInputManager::Button::Confirm);
+    addTap(B::Confirm);
+    addTap(B::Right);
+    addTap(B::Confirm);
     inputScript.push_back(
         {ScriptActionType::AssertMenuNavigation, menuDown, nullptr, 0, CrossPointSettings::MENU_NAV_CLASSIC, 0});
-    addTap(MappedInputManager::Button::Back);
+    addTap(B::Back);
     inputScript.push_back(render("Reader menu after changing Controls", 5));
     inputScript.push_back(assertReaderMenu(ReaderDrawerTab::Settings, ReaderDrawerPane::Root, 1));
-    for (int i = 0; i < 3; ++i) addTap(MappedInputManager::Button::Confirm);
-    addTap(MappedInputManager::Button::Right);
+    addTap(B::Back);  // front page, on the Book Settings row
+    addTap(B::Down);  // wraps to the first row
     inputScript.push_back(assertReaderMenu(ReaderDrawerTab::More, ReaderDrawerPane::Root, 0));
-    addTap(MappedInputManager::Button::Down);
+    // Classic Menu Navigation changes nothing here: the side buttons still move.
+    addTap(B::Down);
     inputScript.push_back(assertReaderMenu(ReaderDrawerTab::More, ReaderDrawerPane::Root, 1));
-    addTap(MappedInputManager::Button::Left);
+    addTap(B::Up);
     inputScript.push_back(assertReaderMenu(ReaderDrawerTab::More, ReaderDrawerPane::Root, 0));
     inputScript.push_back(render("Classic reader menu row navigation", 3));
     inputScript.push_back(
         {ScriptActionType::CaptureMenuNavigation, menuDown, "menu-navigation-reader-classic", 0, 0, 0});
-    addTap(MappedInputManager::Button::Back);
-    addTap(MappedInputManager::Button::Confirm);
-    inputScript.push_back(assertReaderMenu(ReaderDrawerTab::Location, ReaderDrawerPane::Root, 0));
-    // Restore the starting tab via Select, the classic tab-band control.
-    for (int i = 0; i < 4; ++i) addTap(MappedInputManager::Button::Confirm);
-    inputScript.push_back(assertReaderMenu(ReaderDrawerTab::More, ReaderDrawerPane::Root, 0));
-    addTap(MappedInputManager::Button::Confirm);  // Location
-    addTap(MappedInputManager::Button::Confirm);  // Settings
-    addTap(MappedInputManager::Button::Down);
-    addTap(MappedInputManager::Button::Down);
-    addTap(MappedInputManager::Button::Confirm);
+    // Restore Directional through Controls (which still follows the setting: Classic moves with Down).
+    addTap(B::Up);
+    addTap(B::Confirm);
+    addTap(B::Down);
+    addTap(B::Confirm);
     inputScript.push_back(render("In-reader Controls reopened in Classic", 5));
     inputScript.push_back(assertActivity("ControlsOptions"));
-    for (int i = 1; i < controlsCount; ++i) addTap(MappedInputManager::Button::Down);
-    addTap(MappedInputManager::Button::Confirm);
-    addTap(MappedInputManager::Button::Left);
-    addTap(MappedInputManager::Button::Confirm);
+    for (int i = 1; i < controlsCount; ++i) addTap(B::Down);
+    addTap(B::Confirm);
+    addTap(B::Left);
+    addTap(B::Confirm);
     inputScript.push_back(
         {ScriptActionType::AssertMenuNavigation, menuDown, nullptr, 0, CrossPointSettings::MENU_NAV_DIRECTIONAL, 0});
-    addTap(MappedInputManager::Button::Back);
+    addTap(B::Back);
     inputScript.push_back(render("Reader menu after restoring Directional", 5));
-    for (int i = 0; i < 3; ++i) addTap(MappedInputManager::Button::Confirm);
+    addTap(B::Back);
+    addTap(B::Down);
     inputScript.push_back(assertReaderMenu(ReaderDrawerTab::More, ReaderDrawerPane::Root, 0));
-    // Select retains its original tab-band behavior, including wraparound.
-    for (const auto tab : {ReaderDrawerTab::Location, ReaderDrawerTab::Settings, ReaderDrawerTab::Font,
-                           ReaderDrawerTab::Layout, ReaderDrawerTab::More}) {
-      addTap(MappedInputManager::Button::Confirm);
-      inputScript.push_back(render("Reader Menu Select advances tab", 3));
-      inputScript.push_back(assertReaderMenu(tab, ReaderDrawerPane::Root, 0));
-    }
-    addTap(menuLeft);
-    addTap(menuLeft);
-    inputScript.push_back(render("Reader Menu Font tab reached with Left", 3));
+    // Section rows: Up from the first row reaches Book Settings, then Bookmarks & Clippings, Layout, Font.
+    for (int i = 0; i < 4; ++i) addTap(B::Up);
+    addTap(B::Confirm);
+    inputScript.push_back(render("Reader Menu Font page", 3));
     inputScript.push_back(assertReaderMenu(ReaderDrawerTab::Font, ReaderDrawerPane::Root, 0));
-    addTap(menuLeft);
-    inputScript.push_back(render("Reader Menu wraps left to Settings", 3));
-    inputScript.push_back(assertReaderMenu(ReaderDrawerTab::Settings, ReaderDrawerPane::Root, 0));
-    addTap(menuRight);
-    inputScript.push_back(render("Reader Menu wraps right to Font", 3));
-    inputScript.push_back(assertReaderMenu(ReaderDrawerTab::Font, ReaderDrawerPane::Root, 0));
-
-    addTap(menuDown);
-    inputScript.push_back(render("Reader Menu first row focused", 3));
-    addTap(menuDown);
+    addTap(B::Down);
     inputScript.push_back(render("Reader Menu Down moves row focus", 3));
     inputScript.push_back(assertReaderMenu(ReaderDrawerTab::Font, ReaderDrawerPane::Root, 1));
     const int lastFontRow = makeReaderDrawerCatalog({})[static_cast<size_t>(ReaderDrawerTab::Font)].count - 1;
-    for (int row = 2; row <= lastFontRow; ++row) addTap(menuDown);
+    for (int row = 2; row <= lastFontRow; ++row) addTap(B::Down);
     inputScript.push_back(render("Reading aids in Font", 3));
     inputScript.push_back(assertReaderMenu(ReaderDrawerTab::Font, ReaderDrawerPane::Root, lastFontRow));
     inputScript.push_back({ScriptActionType::CaptureMenuNavigation, menuDown, "reader-font-reading-aids", 0, 0, 0});
-    addTap(MappedInputManager::Button::Confirm);
+    addTap(B::Confirm);
     inputScript.push_back(render("Ruled Lines choices", 3));
     inputScript.push_back(assertReaderMenu(ReaderDrawerTab::Font, ReaderDrawerPane::EnumOptions, 0));
-    addTap(MappedInputManager::Button::Back);
-    addTap(menuRight);
-    inputScript.push_back(render("Reader Menu Right switches tab while a row is focused", 3));
-    inputScript.push_back(assertReaderMenu(ReaderDrawerTab::Layout, ReaderDrawerPane::Root, 0));
-    addTap(menuLeft);
-    addTap(menuDown);
+    addTap(B::Back);
     inputScript.push_back(render("Reader Menu first Font row focused again", 3));
     inputScript.push_back(assertReaderMenu(ReaderDrawerTab::Font, ReaderDrawerPane::Root, 0));
 
@@ -9815,7 +9792,7 @@ class SimulatorSmokeTest {
     addTap(MappedInputManager::Button::Back);
     inputScript.push_back(render("Reader Font after closing Font Family", 3));
 
-    addTap(menuDown);
+    addTap(MappedInputManager::Button::Down);
     inputScript.push_back(render("Font Size selected", 3));
 
     addTap(MappedInputManager::Button::Confirm);
@@ -9823,7 +9800,7 @@ class SimulatorSmokeTest {
     inputScript.push_back(assertReaderMenu(ReaderDrawerTab::Font, ReaderDrawerPane::EnumOptions, currentSizeIndex));
 
 #if CROSSINK_APP_READER_SAMPLE_PREVIEW
-    addTap(menuDown);
+    addTap(MappedInputManager::Button::Down);
     addTap(MappedInputManager::Button::Confirm);
     inputScript.push_back(render("C3 font size paragraph preview", 4));
 #endif
@@ -9834,64 +9811,65 @@ class SimulatorSmokeTest {
 #if CROSSINK_APP_READER_SAMPLE_PREVIEW
     addTap(MappedInputManager::Button::Confirm);
     inputScript.push_back(render("C3 font family picker", 4));
-    addTap(menuDown);
+    addTap(MappedInputManager::Button::Down);
     addTap(MappedInputManager::Button::Confirm);
     inputScript.push_back(render("C3 font family paragraph preview", 4));
     addTap(MappedInputManager::Button::Back);
     inputScript.push_back(render("C3 reader font restored", 3));
 #endif
 
-    addTap(MappedInputManager::Button::Back);
-    inputScript.push_back(render("Reader Menu tab focus restored", 4));
+    addTap(B::Back);
+    inputScript.push_back(render("Reader Menu Font page restored", 4));
 
 #if CROSSINK_APP_READER_SAMPLE_PREVIEW
-    addTap(menuDown);
-    addTap(menuDown);
-    addTap(menuDown);
-    addTap(MappedInputManager::Button::Confirm);
+    addTap(B::Down);
+    addTap(B::Down);  // Line/Word Spacing
+    addTap(B::Confirm);
     inputScript.push_back(render("C3 spacing paragraph preview", 4));
-    addTap(MappedInputManager::Button::Confirm);
-    addTap(MappedInputManager::Button::Down);
+    addTap(B::Confirm);
+    addTap(B::Down);
     inputScript.push_back(render("C3 line spacing adjusted", 4));
-    addTap(MappedInputManager::Button::Back);
+    addTap(B::Back);
     addTap(menuDown);
-    addTap(MappedInputManager::Button::Confirm);
-    addTap(MappedInputManager::Button::Down);
+    addTap(B::Confirm);
+    addTap(B::Down);
     inputScript.push_back(render("C3 word spacing adjusted", 4));
-    addTap(MappedInputManager::Button::Back);
-    addTap(MappedInputManager::Button::Back);
-    inputScript.push_back(render("C3 font tab restored", 3));
+    addTap(B::Back);
+    addTap(B::Back);
+    inputScript.push_back(render("C3 font page restored", 3));
 #endif
 
-    addTap(menuRight);
-    inputScript.push_back(render("Reader Menu advanced to next tab", 4));
+    addTap(B::Back);  // front page, on the Font row
+    addTap(B::Down);  // Layout
+    addTap(B::Confirm);
+    inputScript.push_back(render("Reader Menu Layout page", 4));
     inputScript.push_back(assertReaderMenu(ReaderDrawerTab::Layout, ReaderDrawerPane::Root, 0));
 
 #if CROSSINK_APP_READER_SAMPLE_PREVIEW
-    addTap(menuDown);
-    addTap(MappedInputManager::Button::Confirm);
+    addTap(B::Confirm);  // Margins
     inputScript.push_back(render("C3 margin paragraph preview", 4));
-    addTap(MappedInputManager::Button::Confirm);
-    addTap(MappedInputManager::Button::Down);
+    addTap(B::Confirm);
+    addTap(B::Down);
     inputScript.push_back(render("C3 vertical margin adjusted", 4));
-    addTap(MappedInputManager::Button::Back);
+    addTap(B::Back);
     addTap(menuDown);
-    addTap(MappedInputManager::Button::Confirm);
-    addTap(MappedInputManager::Button::Down);
+    addTap(B::Confirm);
+    addTap(B::Down);
     inputScript.push_back(render("C3 horizontal margin adjusted", 4));
-    addTap(MappedInputManager::Button::Back);
-    addTap(MappedInputManager::Button::Back);
-    inputScript.push_back(render("C3 layout tab restored", 3));
+    addTap(B::Back);
+    addTap(B::Back);
+    inputScript.push_back(render("C3 layout page restored", 3));
 #endif
 
-    addTap(MappedInputManager::Button::Back);
+    addTap(B::Back);  // front page
+    addTap(B::Back);  // closes the drawer
     inputScript.push_back(render("Reader after closing Reader Menu", 4));
     inputScript.push_back(assertActivity("EpubReader"));
-    addTap(MappedInputManager::Button::Confirm);
-    inputScript.push_back(render("Reader Menu reopened on More", 4));
+    addTap(B::Confirm);
+    inputScript.push_back(render("Reader Menu reopened on its front page", 4));
     inputScript.push_back(assertReaderMenu(ReaderDrawerTab::More, ReaderDrawerPane::Root, 0));
-    addTap(MappedInputManager::Button::Back);
-    inputScript.push_back(render("Reader restored after checking default tab", 4));
+    addTap(B::Back);
+    inputScript.push_back(render("Reader restored after checking the front page", 4));
 
     LOG_INF("SMOKE", "Running reader input script with %d page turn(s)", turns);
   }
