@@ -454,10 +454,8 @@ void BookStatsActivity::loop() {
     return;
   }
 
-  const bool upOrLeftPressed = mappedInput.wasPressed(MappedInputManager::Button::Up) ||
-                               mappedInput.wasPressed(MappedInputManager::Button::Left);
-  const bool downOrRightPressed = mappedInput.wasPressed(MappedInputManager::Button::Down) ||
-                                  mappedInput.wasPressed(MappedInputManager::Button::Right);
+  const bool upOrLeftPressed = mappedInput.wasPressed(MappedInputManager::Button::Up);
+  const bool downOrRightPressed = mappedInput.wasPressed(MappedInputManager::Button::Down);
 
   if (page == Page::EditDates) {
     int touchedTarget = -1;

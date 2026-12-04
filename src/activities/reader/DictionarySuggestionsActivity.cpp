@@ -111,10 +111,8 @@ void DictionarySuggestionsActivity::loop() {
     DictUtils::cancelAndFinish(*this);
     return;
   }
-  const bool prevItem = DictUtils::dictionaryPageButtonTriggered(mappedInput, true) ||
-                        mappedInput.wasReleased(MappedInputManager::Button::Left);
-  const bool nextItem = DictUtils::dictionaryPageButtonTriggered(mappedInput, false) ||
-                        mappedInput.wasReleased(MappedInputManager::Button::Right);
+  const bool prevItem = DictUtils::dictionaryPageButtonTriggered(mappedInput, true);
+  const bool nextItem = DictUtils::dictionaryPageButtonTriggered(mappedInput, false);
   if (prevItem && selectedIndex > 0) {
     selectedIndex--;
     topIndex = followListSelection(selectedIndex, topIndex, visibleRows, static_cast<int>(suggestions.size()));
@@ -138,8 +136,7 @@ void DictionarySuggestionsActivity::render(RenderLock&&) {
   uiReady = false;
   renderUiApp(app, uiTarget);
   uiReady = true;
-  const auto labels =
-      mappedInput.mapLabels(mappedInput.withBackArrow(tr(STR_BACK)), tr(STR_SELECT), tr(STR_DIR_UP), tr(STR_DIR_DOWN));
+  const auto labels = mappedInput.mapLabels(mappedInput.withBackArrow(tr(STR_BACK)), tr(STR_SELECT), nullptr, nullptr);
   GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
   renderer.displayBuffer(HalDisplay::FAST_REFRESH);
 }

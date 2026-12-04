@@ -576,14 +576,12 @@ void OpdsBookBrowserActivity::render(RenderLock&&) {
                                   !entries[selectorIndex].indirect && !entries[selectorIndex].unsupportedAcquisition)
                                      ? tr(STR_DOWNLOAD)
                                      : tr(STR_OPEN);
-      const char* searchLabel = (!searchTemplate.empty() && selectorIndex == 0) ? tr(STR_SEARCH) : tr(STR_DIR_UP);
-      labels =
-          mappedInput.mapLabels(mappedInput.withBackArrow(tr(STR_BACK)), confirmLabel, searchLabel, tr(STR_DIR_DOWN));
+      const char* searchLabel = (!searchTemplate.empty() && selectorIndex == 0) ? tr(STR_SEARCH) : nullptr;
+      labels = mappedInput.mapLabels(mappedInput.withBackArrow(tr(STR_BACK)), confirmLabel, searchLabel, nullptr);
       break;
     }
     case BrowserState::DESCRIPTION:
-      labels = mappedInput.mapLabels(mappedInput.withBackArrow(tr(STR_BACK)), tr(STR_DOWNLOAD), tr(STR_PREV_PAGE),
-                                     tr(STR_NEXT_PAGE));
+      labels = mappedInput.mapLabels(mappedInput.withBackArrow(tr(STR_BACK)), tr(STR_DOWNLOAD), nullptr, nullptr);
       break;
     case BrowserState::DOWNLOADING:
       labels = mappedInput.mapLabels(tr(STR_CANCEL), "", "", "");

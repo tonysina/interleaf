@@ -2046,8 +2046,8 @@ void HomeActivity::render(RenderLock&&) {
           [&menuItems](int index) { return menuItems[index].label; },
           [&menuItems](int index) { return menuItems[index].icon; });
       if (showMinimalHomeButtonHints(mappedInput)) {
-        const auto labels = mappedInput.mapLabels(mappedInput.withBackArrow(tr(STR_BACK)), tr(STR_SELECT),
-                                                  tr(STR_DIR_UP), tr(STR_DIR_DOWN));
+        const auto labels =
+            mappedInput.mapLabels(mappedInput.withBackArrow(tr(STR_BACK)), tr(STR_SELECT), nullptr, nullptr);
         GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
       }
       displayHomeBuffer();
@@ -2192,7 +2192,7 @@ void HomeActivity::render(RenderLock&&) {
   const char* readLabel = recentBooks.empty() ? "" : tr(STR_READ);
   const auto labels = isCarouselTheme
                           ? mappedInput.mapLabels(readLabel, tr(STR_SELECT), tr(STR_DIR_LEFT), tr(STR_DIR_RIGHT))
-                          : mappedInput.mapLabels(readLabel, tr(STR_SELECT), tr(STR_DIR_UP), tr(STR_DIR_DOWN));
+                          : mappedInput.mapLabels(readLabel, tr(STR_SELECT), nullptr, nullptr);
   GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
 
   displayHomeBuffer();

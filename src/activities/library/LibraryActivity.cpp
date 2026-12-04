@@ -1619,10 +1619,10 @@ void LibraryActivity::render(RenderLock&&) {
   const char* confirmLabel = !onBook ? (touch ? tr(STR_SELECT) : tr(STR_SORT)) : tr(STR_OPEN);
   const auto labels =
       mappedInput.mapLabels(mappedInput.withBackArrow(query.empty() ? tr(STR_HOME) : tr(STR_BACK)), confirmLabel,
-                            touch    ? tr(STR_DIR_UP)
+                            touch    ? nullptr
                             : onBook ? (SETTINGS.shouldTrackReadingStats() ? tr(STR_STATS) : "")
                                      : tr(STR_SEARCH),
-                            touch ? tr(STR_DIR_DOWN) : tr(STR_MORE_MENU));
+                            touch ? nullptr : tr(STR_MORE_MENU));
   GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
   char footer[32];
   snprintf(footer, sizeof(footer), tr(STR_LIBRARY_FILES_COUNT), static_cast<unsigned>(rowCount()));

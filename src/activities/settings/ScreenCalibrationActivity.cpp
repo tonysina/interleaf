@@ -215,6 +215,13 @@ void ScreenCalibrationActivity::loop() {
   navigator.onPreviousRelease([this] { navigate(-1); });
   navigator.onNextContinuous([this] { navigate(1); });
   navigator.onPreviousContinuous([this] { navigate(-1); });
+  if (editing) {  // 3/4 change the value (labelled -/+); they never move the row selection
+    using B = MappedInputManager::Button;
+    navigator.onRelease({B::Right, B::Right}, [this] { navigate(1); });
+    navigator.onRelease({B::Left, B::Left}, [this] { navigate(-1); });
+    navigator.onContinuous({B::Right, B::Right}, [this] { navigate(1); });
+    navigator.onContinuous({B::Left, B::Left}, [this] { navigate(-1); });
+  }
 }
 
 void ScreenCalibrationActivity::calibrationScreen(UiApp::ScreenType& screen, void* user) {
@@ -368,7 +375,7 @@ void ScreenCalibrationActivity::render(RenderLock&&) {
   const auto labels =
       mappedInput.mapLabels(mappedInput.withBackArrow(editing ? tr(STR_BACK) : tr(STR_CANCEL)),
                             editing ? tr(STR_CONFIRM) : (selected < CONTROL_COUNT ? tr(STR_EDIT) : tr(STR_SELECT)),
-                            editing ? "-" : tr(STR_DIR_UP), editing ? "+" : tr(STR_DIR_DOWN));
+                            editing ? "-" : nullptr, editing ? "+" : nullptr);
   if (!cornerPreview) GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
   renderer.displayBuffer();
 }

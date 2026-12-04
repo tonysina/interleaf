@@ -599,11 +599,15 @@ MappedInputManager::Labels MappedInputManager::mapLabels(const Label back, const
     if (hw == mappedConfirm) return resolvedConfirm;
     if (hw == mappedLeft) return resolvedPrevious;
     if (hw == mappedRight) return resolvedNext;
-    return "";
+    return nullptr;
   };
 
-  return {labelForHardware(HalGPIO::BTN_BACK), labelForHardware(HalGPIO::BTN_CONFIRM),
-          labelForHardware(HalGPIO::BTN_LEFT), labelForHardware(HalGPIO::BTN_RIGHT)};
+  // A blank label is nullptr so the themes draw nothing for it (an empty string draws a bare outline).
+  auto blankToNull = [](const char* label) -> const char* {
+    return label != nullptr && label[0] != '\0' ? label : nullptr;
+  };
+  return {blankToNull(labelForHardware(HalGPIO::BTN_BACK)), blankToNull(labelForHardware(HalGPIO::BTN_CONFIRM)),
+          blankToNull(labelForHardware(HalGPIO::BTN_LEFT)), blankToNull(labelForHardware(HalGPIO::BTN_RIGHT))};
 }
 
 int MappedInputManager::getPressedFrontButton() const {

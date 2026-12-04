@@ -120,12 +120,12 @@ EndOfBookOptions::Action EndOfBookOptions::handleMenuInput(const MappedInputMana
 
   // Suggestions are a menu: use spatial directions rather than reader page-turn actions.
   const int itemCount = static_cast<int>(names.size()) + 1;  // + "Home" entry
-  if (input.wasReleased(MappedInputManager::Button::Up) || input.wasReleased(MappedInputManager::Button::Left)) {
+  if (input.wasReleased(MappedInputManager::Button::Up)) {
     selector.store(ButtonNavigator::previousIndex(selectedIndex, itemCount),
                    std::memory_order_relaxed);  // wraps to the bottom
     return Action::Redraw;
   }
-  if (input.wasReleased(MappedInputManager::Button::Down) || input.wasReleased(MappedInputManager::Button::Right)) {
+  if (input.wasReleased(MappedInputManager::Button::Down)) {
     selector.store(ButtonNavigator::nextIndex(selectedIndex, itemCount),
                    std::memory_order_relaxed);  // wraps to the top
     return Action::Redraw;
@@ -191,7 +191,6 @@ void EndOfBookOptions::render(GfxRenderer& renderer, const MappedInputManager& i
   renderUiApp(app, uiTarget);
   uiReady.store(true, std::memory_order_release);
 
-  const auto labels =
-      input.mapLabels(input.withBackArrow(tr(STR_BACK)), tr(STR_OPEN), tr(STR_DIR_UP), tr(STR_DIR_DOWN));
+  const auto labels = input.mapLabels(input.withBackArrow(tr(STR_BACK)), tr(STR_OPEN), nullptr, nullptr);
   GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
 }

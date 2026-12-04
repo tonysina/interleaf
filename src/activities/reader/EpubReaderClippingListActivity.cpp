@@ -391,13 +391,15 @@ void EpubReaderClippingListActivity::loop() {
       }
     });
     buttonNavigator.onPreviousRelease([this] {
-      if (canDeleteFromDetail() && mappedInput.wasReleased(MappedInputManager::Button::Left)) {
-        showClippingActionMenu(false);
-      } else if (detailPage > 0) {
+      if (detailPage > 0) {
         detailPage--;
         requestUpdate();
       }
     });
+    // Button 3 deletes (labelled); it does not page.
+    if (canDeleteFromDetail() && mappedInput.wasReleased(MappedInputManager::Button::Left)) {
+      showClippingActionMenu(false);
+    }
     buttonNavigator.onNextContinuous([this, detailPageCount] {
       if (detailPage < detailPageCount - 1) {
         detailPage++;
@@ -569,9 +571,9 @@ void EpubReaderClippingListActivity::renderDetail() {
                       pageBuf);
   }
 
-  const char* previousLabel = canDeleteFromDetail() ? tr(STR_DELETE) : (detailPage > 0 ? tr(STR_DIR_UP) : "");
-  const auto labels = mappedInput.mapLabels(mappedInput.withBackArrow(tr(STR_BACK)), tr(STR_OPEN), previousLabel,
-                                            detailPage < detailPageCount - 1 ? tr(STR_DIR_DOWN) : "");
+  const char* previousLabel = canDeleteFromDetail() ? tr(STR_DELETE) : nullptr;
+  const auto labels =
+      mappedInput.mapLabels(mappedInput.withBackArrow(tr(STR_BACK)), tr(STR_OPEN), previousLabel, nullptr);
   GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4, true);
 }
 
@@ -604,9 +606,8 @@ void EpubReaderClippingListActivity::render(RenderLock&&) {
   renderUiApp(app, uiTarget);
   uiReady = true;
 
-  const auto labels =
-      mappedInput.mapLabels(mappedInput.withBackArrow(tr(STR_BACK)), CLIPPINGS.clippingCount() == 0 ? "" : tr(STR_OPEN),
-                            tr(STR_DIR_UP), tr(STR_DIR_DOWN));
+  const auto labels = mappedInput.mapLabels(mappedInput.withBackArrow(tr(STR_BACK)),
+                                            CLIPPINGS.clippingCount() == 0 ? "" : tr(STR_OPEN), nullptr, nullptr);
   GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4, true);
   renderer.displayBuffer();
 }

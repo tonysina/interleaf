@@ -651,6 +651,9 @@ void MinimalTheme::drawButtonHints(GfxRenderer& renderer, const char* btn1, cons
   constexpr int x3ButtonPositions[] = {65, 157, 291, 383};
   const int* buttonPositions = screenWidth > 500 ? x3ButtonPositions : x4ButtonPositions;
   const char* labels[] = {btn1, btn2, btn3, btn4};
+  // Clear the whole band first: a blank (nullptr) button draws nothing, so an overlay such as a popup must not
+  // leave the labels of the screen beneath showing.
+  renderer.fillRect(0, pageHeight - buttonY, renderer.getScreenWidth(), buttonY, false);
   const int selectedIndex = homeButtonHintSelection;
   homeButtonHintSelection = -1;
 

@@ -395,6 +395,9 @@ void LyraTheme::drawButtonHints(GfxRenderer& renderer, const char* btn1, const c
   constexpr int wideButtonPositions[] = {65, 157, 291, 383};
   const int* buttonPositions = renderer.getScreenWidth() >= 528 ? wideButtonPositions : narrowButtonPositions;
   const char* labels[] = {btn1, btn2, btn3, btn4};
+  // Clear the whole band first: a blank (nullptr) button draws nothing, so an overlay such as a popup must not
+  // leave the labels of the screen beneath showing.
+  renderer.fillRect(0, pageHeight - buttonY, renderer.getScreenWidth(), buttonY, false);
 
   // A label wider than the button minus this padding per side widens its button around the same centre
   // ("Connect" touched the 80 px outline).

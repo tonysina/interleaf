@@ -94,15 +94,15 @@ void EpubReaderFootnoteSelectActivity::loop() {
 
   const unsigned long now = millis();
   const bool repeat = mappedInput.getHeldTime() >= REPEAT_START_MS && now - lastMoveTime >= REPEAT_INTERVAL_MS;
-  const bool left = mappedInput.wasPressed(MappedInputManager::Button::Left) ||
-                    (repeat && mappedInput.isPressed(MappedInputManager::Button::Left));
-  const bool right = mappedInput.wasPressed(MappedInputManager::Button::Right) ||
-                     (repeat && mappedInput.isPressed(MappedInputManager::Button::Right));
-  if ((left || mappedInput.wasPressed(MappedInputManager::Button::Up)) && selected > 0) {
+  const bool up = mappedInput.wasPressed(MappedInputManager::Button::Up) ||
+                  (repeat && mappedInput.isPressed(MappedInputManager::Button::Up));
+  const bool down = mappedInput.wasPressed(MappedInputManager::Button::Down) ||
+                    (repeat && mappedInput.isPressed(MappedInputManager::Button::Down));
+  if (up && selected > 0) {
     --selected;
     lastMoveTime = now;
     requestUpdate();
-  } else if ((right || mappedInput.wasPressed(MappedInputManager::Button::Down)) && selected + 1 < selectableCount) {
+  } else if (down && selected + 1 < selectableCount) {
     ++selected;
     lastMoveTime = now;
     requestUpdate();

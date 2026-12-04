@@ -241,7 +241,7 @@ void EpubReaderBookmarkListActivity::render(RenderLock&&) {
   uiReady = true;
   if (confirmPopup.processRender(renderer, mappedInput)) return;
   const auto labels = mappedInput.mapLabels(mappedInput.withBackArrow(tr(STR_BACK)),
-                                            bookmarks.empty() ? "" : tr(STR_SELECT), tr(STR_DIR_UP), tr(STR_DIR_DOWN));
+                                            bookmarks.empty() ? "" : tr(STR_SELECT), nullptr, nullptr);
   GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4, true);
   renderer.displayBuffer();
 }

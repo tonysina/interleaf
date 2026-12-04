@@ -254,22 +254,16 @@ void ClockOffsetActivity::loop() {
     }
   }
 
-  buttonNavigator.onNextRelease([this] {
-    adjustActiveField(+1);
+  // The side buttons and front buttons 3/4 both change the value (3/4 are labelled for it).
+  using B = MappedInputManager::Button;
+  const auto adjust = [this](const int delta) {
+    adjustActiveField(delta);
     requestUpdate();
-  });
-  buttonNavigator.onPreviousRelease([this] {
-    adjustActiveField(-1);
-    requestUpdate();
-  });
-  buttonNavigator.onNextContinuous([this] {
-    adjustActiveField(+1);
-    requestUpdate();
-  });
-  buttonNavigator.onPreviousContinuous([this] {
-    adjustActiveField(-1);
-    requestUpdate();
-  });
+  };
+  buttonNavigator.onRelease({B::Down, B::Right}, [&] { adjust(+1); });
+  buttonNavigator.onRelease({B::Up, B::Left}, [&] { adjust(-1); });
+  buttonNavigator.onContinuous({B::Down, B::Right}, [&] { adjust(+1); });
+  buttonNavigator.onContinuous({B::Up, B::Left}, [&] { adjust(-1); });
 }
 
 void ClockOffsetActivity::render(RenderLock&&) {

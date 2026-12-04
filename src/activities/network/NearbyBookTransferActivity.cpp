@@ -882,7 +882,6 @@ void NearbyBookTransferActivity::render(RenderLock&&) {
     confirm = tr(STR_OK);
   } else if (state_ == State::Error)
     confirm = tr(STR_OK);
-  const bool showNavigation = !mappedInput.hasTouch() && menuItemCount() > 1;
   const bool showTouchCollisionActions = mappedInput.hasTouch() && state_ == State::CollisionPrompt;
   const bool showTouchActions = mappedInput.hasTouch() && (state_ == State::OfferPrompt || state_ == State::Success);
   if (showTouchCollisionActions) {
@@ -898,8 +897,7 @@ void NearbyBookTransferActivity::render(RenderLock&&) {
     const char* actionLabels[] = {confirm, hasBack ? back : nullptr};
     TouchActionButtons::draw(renderer, actions, actionLabels, 0, -1, UI_10_FONT_ID);
   } else {
-    const auto labels = mappedInput.mapLabels(back, confirm, showNavigation ? tr(STR_DIR_UP) : "",
-                                              showNavigation ? tr(STR_DIR_DOWN) : "");
+    const auto labels = mappedInput.mapLabels(back, confirm, nullptr, nullptr);
     GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
   }
   renderer.displayBuffer(HalDisplay::FAST_REFRESH);

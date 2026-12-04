@@ -1354,19 +1354,10 @@ void FileBrowserActivity::loop() {
     }
     moveSelection(previousIndex);
   };
-  if (mode == Mode::PickDirectory) {
-    // The front-right button selects this folder. Keep navigation on the side
-    // buttons so the remaining front-left button is not a misleading one-way control.
-    buttonNavigator.onRelease({MappedInputManager::Button::Down}, moveNext);
-    buttonNavigator.onRelease({MappedInputManager::Button::Up}, movePrevious);
-    buttonNavigator.onContinuous({MappedInputManager::Button::Down}, pageNext);
-    buttonNavigator.onContinuous({MappedInputManager::Button::Up}, pagePrevious);
-  } else {
-    buttonNavigator.onNextRelease(moveNext);
-    buttonNavigator.onPreviousRelease(movePrevious);
-    buttonNavigator.onNextContinuous(pageNext);
-    buttonNavigator.onPreviousContinuous(pagePrevious);
-  }
+  buttonNavigator.onNextRelease(moveNext);
+  buttonNavigator.onPreviousRelease(movePrevious);
+  buttonNavigator.onNextContinuous(pageNext);
+  buttonNavigator.onPreviousContinuous(pagePrevious);
 }
 
 void FileBrowserActivity::navigateBack() {
@@ -1650,9 +1641,8 @@ void FileBrowserActivity::render(RenderLock&&) {
   const bool selectingFirmwareFile =
       mode == Mode::PickFirmware && visibleEntries > 0 && std::string(entryNameAt(selectorIndex)).back() != '/';
   const char* confirmLabel = visibleEntries == 0 ? "" : (selectingFirmwareFile ? tr(STR_SELECT) : tr(STR_OPEN));
-  const auto labels = mappedInput.mapLabels(
-      backLabel, confirmLabel, visibleEntries == 0 || mode == Mode::PickDirectory ? "" : tr(STR_DIR_UP),
-      mode == Mode::PickDirectory ? tr(STR_SELECT) : (visibleEntries == 0 ? "" : tr(STR_DIR_DOWN)));
+  const auto labels =
+      mappedInput.mapLabels(backLabel, confirmLabel, nullptr, mode == Mode::PickDirectory ? tr(STR_SELECT) : nullptr);
   GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
 
   if (!mappedInput.hasTouch() && mode == Mode::Books && basepath == "/") {

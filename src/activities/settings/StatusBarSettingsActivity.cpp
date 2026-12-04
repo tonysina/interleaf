@@ -568,8 +568,7 @@ void StatusBarSettingsActivity::render(RenderLock&&) {
                             : view == View::Root ? tr(STR_STATUS_BARS)
                             : view == View::Top  ? tr(STR_TOP_STATUS_BAR)
                                                  : tr(STR_BOTTOM_STATUS_BAR);
-  const auto labels =
-      mappedInput.mapLabels(mappedInput.withBackArrow(tr(STR_BACK)), tr(STR_SELECT), tr(STR_DIR_UP), tr(STR_DIR_DOWN));
+  const auto labels = mappedInput.mapLabels(mappedInput.withBackArrow(tr(STR_BACK)), tr(STR_SELECT), nullptr, nullptr);
   const Rect header = settingsHeaderRect();
   const bool showHeaderStatus = view == View::Root;
   uiReady = false;

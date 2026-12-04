@@ -925,7 +925,7 @@ struct ReaderDrawerLayoutSmokeTest {
         capture(stem + "-top");
         // Traverse the production button path to bring the final row into view.
         for (int i = 0; i < 3; ++i) {
-          mappedInputManager.simulatorInjectRelease(mappedInputManager.menuButton(MappedInputManager::Button::Down));
+          mappedInputManager.simulatorInjectRelease(MappedInputManager::Button::Down);
           editor.loop();
           mappedInputManager.simulatorClearInputFrame();
           editor.render(std::move(lock));
@@ -972,7 +972,7 @@ struct StatusBarFeatureSmokeTest {
     editor.render(std::move(lock));
     // Start from the current option, and move through the real menu mapping.
     for (int i = 0; i < index; ++i) {
-      mappedInputManager.simulatorInjectRelease(mappedInputManager.menuButton(MappedInputManager::Button::Down));
+      mappedInputManager.simulatorInjectRelease(MappedInputManager::Button::Down);
       editor.loop();
       mappedInputManager.simulatorClearInputFrame();
     }
@@ -1121,7 +1121,7 @@ struct StatusBarFeatureSmokeTest {
         // Reach the final Hide row through actual button navigation, including
         // the variable-height list's scrolling and section boundaries.
         for (int i = 0; i < 11; ++i) {
-          mappedInputManager.simulatorInjectRelease(mappedInputManager.menuButton(MappedInputManager::Button::Down));
+          mappedInputManager.simulatorInjectRelease(MappedInputManager::Button::Down);
           editor.loop();
           mappedInputManager.simulatorClearInputFrame();
           editor.render(std::move(lock));
@@ -1151,7 +1151,7 @@ struct StatusBarFeatureSmokeTest {
       editor.onEnter();
       editor.render(std::move(lock));
       for (int i = 0; i < 4; ++i) {
-        mappedInputManager.simulatorInjectRelease(mappedInputManager.menuButton(MappedInputManager::Button::Down));
+        mappedInputManager.simulatorInjectRelease(MappedInputManager::Button::Down);
         editor.loop();
         mappedInputManager.simulatorClearInputFrame();
         editor.render(std::move(lock));
@@ -3926,7 +3926,7 @@ class SimulatorSmokeTest {
         mappedInputManager.simulatorClearInputFrame();
         mappedInputManager.update();
       };
-      const auto down = mappedInputManager.menuButton(MappedInputManager::Button::Down);
+      const auto down = MappedInputManager::Button::Down;
       press(down);
       press(MappedInputManager::Button::Confirm);
       bool found = false;
@@ -4021,15 +4021,15 @@ class SimulatorSmokeTest {
         press(MappedInputManager::Button::Confirm);
         if (editor.simulatorCategoryIndex() != 2) fail("Cannot reach Controls");
         for (size_t i = 0; i <= static_cast<size_t>(parent - controls.begin()); ++i)
-          press(mappedInputManager.menuButton(MappedInputManager::Button::Down));
+          press(MappedInputManager::Button::Down);
         press(MappedInputManager::Button::Confirm);
         if (editor.simulatorActiveSubmenu() != submenu) fail("Cannot enter shortcut submenu");
         for (size_t i = 0; editor.simulatorSelectedIndex() != static_cast<int>(row + 1) && i <= rows.size(); ++i)
-          press(mappedInputManager.menuButton(MappedInputManager::Button::Down));
+          press(MappedInputManager::Button::Down);
         if (editor.simulatorSelectedIndex() != static_cast<int>(row + 1)) fail("Cannot reach shortcut row");
         editor.render(std::move(lock));
         press(MappedInputManager::Button::Confirm);
-        press(mappedInputManager.menuButton(MappedInputManager::Button::Down));
+        press(MappedInputManager::Button::Down);
         editor.render(std::move(lock));
         captureStatusBarScreen((std::string("rotate-") + setting.key).c_str());
         mappedInputManager.simulatorInjectPress(MappedInputManager::Button::Confirm);
@@ -4118,8 +4118,7 @@ class SimulatorSmokeTest {
         return info.action == SettingAction::PrepareBooksCharging;
       });
       if (row == system.end()) fail("Missing charging preparation setting");
-      for (size_t i = 0; i <= static_cast<size_t>(row - system.begin()); ++i)
-        tap(mappedInputManager.menuButton(MappedInputManager::Button::Down));
+      for (size_t i = 0; i <= static_cast<size_t>(row - system.begin()); ++i) tap(MappedInputManager::Button::Down);
       capture("charging-system");
       tap(MappedInputManager::Button::Confirm);
       const auto* editor = dynamic_cast<SettingsActivity*>(activityManager.simulatorCurrentActivity());
@@ -4365,8 +4364,7 @@ class SimulatorSmokeTest {
       return setting.action == SettingAction::SystemAdvanced;
     });
     if (row == system.end()) fail("Advanced settings submenu is missing");
-    for (size_t i = 0; i <= static_cast<size_t>(row - system.begin()); ++i)
-      press(mappedInputManager.menuButton(MappedInputManager::Button::Down));
+    for (size_t i = 0; i <= static_cast<size_t>(row - system.begin()); ++i) press(MappedInputManager::Button::Down);
     press(MappedInputManager::Button::Confirm);
     if (editor.simulatorActiveSubmenu() != SettingAction::SystemAdvanced) fail("Cannot open Advanced settings");
     editor.render(std::move(lock));
@@ -4375,7 +4373,7 @@ class SimulatorSmokeTest {
     if (!editor.simulatorOptionPopupActive()) fail("Wi-Fi power picker did not open");
     editor.render(std::move(lock));
     captureStatusBarScreen("wifi-power-options");
-    for (int i = 0; i < 2; ++i) press(mappedInputManager.menuButton(MappedInputManager::Button::Down));
+    for (int i = 0; i < 2; ++i) press(MappedInputManager::Button::Down);
     mappedInputManager.simulatorInjectPress(MappedInputManager::Button::Confirm);
     editor.loop();
     mappedInputManager.simulatorClearInputFrame();
@@ -4545,8 +4543,7 @@ class SimulatorSmokeTest {
     if (editor.simulatorCategoryIndex() != 2) fail("Cannot reach Controls for tilt preference");
     const auto row = std::find_if(controls.begin(), controls.end(),
                                   [](const SettingInfo& setting) { return settingKeyIs(setting, "tiltNextPageOnly"); });
-    for (size_t i = 0; i <= static_cast<size_t>(row - controls.begin()); ++i)
-      press(mappedInputManager.menuButton(MappedInputManager::Button::Down));
+    for (size_t i = 0; i <= static_cast<size_t>(row - controls.begin()); ++i) press(MappedInputManager::Button::Down);
     editor.render(std::move(lock));
     captureStatusBarScreen("tilt-next-page-only-off");
     press(MappedInputManager::Button::Confirm);
@@ -4557,12 +4554,12 @@ class SimulatorSmokeTest {
     if (!SETTINGS.loadFromFile() || SETTINGS.tiltNextPageOnly != 1)
       fail("Controls row did not persist tilt preference");
     // Exercise the real sensitivity picker and its persisted selection.
-    press(mappedInputManager.menuButton(MappedInputManager::Button::Up));
+    press(MappedInputManager::Button::Up);
     press(MappedInputManager::Button::Confirm);
     if (!editor.simulatorOptionPopupActive()) fail("Tilt sensitivity picker did not open");
     editor.render(std::move(lock));
     captureStatusBarScreen("tilt-sensitivity-options");
-    press(mappedInputManager.menuButton(MappedInputManager::Button::Down));
+    press(MappedInputManager::Button::Down);
     mappedInputManager.simulatorInjectPress(MappedInputManager::Button::Confirm);
     editor.loop();
     mappedInputManager.simulatorClearInputFrame();
@@ -4635,7 +4632,7 @@ class SimulatorSmokeTest {
       });
       if (gestureMenu == controls.end()) fail("Taps & Gestures submenu missing");
       for (size_t i = 0; i <= static_cast<size_t>(gestureMenu - controls.begin()); ++i) {
-        press(mappedInputManager.menuButton(MappedInputManager::Button::Down));
+        press(MappedInputManager::Button::Down);
       }
       press(MappedInputManager::Button::Confirm);
       if (editor.simulatorActiveSubmenu() != SettingAction::ControlsTapsGestures)
@@ -4656,8 +4653,7 @@ class SimulatorSmokeTest {
       if (hold == gestures.end() || hold->enumValues.size() <= CrossPointSettings::WORD_HOLD_ASK ||
           hold->enumValues[CrossPointSettings::WORD_HOLD_ASK] != StrId::STR_ASK)
         fail("Missing Ask option for long-press text");
-      for (int i = 0; i < std::distance(gestures.begin(), hold); ++i)
-        press(mappedInputManager.menuButton(MappedInputManager::Button::Down));
+      for (int i = 0; i < std::distance(gestures.begin(), hold); ++i) press(MappedInputManager::Button::Down);
       press(MappedInputManager::Button::Confirm);
       if (!editor.simulatorOptionPopupActive()) fail("Long-press text picker unavailable");
       editor.render(std::move(editorLock));
@@ -6717,8 +6713,7 @@ class SimulatorSmokeTest {
           return setting.action == SettingAction::ScreenCalibration;
         });
         if (it == settings.end()) fail("Calibration missing from Display Settings");
-        for (auto i = settings.begin(); i <= it; ++i)
-          addTap(mappedInputManager.menuButton(MappedInputManager::Button::Down));
+        for (auto i = settings.begin(); i <= it; ++i) addTap(MappedInputManager::Button::Down);
         addTap(MappedInputManager::Button::Confirm);
         inputScript.push_back(render("Calibration opened from Settings", 4));
         inputScript.push_back(assertActivity("ScreenCalibration"));
@@ -7164,8 +7159,8 @@ class SimulatorSmokeTest {
           fail("English must offer Install Languages, not Update");
         if (notes->simulatorPageCount() < 1) fail("What's New has no pages");
         if (notes->simulatorPageCount() > 1) {
-          addTap(mappedInputManager.menuButton(MappedInputManager::Button::Down));
-          addTap(mappedInputManager.menuButton(MappedInputManager::Button::Up));
+          addTap(MappedInputManager::Button::Down);
+          addTap(MappedInputManager::Button::Up);
         }
         inputScript.push_back(render("What's New over Home", 4));
         releaseNotesPhase = 1;
@@ -7201,9 +7196,8 @@ class SimulatorSmokeTest {
           fail("Release Notes row is not directly above About");
         for (int i = 0; i < 3; ++i) addTap(MappedInputManager::Button::Confirm);
         inputScript.push_back(render("Release Notes System tab", 3));
-        for (size_t i = 0; i < settings.size(); ++i)
-          addTap(mappedInputManager.menuButton(MappedInputManager::Button::Down));
-        addTap(mappedInputManager.menuButton(MappedInputManager::Button::Up));
+        for (size_t i = 0; i < settings.size(); ++i) addTap(MappedInputManager::Button::Down);
+        addTap(MappedInputManager::Button::Up);
         addTap(MappedInputManager::Button::Confirm);
         inputScript.push_back(render("Release Notes opened from Settings", 4));
         inputScript.push_back(assertActivity("ReleaseNotes"));
@@ -7336,7 +7330,7 @@ class SimulatorSmokeTest {
       case 20: {
         auto& notes = currentReleaseNotes();
         if (notes.simulatorPage() + 1 < notes.simulatorPageCount()) {
-          addTap(mappedInputManager.menuButton(MappedInputManager::Button::Down));
+          addTap(MappedInputManager::Button::Down);
           inputScript.push_back(render("What's New landscape next page", 3));
           releaseNotesPhase = 21;
           break;
@@ -7495,8 +7489,7 @@ class SimulatorSmokeTest {
         if (settings.back().action != SettingAction::About) fail("About missing from System");
         for (int i = 0; i < 3; ++i) addTap(MappedInputManager::Button::Confirm);
         inputScript.push_back(render("About System tab", 3));
-        for (size_t i = 0; i < settings.size(); ++i)
-          addTap(mappedInputManager.menuButton(MappedInputManager::Button::Down));
+        for (size_t i = 0; i < settings.size(); ++i) addTap(MappedInputManager::Button::Down);
         inputScript.push_back(assertSettingsNavigation(3, static_cast<int>(settings.size())));
         addTap(MappedInputManager::Button::Confirm);
         inputScript.push_back(render("About opened from Settings", 4));
@@ -7549,7 +7542,7 @@ class SimulatorSmokeTest {
                 std::min(about->simulatorVisibleRows(), about->simulatorRowCount() - about->simulatorVisibleRows()))
           fail("About Down skipped or repeated a page");
         // Repeated paging must reach the last diagnostic and clamp at the end.
-        for (int i = 0; i < 30; ++i) addTap(MappedInputManager::Button::Right);
+        for (int i = 0; i < 30; ++i) addTap(MappedInputManager::Button::Down);
         inputScript.push_back(render("About last page", 3));
         inputScript.push_back(assertActivity("About"));
         break;
@@ -7651,13 +7644,13 @@ class SimulatorSmokeTest {
   void supportSelectScope(int scope) {
     auto* about = dynamic_cast<AboutActivity*>(activityManager.simulatorCurrentActivity());
     if (!about || !about->simulatorScopePopupActive()) fail("Support scope popup missing");
-    for (int i = 0; i < scope; ++i) addTap(mappedInputManager.menuButton(MappedInputManager::Button::Down));
+    for (int i = 0; i < scope; ++i) addTap(MappedInputManager::Button::Down);
     addTap(MappedInputManager::Button::Confirm);
     inputScript.push_back(render("Support scope confirmation", 4));
     inputScript.push_back(assertActivity("Confirmation"));
   }
   void supportConfirmWrite() {
-    addTap(mappedInputManager.menuButton(MappedInputManager::Button::Down));
+    addTap(MappedInputManager::Button::Down);
     addTap(MappedInputManager::Button::Confirm);
     inputScript.push_back(render("Support export result", 4));
     inputScript.push_back(assertActivity("About"));
@@ -8158,7 +8151,7 @@ class SimulatorSmokeTest {
           scriptIndex = 0;
           inputCompletionStep = SmokeStep::Done;
           inputScript.push_back(render("Sync settings", 100));
-          for (int i = 0; i < 3; ++i) addTap(mappedInputManager.menuButton(MappedInputManager::Button::Down));
+          for (int i = 0; i < 3; ++i) addTap(MappedInputManager::Button::Down);
           addTap(MappedInputManager::Button::Confirm);
           inputScript.push_back(render("Sync server types", 200));
           step = SmokeStep::ReaderInput;
@@ -8245,14 +8238,13 @@ class SimulatorSmokeTest {
             activityManager.replaceActivity(std::make_unique<KOReaderSettingsActivity>(renderer, mappedInputManager));
             inputScript.push_back(render("Sync Server settings", 10));
             // Up wraps to Send Metadata, then Document Matching.
-            addTap(mappedInputManager.menuButton(MappedInputManager::Button::Up));
-            addTap(mappedInputManager.menuButton(MappedInputManager::Button::Up));
+            addTap(MappedInputManager::Button::Up);
+            addTap(MappedInputManager::Button::Up);
             addTap(MappedInputManager::Button::Confirm);
             inputScript.push_back(render("Document Matching warning", 10));
             inputScript.push_back(assertActivity("Confirmation"));
             // Cancel is selected first; Confirm is the second option.
-            if (std::strcmp(matching, "confirm") == 0)
-              addTap(mappedInputManager.menuButton(MappedInputManager::Button::Down));
+            if (std::strcmp(matching, "confirm") == 0) addTap(MappedInputManager::Button::Down);
             addTap(MappedInputManager::Button::Confirm);
             inputScript.push_back(render("Sync Server after the warning", 10));
             inputScript.push_back(assertActivity("KOReaderSettings"));
@@ -8282,8 +8274,7 @@ class SimulatorSmokeTest {
             if (prepared && !behind) {
               inputScript.push_back(assertActivity("Confirmation"));
               // Stay here is selected first; Continue is the second option.
-              if (std::strcmp(kept, "accept") == 0)
-                addTap(mappedInputManager.menuButton(MappedInputManager::Button::Down));
+              if (std::strcmp(kept, "accept") == 0) addTap(MappedInputManager::Button::Down);
               addTap(MappedInputManager::Button::Confirm);
               inputScript.push_back(render("Reader after the kept position choice", 80));
             }
@@ -8367,7 +8358,7 @@ class SimulatorSmokeTest {
               addTap(MappedInputManager::Button::Confirm);
               inputScript.push_back(render("Sync Reading Stats confirmation", 5));
               inputScript.push_back(assertActivity("Confirmation"));
-              addTap(mappedInputManager.menuButton(MappedInputManager::Button::Down));
+              addTap(MappedInputManager::Button::Down);
               addTap(MappedInputManager::Button::Confirm);
               inputScript.push_back(render("Sync Reading Stats from Reading Stats", 100));
               inputScript.push_back(assertActivity("StatsUpload"));
@@ -9301,7 +9292,7 @@ class SimulatorSmokeTest {
           addTap(B::Confirm);
           inputScript.push_back(render("Menu navigation picker", 3));
           inputScript.push_back({ScriptActionType::CaptureMenuNavigation, down, "menu-navigation-picker", 0, 0, 0});
-          addTap(B::Right);
+          addTap(B::Down);
           inputScript.push_back(render("Legacy navigation note", 3));
           inputScript.push_back(
               {ScriptActionType::CaptureMenuNavigation, down, "menu-navigation-picker-legacy", 0, 0, 0});
@@ -9701,7 +9692,7 @@ class SimulatorSmokeTest {
         {ScriptActionType::RestoreChapterShortcuts, MappedInputManager::Button::Power, nullptr, 0, 0, 0});
 
     const int turns = pageTurnCount();
-    const auto menuDown = mappedInputManager.menuButton(MappedInputManager::Button::Down);
+    const auto menuDown = MappedInputManager::Button::Down;
     for (int i = 0; i < turns; i++) {
       addTap(MappedInputManager::Button::PageForward);
       inputScript.push_back(render("Reader after page forward", 4));
@@ -9726,7 +9717,7 @@ class SimulatorSmokeTest {
     inputScript.push_back(
         {ScriptActionType::CaptureMenuNavigation, menuDown, "menu-navigation-reader-controls", 0, 0, 0});
     addTap(B::Confirm);
-    addTap(B::Right);
+    addTap(B::Down);  // popups move with the side buttons
     addTap(B::Confirm);
     inputScript.push_back(
         {ScriptActionType::AssertMenuNavigation, menuDown, nullptr, 0, CrossPointSettings::MENU_NAV_CLASSIC, 0});
@@ -9753,7 +9744,7 @@ class SimulatorSmokeTest {
     inputScript.push_back(assertActivity("ControlsOptions"));
     for (int i = 1; i < controlsCount; ++i) addTap(B::Down);
     addTap(B::Confirm);
-    addTap(B::Left);
+    addTap(B::Up);
     addTap(B::Confirm);
     inputScript.push_back(
         {ScriptActionType::AssertMenuNavigation, menuDown, nullptr, 0, CrossPointSettings::MENU_NAV_DIRECTIONAL, 0});

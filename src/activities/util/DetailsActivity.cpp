@@ -138,8 +138,7 @@ void DetailsActivity::render(RenderLock&&) {
     renderer.drawText(UI_10_FONT_ID, body.x, body.y + i * lineHeight, lines[i].c_str());
   const char* labels[] = {spec.actionLabel.c_str()};
   TouchActionButtons::draw(renderer, actions, labels, 0, -1, UI_10_FONT_ID);
-  const auto hints =
-      mappedInput.mapLabels(tr(STR_BACK), spec.actionLabel.c_str(), tr(STR_PREV_PAGE), tr(STR_NEXT_PAGE));
+  const auto hints = mappedInput.mapLabels(tr(STR_BACK), spec.actionLabel.c_str(), nullptr, nullptr);
   GUI.drawButtonHints(renderer, hints.btn1, hints.btn2, hints.btn3, hints.btn4);
   renderer.displayBuffer();
 }

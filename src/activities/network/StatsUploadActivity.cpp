@@ -1608,8 +1608,7 @@ void StatsUploadActivity::loop() {
   if (state == State::Done && !failures.empty()) {
     // Scroll the failure list: buttons, or a swipe like other touch lists.
     const auto swipe = mappedInput.wasSwipe();
-    if ((swipe == MappedInputManager::SwipeDir::Up || mappedInput.wasPressed(MappedInputManager::Button::Down) ||
-         mappedInput.wasPressed(MappedInputManager::Button::Right)) &&
+    if ((swipe == MappedInputManager::SwipeDir::Up || mappedInput.wasPressed(MappedInputManager::Button::Down)) &&
         failuresBelow) {
       {
         RenderLock lock(*this);
@@ -1618,8 +1617,7 @@ void StatsUploadActivity::loop() {
       requestUpdate();
       return;
     }
-    if ((swipe == MappedInputManager::SwipeDir::Down || mappedInput.wasPressed(MappedInputManager::Button::Up) ||
-         mappedInput.wasPressed(MappedInputManager::Button::Left)) &&
+    if ((swipe == MappedInputManager::SwipeDir::Down || mappedInput.wasPressed(MappedInputManager::Button::Up)) &&
         failureScroll > 0) {
       {
         RenderLock lock(*this);
@@ -1817,9 +1815,8 @@ void StatsUploadActivity::render(RenderLock&&) {
   }
   // Mid-run, Back leaves the whole sync rather than one book or screen. When
   // done, Confirm also leaves, but a second Back hint would only repeat the first.
-  const auto labels = mappedInput.mapLabels(
-      mappedInput.withBackArrow(running ? tr(STR_EXIT) : tr(STR_BACK)), state == State::Done ? "" : action,
-      listFailures && failureScroll > 0 ? tr(STR_DIR_UP) : "", listFailures && failuresBelow ? tr(STR_DIR_DOWN) : "");
+  const auto labels = mappedInput.mapLabels(mappedInput.withBackArrow(running ? tr(STR_EXIT) : tr(STR_BACK)),
+                                            state == State::Done ? "" : action, nullptr, nullptr);
   GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
   renderer.displayBuffer();
 }

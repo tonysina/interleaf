@@ -378,7 +378,7 @@ void ReleaseNotesActivity::render(RenderLock&&) {
     TouchActionButtons::draw(renderer, actionLayout(renderer, true, actionCount()), labels, 0, 0, UI_10_FONT_ID);
     const auto hints =
         mappedInput.mapLabels(mappedInput.withBackArrow(mode == Mode::FirstRun ? tr(STR_DONE) : tr(STR_BACK)),
-                              tr(STR_CONFIRM), tr(STR_DIR_UP), tr(STR_DIR_DOWN));
+                              tr(STR_CONFIRM), nullptr, nullptr);
     GUI.drawButtonHints(renderer, hints.btn1, hints.btn2, hints.btn3, hints.btn4);
   }
 

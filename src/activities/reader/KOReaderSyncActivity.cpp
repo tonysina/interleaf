@@ -1055,7 +1055,7 @@ void KOReaderSyncActivity::render(RenderLock&&) {
 
     // Bottom button hints. In a bulk sync Back leaves the whole sync, not this book.
     const auto labels = mappedInput.mapLabels(mappedInput.withBackArrow(folderSync ? tr(STR_EXIT) : tr(STR_BACK)),
-                                              tr(STR_SELECT), tr(STR_DIR_UP), tr(STR_DIR_DOWN));
+                                              tr(STR_SELECT), nullptr, nullptr);
     GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4, true);
     renderer.displayBuffer(HalDisplay::FAST_REFRESH);
     return;
@@ -1227,12 +1227,10 @@ void KOReaderSyncActivity::loop() {
     }
 
     // Navigate options
-    if (mappedInput.wasReleased(MappedInputManager::Button::Up) ||
-        mappedInput.wasReleased(MappedInputManager::Button::Left)) {
+    if (mappedInput.wasReleased(MappedInputManager::Button::Up)) {
       selectedOption = (selectedOption + optionCount - 1) % optionCount;
       requestUpdate();
-    } else if (mappedInput.wasReleased(MappedInputManager::Button::Down) ||
-               mappedInput.wasReleased(MappedInputManager::Button::Right)) {
+    } else if (mappedInput.wasReleased(MappedInputManager::Button::Down)) {
       selectedOption = (selectedOption + 1) % optionCount;
       requestUpdate();
     }

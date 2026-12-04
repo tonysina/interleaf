@@ -1243,9 +1243,7 @@ void FontDownloadActivity::render(RenderLock&&) {
                                : isSelectedFamilyDeletable()    ? tr(STR_DELETE)
                                : isUpdateAllRow(selectedIndex_) ? tr(STR_UPDATE)
                                                                 : tr(STR_DOWNLOAD);
-    const auto labels = mappedInput.mapLabels(mappedInput.withBackArrow(tr(STR_BACK)), confirmLabel,
-                                              manifestFamilyCount_ == 0 ? "" : tr(STR_DIR_UP),
-                                              manifestFamilyCount_ == 0 ? "" : tr(STR_DIR_DOWN));
+    const auto labels = mappedInput.mapLabels(mappedInput.withBackArrow(tr(STR_BACK)), confirmLabel, nullptr, nullptr);
     GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
   } else if (state_ == DOWNLOADING) {
     const char* familyName = activeDownloadFamilyName_.empty() ? "" : activeDownloadFamilyName_.c_str();
