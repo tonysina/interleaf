@@ -13,15 +13,15 @@
 // message to show when refused or failed, nullptr on success. Used by the list and by the editor (Ctrl+N).
 const char* noteRenameOnCard(const char* oldName, const char* title, char* newName, size_t newLen);
 
-// Root activity of the keyboard boot target (Notes mode): the notes list
-// (newest first, "New note", open) and a Keyboard tab for pairing; holding the side
-// rocker switches tab. Both are FreeInkUI lists like Settings and Library. The
-// Bluetooth radio is owned here; the editor receives a pointer.
-// Back on the list leaves the mode (silent restart to home).
+// Root activity of the keyboard boot target (Notes mode): the notes list (a Keyboard row
+// with the keyboard's state, "New note", the notes newest first) and the Keyboard page the
+// Keyboard row opens (pairing). No tabs (PLAN phase 9). Both are FreeInkUI lists like
+// Settings and Library. The Bluetooth radio is owned here; the editor receives a pointer.
+// Back on the keyboard page returns to the list; Back on the list leaves the mode (silent restart to home).
 class NotesActivity final : public UiListActivity {
  public:
-  NotesActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, const bool openKeyboardTab = false)
-      : UiListActivity("Notes", renderer, mappedInput), tab(openKeyboardTab ? Tab::Keyboard : Tab::Notes) {}
+  NotesActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, const bool openKeyboardPage = false)
+      : UiListActivity("Notes", renderer, mappedInput), page(openKeyboardPage ? Page::Keyboard : Page::Notes) {}
 
   void onEnter() override;
   void onExit() override;
@@ -40,7 +40,7 @@ class NotesActivity final : public UiListActivity {
   void drawFooter() override;
 
  private:
-  enum class Tab : uint8_t { Notes, Keyboard };
+  enum class Page : uint8_t { Notes, Keyboard };
 
   static constexpr int kMaxNotes = 48;
   static constexpr uint32_t kScanMs = 30000;
@@ -54,6 +54,9 @@ class NotesActivity final : public UiListActivity {
   int foundDeviceIndex(int k) const;
   bool pairingBusy() const;
   int selectableCount() const;
+  // Notes page rows: [Keyboard] (not in selection mode), New note (Delete in selection mode), then the notes.
+  int newNoteRow() const { return page == Page::Notes && !selecting ? 1 : 0; }
+  int noteForRow(int row) const { return row - newNoteRow() - 1; }  // -1 or less: not a note row
   bool hasHeader() const;
   int listIndexFor(int row) const;
   void statusValue(char* out, size_t len) const;
@@ -75,15 +78,15 @@ class NotesActivity final : public UiListActivity {
   void connectTo(const char* addr);
   bool isConnectedRow(int index) const;  // paired row `index` is the connected keyboard
   void confirmForget(const std::string& addr, const std::string& name);
-  void setTab(Tab t);
+  void setPage(Page p);
   void setFocus(int f);
 
   void handleStartState();
   void leaveMode();
 
   std::unique_ptr<keyboardradio::Radio> radio;
-  Tab tab = Tab::Notes;
-  int focus = 1;  // 0 = tab band, 1.. = rows (Settings' scheme); starts on the first row
+  Page page = Page::Notes;
+  int focus = 1;  // 1.. = rows; starts on the first row
   bool radioReady = false;
   bool startFailed = false;
 
@@ -92,8 +95,7 @@ class NotesActivity final : public UiListActivity {
   // Selection mode ("Select notes"): row 0 is Delete, note rows carry tick boxes.
   bool selecting = false;
   bool ticked[kMaxNotes] = {};
-  bool holdHandled = false;        // the held Select opened the popup; its release is not an Open
-  bool rockerHoldHandled = false;  // the held rocker switched tab; its release does not move
+  bool holdHandled = false;  // the held Select opened the popup; its release is not an Open
 
   // Radio status surfaced by render; mirrors 4b's KeyboardActivity.
   uint32_t passkey = 0;

@@ -40,9 +40,6 @@ namespace fui = freeink::ui;
 namespace {
 constexpr uint32_t kReconnectGiveUpMs = 20000;
 constexpr unsigned long kHoldMs = 1000;  // the Library's hold for a row's action popup (GO_HOME_MS)
-// Rocker hold that switches tab: the reader's rocker hold (ReaderUtils::SKIP_HOLD_MS, chapter skip), so one
-// hold length serves the rocker everywhere. Past the 500 ms the old classic scheme used to flip tabs.
-constexpr unsigned long kTabHoldMs = 600;
 }  // namespace
 
 void NotesActivity::onEnter() {
@@ -152,7 +149,7 @@ void NotesActivity::handleStartState() {
   if (radioReady || startFailed || !radio) return;
   if (radio->isRunning()) {
     radioReady = true;
-    // Any paired keyboard reconnects on its own; scanning happens only on the Keyboard tab.
+    // Any paired keyboard reconnects on its own; scanning happens only on the Keyboard page.
     if (!noReconnect && radio->armBondedReconnect()) reconnectArmedMs = millis();
     requestUpdate();
   } else if (radio->startFailed()) {
@@ -241,10 +238,10 @@ void NotesActivity::openNoteFile(int index) {
 int NotesActivity::tickedCount() const { return static_cast<int>(std::count(ticked, ticked + noteCount, true)); }
 
 void NotesActivity::setSelecting(const bool on) {
+  const int note = noteForRow(focus - 1);  // stay on this note: the Keyboard row comes and goes with the mode
   selecting = on;
   std::fill(std::begin(ticked), std::end(ticked), false);
-  if (focus == 0) setFocus(1);  // selection mode has no tab band
-  requestUpdate();
+  setFocus(note >= 0 ? newNoteRow() + 2 + note : 1);
 }
 
 // More... for one note: Delete, Select notes, Cancel (Rename is button 3).
@@ -349,7 +346,7 @@ void NotesActivity::deleteTicked() {
   if (failed > 0) std::snprintf(statusMsg, sizeof(statusMsg), "%s", tr(STR_NOTE_DELETE_FAILED));
   LOG_INF("NOTES", "[MEM] list after delete: free=%u maxAlloc=%u", static_cast<uint32_t>(ESP.getFreeHeap()),
           static_cast<uint32_t>(ESP.getMaxAllocHeap()));
-  setFocus(std::min(std::max(focus, 1), selectableCount()));
+  setFocus(std::min(focus, selectableCount()));
 }
 
 // The app's text entry (the Library's Rename); a connected Bluetooth keyboard types into it as well.
@@ -421,7 +418,7 @@ void NotesActivity::renameNote(const int idx, const std::string& title) {
   LOG_INF("NOTES", "[MEM] list after rename: free=%u maxAlloc=%u", static_cast<uint32_t>(ESP.getFreeHeap()),
           static_cast<uint32_t>(ESP.getMaxAllocHeap()));
   for (int i = 0; i < noteCount; ++i) {
-    if (std::strcmp(notes[i].filename, newName) == 0) setFocus(i + 2);  // follow the note to its new place
+    if (std::strcmp(notes[i].filename, newName) == 0) setFocus(newNoteRow() + i + 2);  // follow the note
   }
 }
 
@@ -457,69 +454,68 @@ int NotesActivity::foundDeviceIndex(const int k) const {
 }
 
 bool NotesActivity::pairingBusy() const {
-  return tab == Tab::Keyboard && radio && (radio->isConnecting() || passkeyPending);
+  return page == Page::Keyboard && radio && (radio->isConnecting() || passkeyPending);
 }
 
 // Selectable rows (what the focus ring walks); the "All Notes" header is a list item but not a row.
 int NotesActivity::selectableCount() const {
   if (!radio || startFailed) return 0;
-  return tab == Tab::Keyboard ? pairedRows() + foundRows() + 1 : 1 + noteCount;
+  return page == Page::Keyboard ? pairedRows() + foundRows() + 1 : newNoteRow() + 1 + noteCount;
 }
 
-bool NotesActivity::hasHeader() const { return tab == Tab::Notes && noteCount > 0 && radio && !startFailed; }
+bool NotesActivity::hasHeader() const { return page == Page::Notes && noteCount > 0 && radio && !startFailed; }
 
 // List items: the rows plus the header (right after "New note") when it is shown.
 int NotesActivity::listCount() const { return selectableCount() + (hasHeader() ? 1 : 0); }
 
 // List index of a selectable row.
-int NotesActivity::listIndexFor(const int row) const { return hasHeader() && row >= 1 ? row + 1 : row; }
+int NotesActivity::listIndexFor(const int row) const { return hasHeader() && row > newNoteRow() ? row + 1 : row; }
 
 void NotesActivity::onRowAction(const fui::ActionEvent& event) {
   if (event.value < 0 || event.value >= selectableCount()) return;
   setFocus(event.value + 1);  // actionValue is the row, not the list index
   if (event.longPress) {
-    if (tab == Tab::Notes && !selecting && radioReady && event.value >= 1) showNoteMenu(event.value - 1, false);
+    if (page == Page::Notes && !selecting && radioReady && noteForRow(event.value) >= 0)
+      showNoteMenu(noteForRow(event.value), false);
     return;
   }
   activateIndex(event.value);
 }
 
-const char* NotesActivity::headerTitle() const { return tr(STR_NOTES); }
+const char* NotesActivity::headerTitle() const {
+  return page == Page::Keyboard ? tr(STR_BT_TAB_KEYBOARD) : tr(STR_NOTES);
+}
 
-// Focus ring like Settings: 0 is the tab band, 1..selectableCount() are the rows.
+// Focus: 1..selectableCount() are the rows.
 void NotesActivity::setFocus(const int f) {
   focus = f;
-  auto& n = activeNav();
-  if (f == 0) {
-    n.reset();
-    n.selected.store(-1);
-  } else {
-    n.requestSelection(listIndexFor(f - 1));
-  }
+  activeNav().requestSelection(listIndexFor(f - 1));
   requestUpdate();
 }
 
-void NotesActivity::setTab(const Tab t) {
-  if (t == tab) return;
-  tab = t;
-  LOG_DBG("NOTES", "Tab: %s", t == Tab::Keyboard ? "Keyboard" : "Notes");
+void NotesActivity::setPage(const Page p) {
+  if (p == page) return;
+  page = p;
+  LOG_DBG("NOTES", "Page: %s", p == Page::Keyboard ? "Keyboard" : "Notes");
   connectFailed = false;
   activeNav().reset();
-  if (t == Tab::Notes && radio) {
-    radio->scan(0);  // scanning runs only on the Keyboard tab
+  if (p == Page::Notes && radio) {
+    radio->scan(0);  // scanning runs only on the Keyboard page
     if (!noReconnect && !radio->isConnected() && radio->armBondedReconnect()) reconnectArmedMs = millis();
   }
-  setFocus(focus == 0 ? 0 : 1);  // from the tab row stay on it; from a row (rocker hold) go to the first row
+  setFocus(1);  // the Keyboard page's first keyboard; back on the list, the Keyboard row it came from
 }
 
 void NotesActivity::onBackButton() {
   if (!radio || startFailed) {
     leaveMode();
   } else if (pairingBusy()) {
-    radio->disconnect();  // cancel the attempt, stay on the Keyboard tab
+    radio->disconnect();  // cancel the attempt, stay on the Keyboard page
     passkeyPending = false;
     wasConnecting = false;  // a cancel is not a failure: no "Could not connect"
     requestUpdate();
+  } else if (page == Page::Keyboard) {
+    setPage(Page::Notes);
   } else {
     leaveMode();
   }
@@ -535,11 +531,11 @@ bool NotesActivity::handleButtons() {
     return true;
   }
   // Hold Select on a note opens its action popup, as the Library does for a book.
-  if (!holdHandled && radioReady && !startFailed && tab == Tab::Notes && !selecting && focus >= 2 &&
+  if (!holdHandled && radioReady && !startFailed && page == Page::Notes && !selecting && noteForRow(focus - 1) >= 0 &&
       focus <= selectableCount() && mappedInput.isPressed(MappedInputManager::Button::Confirm) &&
       mappedInput.getHeldTime() >= kHoldMs) {
     holdHandled = true;
-    showNoteMenu(focus - 2, true);
+    showNoteMenu(noteForRow(focus - 1), true);
     return true;
   }
   if (mappedInput.wasReleased(MappedInputManager::Button::Confirm)) {
@@ -548,11 +544,7 @@ bool NotesActivity::handleButtons() {
       return true;
     }
     if (!radioReady || startFailed || pairingBusy()) return true;
-    if (focus == 0 && !selecting) {
-      setTab(tab == Tab::Notes ? Tab::Keyboard : Tab::Notes);  // tab row: button 2 = next tab
-    } else if (focus >= 1 && focus <= selectableCount()) {
-      activateIndex(focus - 1);
-    }
+    if (focus >= 1 && focus <= selectableCount()) activateIndex(focus - 1);
     return true;
   }
   // Option C: button 3 is the row's other action, button 4 More... (labels in drawFooter).
@@ -569,69 +561,53 @@ bool NotesActivity::handleButtons() {
 }
 
 void NotesActivity::thirdAction(const int index) {
-  if (tab == Tab::Keyboard) {
+  if (page == Page::Keyboard) {
     if (index >= pairedRows()) return;
     const auto b = radio->bonded(static_cast<uint8_t>(index));  // copy: the radio reuses its buffer
     confirmForget(b.addr, b.name);
   } else if (selecting) {
     confirmDeleteTicked();  // does nothing with no ticks
-  } else if (index >= 1 && index <= noteCount) {
-    startRename(index - 1);
+  } else if (noteForRow(index) >= 0) {
+    startRename(noteForRow(index));
   }
 }
 
 void NotesActivity::moreAction(const int index) {
-  if (tab == Tab::Notes && !selecting && index >= 1 && index <= noteCount) showNoteMenu(index - 1, false);
+  if (page == Page::Notes && !selecting && noteForRow(index) >= 0) showNoteMenu(noteForRow(index), false);
 }
 
-// Tabs (every tabbed screen): the tab row is a stop at the top of the list, so a rocker tap moves onto it and off it;
-// there button 2 switches tab. Holding the rocker switches tab from any row. A tap moves on release, so a hold never
-// moves.
-// Front buttons 3/4 act on the row (handleButtons), so the Menu Navigation setting has nothing to change here.
+// No tabs (PLAN phase 9): the side buttons move through the rows (on release); front buttons 3/4 act on the row
+// (handleButtons), so the Menu Navigation setting has nothing to change here.
 void NotesActivity::navigateButtons() {
   using B = MappedInputManager::Button;
-  const bool held = mappedInput.isPressed(B::Up) || mappedInput.isPressed(B::Down);
-  if (rockerHoldHandled) {
-    if (!held) rockerHoldHandled = false;  // this pass carries the hold's release: not a move
-    return;
-  }
   if (!radioReady || startFailed || pairingBusy()) return;
-  const auto flip = [this] {
-    if (!selecting) setTab(tab == Tab::Notes ? Tab::Keyboard : Tab::Notes);  // selection mode locks the tab
-  };
-  if (keyboardbridge::tabKeyPressed()) {
-    flip();
-    return;
-  }
-  if (held && mappedInput.getHeldTime() >= kTabHoldMs) {
-    rockerHoldHandled = true;
-    flip();
-    return;
-  }
   const bool up = mappedInput.wasReleased(B::Up);
   if (!up && !mappedInput.wasReleased(B::Down)) return;
-  // Stops: the tab row (focus 0), then the rows (focus 1..). Selection mode locks the tab, so it has no tab stop.
-  const int first = selecting ? 1 : 0;
-  const int stops = selectableCount() + 1 - first;
-  const int pos = std::max(focus, first) - first;
-  setFocus(first + (up ? ButtonNavigator::previousIndex(pos, stops) : ButtonNavigator::nextIndex(pos, stops)));
+  const int rows = selectableCount();
+  const int row = std::max(focus, 1) - 1;
+  setFocus(1 + (up ? ButtonNavigator::previousIndex(row, rows) : ButtonNavigator::nextIndex(row, rows)));
 }
 
 void NotesActivity::activateIndex(const int index) {
   if (!radioReady || startFailed) return;
-  if (tab == Tab::Keyboard) {
+  if (page == Page::Keyboard) {
     activatePairingRow(index);
-  } else if (selecting) {
-    if (index == 0) {
+    return;
+  }
+  const int note = noteForRow(index);
+  if (selecting) {
+    if (index == newNoteRow()) {
       confirmDeleteTicked();
-    } else if (index <= noteCount) {
-      ticked[index - 1] = !ticked[index - 1];
+    } else if (note >= 0 && note < noteCount) {
+      ticked[note] = !ticked[note];
       requestUpdate();
     }
   } else if (index == 0) {
+    setPage(Page::Keyboard);  // the Keyboard row
+  } else if (index == newNoteRow()) {
     openNewNote();
-  } else if (index <= noteCount) {
-    openNoteFile(index - 1);
+  } else if (note >= 0 && note < noteCount) {
+    openNoteFile(note);
   }
 }
 
@@ -701,7 +677,7 @@ void NotesActivity::loop() {
     const bool connecting = radio->isConnecting();
     if (!connecting) passkeyPending = false;
 
-    if (radioReady && tab == Tab::Keyboard && !radio->isConnected()) {
+    if (radioReady && page == Page::Keyboard && !radio->isConnected()) {
       if (wasConnecting && !connecting) connectFailed = true;
       // Keep looking for keyboards while nothing is connecting.
       if (!connecting && !radio->isScanning()) radio->scan(kScanMs);
@@ -709,7 +685,7 @@ void NotesActivity::loop() {
     wasConnecting = connecting;
 
     const bool reconnecting = reconnectArmedMs != 0 && millis() - reconnectArmedMs < kReconnectGiveUpMs;
-    const uint32_t sig = static_cast<uint32_t>(tab) | static_cast<uint32_t>(radio->deviceCount()) << 1 |
+    const uint32_t sig = static_cast<uint32_t>(page) | static_cast<uint32_t>(radio->deviceCount()) << 1 |
                          static_cast<uint32_t>(radio->bondedCount()) << 6 | radio->isScanning() << 10 |
                          connecting << 11 | radio->isConnected() << 12 | passkeyPending << 13 | connectFailed << 14 |
                          radioReady << 15 | reconnecting << 16;
@@ -725,9 +701,7 @@ void NotesActivity::loop() {
     }
   }
   const int count = selectableCount();
-  // Keep focus on a row that exists; the tab row (0) is a stop except in selection mode.
-  const int first = selecting ? 1 : 0;
-  if (count > 0 && (focus < first || focus > count)) setFocus(std::clamp(focus, first, count));
+  if (count > 0 && (focus < 1 || focus > count)) setFocus(std::clamp(focus, 1, count));  // keep focus on a row
   UiListActivity::loop();
 }
 
@@ -739,7 +713,7 @@ const char* hint(const char* s) { return s != nullptr && s[0] != '\0' ? s : null
 void NotesActivity::buildScreen(UiScreen& screen) {
   const auto& metrics = UITheme::getInstance().getMetrics();
   const fui::Rect safe = screen.frame().safeRect();
-  // Same layout as Settings: compact header, tab band directly below, then the rows.
+  // Same layout as Settings: compact header, then the rows.
   const Rect header = TouchHeaderBackButton::compactHeaderRect(renderer);
   const int tabTop = std::max<int>(safe.y, header.y + header.height - 1);
   setUiContentMargin(
@@ -747,62 +721,7 @@ void NotesActivity::buildScreen(UiScreen& screen) {
       fui::Insets{static_cast<int16_t>(tabTop), 0, static_cast<int16_t>(UITheme::getButtonHintsReserve(renderer)), 0});
   if (!radio || startFailed) return;  // drawFooter paints the message
 
-  fui::TabItem tabs[2];
-  tabs[0].label = tr(STR_NOTES);
-  tabs[1].label = tr(STR_BT_TAB_KEYBOARD);
-  for (int i = 0; i < 2; ++i) {
-    tabs[i].value = static_cast<int16_t>(i);
-    tabs[i].selected = static_cast<int>(tab) == i;
-  }
-  fui::TabBarProps tabProps;
-  tabProps.tabs = tabs;
-  tabProps.count = 2;
-  tabProps.text = screen.theme().smallText;
-  tabProps.tabInset = fui::Insets{2, 2, 4, 2};
-  tabProps.contentInset = fui::Insets{2, 4, 2, 4};
-  const int16_t tabLineHeight = screen.target().lineHeight(screen.theme().smallText.font);
-  const int16_t preferredTabHeight = static_cast<int16_t>(metrics.tabBarHeight);
-  const int16_t tabBand = preferredTabHeight > tabLineHeight + 10 ? preferredTabHeight : tabLineHeight + 10;
-  // Settings' two-state treatment: band gray and solid pill while the tab band has focus.
-  const bool tabsFocused = focus == 0;
-  const bool borderedTabs = metrics.tabBarAppearance == ThemeTabBarAppearance::BorderedText;
-  const bool roundedRaffTabs = SETTINGS.uiTheme == CrossPointSettings::UI_THEME::ROUNDEDRAFF;
-  tabProps.divider = true;
-  fui::StyleSet tabStyles;
-  if (roundedRaffTabs) {
-    tabStyles.explicitlySet = true;
-    tabStyles.normal.foreground = fui::Paint::solid(fui::Color::Black);
-    tabStyles.selected.background = fui::Paint::solid(tabsFocused ? fui::Color::Black : fui::Color::DarkGray);
-    tabStyles.selected.foreground = fui::Paint::solid(fui::Color::White);
-    tabStyles.selected.radius = 18;
-    tabStyles.focused = tabStyles.selected;
-    tabStyles.active = tabStyles.selected;
-    tabProps.tabStyles = tabStyles;
-  } else if (!borderedTabs) {
-    tabStyles.explicitlySet = true;
-    tabStyles.normal.foreground = fui::Paint::solid(fui::Color::Black);
-    if (tabsFocused) {
-      tabStyles.selected.background = fui::Paint::solid(fui::Color::Black);
-      tabStyles.selected.foreground = fui::Paint::solid(fui::Color::White);
-      tabStyles.selected.radius = screen.theme().listRowRadius;
-    } else {
-      tabStyles.selected.background = fui::Paint::dither(fui::Color::LightGray);
-      tabStyles.selected.foreground = fui::Paint::solid(fui::Color::Black);
-      tabProps.tabInset.bottom = 0;
-      tabProps.selectedUnderline = 2;
-    }
-    tabStyles.focused = tabStyles.selected;
-    tabStyles.active = tabStyles.selected;
-    tabProps.tabStyles = tabStyles;
-  }
-  {
-    const fui::Rect tabRect = screen.takeTop(tabBand);
-    if (!roundedRaffTabs && !borderedTabs && tabsFocused) {
-      screen.target().fill(tabRect, fui::Paint::dither(fui::Color::LightGray));
-    }
-    drawUiTabBar(screen, tabProps, tabRect, metrics.tabBarAppearance);
-    screen.spacer(static_cast<int16_t>(metrics.verticalSpacing));
-  }
+  screen.spacer(static_cast<int16_t>(metrics.verticalSpacing));
   if (pairingBusy()) return;  // drawFooter paints the progress panel
 
   const int count = selectableCount();
@@ -812,7 +731,7 @@ void NotesActivity::buildScreen(UiScreen& screen) {
   items.reserve(count + 1);
   std::string headerLabel;
   char buf[64];
-  if (tab == Tab::Keyboard) {
+  if (page == Page::Keyboard) {
     const int paired = pairedRows();
     const int found = foundRows();
     for (int i = 0; i < count; ++i) {
@@ -828,16 +747,22 @@ void NotesActivity::buildScreen(UiScreen& screen) {
     }
   } else {
     for (int i = 0; i < count; ++i) {
-      if (i == 0) {
+      if (i < newNoteRow()) {  // the Keyboard row: the connected keyboard, or that none is
+        labels[i] = tr(STR_BT_TAB_KEYBOARD);
+        values[i] = connName[0] != '\0' ? connName : tr(STR_BT_NOT_CONNECTED);
+        continue;
+      }
+      if (i == newNoteRow()) {
         labels[i] = selecting ? tr(STR_DELETE) : tr(STR_NEW_NOTE);
         continue;
       }
-      note::filenameToTitle(notes[i - 1].filename, buf, sizeof(buf));
+      const int n = noteForRow(i);
+      note::filenameToTitle(notes[n].filename, buf, sizeof(buf));
       labels[i] = buf;
-      const char* dot = std::strrchr(notes[i - 1].filename, '.');
+      const char* dot = std::strrchr(notes[n].filename, '.');
       const bool markdown = dot != nullptr && ::strcasecmp(dot, ".md") == 0;
       if (markdown) values[i] = tr(STR_NOTE_MD_TAG);  // Markdown notes are tagged; .txt notes show only the date
-      const uint16_t date = static_cast<uint16_t>(notes[i - 1].modTime >> 16);
+      const uint16_t date = static_cast<uint16_t>(notes[n].modTime >> 16);
       if (date == 0) continue;
       const char sep = SETTINGS.dateSeparator == CrossPointSettings::DATE_SEPARATOR_PERIOD   ? '.'
                        : SETTINGS.dateSeparator == CrossPointSettings::DATE_SEPARATOR_HYPHEN ? '-'
@@ -853,18 +778,19 @@ void NotesActivity::buildScreen(UiScreen& screen) {
     fui::ListItem item;
     item.label = labels[i].c_str();
     if (!values[i].empty()) item.value = values[i].c_str();
-    if (tab == Tab::Notes) {
-      item.icon = i > 0       ? listIconFor(UIIcon::Text, 24)
-                  : selecting ? fui::bitmapFromIcon(icon_trash_2_24)
-                              : fui::bitmapFromIcon(icon_notebook_pen_24);
-      if (selecting && i > 0) {
+    if (page == Page::Notes) {
+      item.icon = i < newNoteRow()   ? fui::bitmapFromIcon(icon_keyboard_24)
+                  : i > newNoteRow() ? listIconFor(UIIcon::Text, 24)
+                  : selecting        ? fui::bitmapFromIcon(icon_trash_2_24)
+                                     : fui::bitmapFromIcon(icon_notebook_pen_24);
+      if (selecting && i > newNoteRow()) {
         item.toggle = true;  // tick box (syncListViewport draws toggles as checkboxes)
-        item.toggleChecked = ticked[i - 1];
+        item.toggleChecked = ticked[noteForRow(i)];
       }
     }
     item.actionValue = static_cast<int16_t>(i);
     items.push_back(item);
-    if (i == 0 && hasHeader()) {
+    if (i == newNoteRow() && hasHeader()) {
       fui::ListItem sectionHeader;  // Settings-style section header between New note and the notes
       sectionHeader.label = uiListSectionHeaderLabel(headerLabel, tr(STR_ALL_NOTES));
       sectionHeader.isHeader = true;
@@ -877,7 +803,8 @@ void NotesActivity::buildScreen(UiScreen& screen) {
   props.count = static_cast<uint16_t>(items.size());
   props.action = ACTION_ROW;
   // Physical buttons stay in loop(); a long press on a note opens its popup.
-  props.inputMask = static_cast<uint16_t>(tab == Tab::Notes ? fui::InputTouch | fui::InputLongPress : fui::InputTouch);
+  props.inputMask =
+      static_cast<uint16_t>(page == Page::Notes ? fui::InputTouch | fui::InputLongPress : fui::InputTouch);
   props.valueInset = 8;
   props.labelText = screen.theme().bodyText;
   props.headerText = screen.theme().bodyText;
@@ -911,7 +838,7 @@ void NotesActivity::drawFooter() {
   const int statusY =
       pageH - metrics.buttonHintsHeight - metrics.verticalSpacing - renderer.getLineHeight(UI_10_FONT_ID);
   const char* confirm = "";
-  const char* back = tr(STR_EXIT);
+  const char* back = page == Page::Keyboard ? tr(STR_BACK) : tr(STR_EXIT);
   const char* third = nullptr;  // option C: button 3 = the row's other action, 4 = More...
   const char* more = nullptr;
 
@@ -935,8 +862,7 @@ void NotesActivity::drawFooter() {
       renderer.drawCenteredText(UI_12_FONT_ID, mid - lineH, tr(STR_CONNECTING), true, EpdFontFamily::BOLD);
     }
   } else {
-    const bool onTabRow = focus == 0 && !selecting;
-    if (tab == Tab::Notes && noteCount == 0) {
+    if (page == Page::Notes && noteCount == 0) {
       // Empty state: what to do next; with no keyboard paired, where to pair one first.
       const int lineH = renderer.getLineHeight(UI_10_FONT_ID);
       renderer.drawCenteredText(UI_12_FONT_ID, mid - lineH, tr(STR_NO_NOTES), true, EpdFontFamily::BOLD);
@@ -946,12 +872,12 @@ void NotesActivity::drawFooter() {
     if (selecting) {
       back = tr(STR_CANCEL);
       const bool anyTicked = tickedCount() > 0;
-      confirm = focus <= 1 ? (anyTicked ? tr(STR_DELETE) : "") : tr(STR_TOGGLE);
+      confirm = focus - 1 == newNoteRow() ? (anyTicked ? tr(STR_DELETE) : "") : tr(STR_TOGGLE);
       if (anyTicked) third = tr(STR_DELETE);
       if (statusMsg[0] != '\0') renderer.drawText(UI_10_FONT_ID, x, statusY, statusMsg);
-    } else if (tab == Tab::Notes) {
-      confirm = focus <= 1 ? tr(STR_NEW) : tr(STR_OPEN);
-      if (focus >= 2) {
+    } else if (page == Page::Notes) {
+      confirm = focus - 1 == newNoteRow() ? tr(STR_NEW) : tr(STR_OPEN);  // the Keyboard row opens its page
+      if (noteForRow(focus - 1) >= 0) {
         third = tr(STR_RENAME);
         more = tr(STR_MORE_MENU);
       }
@@ -970,13 +896,8 @@ void NotesActivity::drawFooter() {
         renderer.drawText(UI_10_FONT_ID, x, statusY, tr(STR_BT_PAIRING_MODE));  // a quiet status line
       }
     }
-    if (onTabRow) {  // the tab row: button 2 names the tab it switches to, as in Settings
-      confirm = tab == Tab::Notes ? tr(STR_BT_TAB_KEYBOARD) : tr(STR_NOTES);
-      third = nullptr;
-      more = nullptr;
-    }
-    // Keyboard tab empty state (whatever has focus): say what to do.
-    if (tab == Tab::Keyboard && !connectFailed && pairedRows() + foundRows() == 0) {
+    // Keyboard page empty state (whatever has focus): say what to do.
+    if (page == Page::Keyboard && !connectFailed && pairedRows() + foundRows() == 0) {
       const int lineH = renderer.getLineHeight(UI_10_FONT_ID);
       renderer.drawCenteredText(UI_12_FONT_ID, mid - lineH, tr(STR_BT_NO_KEYBOARDS), true, EpdFontFamily::BOLD);
       renderer.drawCenteredText(UI_10_FONT_ID, mid + lineH, tr(STR_BT_PAIRING_MODE));

@@ -522,8 +522,8 @@ bool silentRestartToNetwork(const NetworkBootTarget target, const uint32_t paylo
 
 bool silentRestartToManageFonts() { return silentRestartToNetwork(NetworkBootTarget::MANAGE_FONTS); }
 
-bool silentRestartToKeyboardMode(const bool openKeyboardTab) {
-  return silentRestartToNetwork(NetworkBootTarget::KEYBOARD, openKeyboardTab ? 1 : 0);
+bool silentRestartToKeyboardMode(const bool openKeyboardPage) {
+  return silentRestartToNetwork(NetworkBootTarget::KEYBOARD, openKeyboardPage ? 1 : 0);
 }
 
 static uint32_t encodeKOReaderSyncOrientation(const uint8_t orientation) {

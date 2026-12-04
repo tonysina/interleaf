@@ -53,8 +53,8 @@ bool silentRestartToReader(bool cleanImageBaseOnEntry = false);  // currently-op
 bool restartToHomeAfterStorageHandoff();
 bool silentRestartToNetwork(NetworkBootTarget target, uint32_t payload = 0);
 bool silentRestartToManageFonts();
-// openKeyboardTab: Notes opens on its Keyboard tab (Settings > Bluetooth Keyboard) instead of the notes list.
-bool silentRestartToKeyboardMode(bool openKeyboardTab = false);
+// openKeyboardPage: Notes opens on its Keyboard page (Settings > Bluetooth Keyboard) instead of the notes list.
+bool silentRestartToKeyboardMode(bool openKeyboardPage = false);
 
 void armSilentRestartReaderPageBuild(const std::string& bookPath, uint16_t spineIndex, uint16_t targetPage,
                                      bool autoPageTurnActive);

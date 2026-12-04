@@ -8,7 +8,6 @@ namespace keyboardbridge {
 namespace {
 keyboardradio::Radio* attached = nullptr;
 bool editorOwns = false;
-bool tabKey = false;  // Left/Right typed this pass
 }  // namespace
 
 void attach(keyboardradio::Radio* radio) { attached = radio; }
@@ -23,11 +22,9 @@ void detach() {
   setEditorOwnsKeys(false);
 }
 keyboardradio::Radio* attachedRadio() { return attached; }
-bool tabKeyPressed() { return tabKey; }
 
 void pump(const MappedInputManager& input) {
   input.clearInjectedKeys();
-  tabKey = false;
   if (attached == nullptr || editorOwns) return;
   using B = MappedInputManager::Button;
   using S = keyboardradio::SpecialKey;
@@ -43,8 +40,10 @@ void pump(const MappedInputManager& input) {
         input.injectKey(B::Down);
         break;
       case S::Left:
+        input.injectKey(B::Left);  // front button 3
+        break;
       case S::Right:
-        tabKey = true;  // a rocker hold switches tab; a typed key cannot hold, so it is a flag
+        input.injectKey(B::Right);  // front button 4
         break;
       case S::Enter:
         input.injectKey(B::Confirm);

@@ -15,7 +15,5 @@ void setEditorOwnsKeys(bool owns);
 // The attached radio, or nullptr outside keyboard mode. A text field reads it to take typed keys.
 keyboardradio::Radio* attachedRadio();
 void pump(const MappedInputManager& input);
-// Left or Right was typed in this loop pass (cleared by the next pump): Notes switches tab.
-bool tabKeyPressed();
 
 }  // namespace keyboardbridge
