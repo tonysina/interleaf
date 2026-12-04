@@ -254,6 +254,8 @@ class EpubReaderDrawerActivity final : public Activity {
   const std::vector<RowId>& activeRows() const;
   int activeTopIndex() const;
   void activateRow(RowId row);
+  bool rowStepsInPlace(RowId row) const;
+  void stepSelectedRow(int direction);
   void activateListIndex(int index);
   void openPane(ReaderDrawerPane pane);
   void closePane();

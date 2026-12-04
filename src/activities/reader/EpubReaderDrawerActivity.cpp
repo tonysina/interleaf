@@ -1670,6 +1670,64 @@ void EpubReaderDrawerActivity::activateListIndex(const int index) {
   activateRow(rows[static_cast<size_t>(index)]);
 }
 
+// Rows whose value buttons 3/4 step in place: switches (except Track Reading Stats, which closes the menu) and rows
+// that open an option list.
+bool EpubReaderDrawerActivity::rowStepsInPlace(const RowId row) const {
+  if (rowIsToggle(row)) return row != RowId::TrackBookStats;
+  switch (row) {
+    case RowId::FontSize:
+    case RowId::TextDarkness:
+    case RowId::RuledLines:
+    case RowId::DictionaryFontFamily:
+    case RowId::DictionaryFontSize:
+    case RowId::Orientation:
+    case RowId::Alignment:
+    case RowId::Images:
+    case RowId::PublisherFonts:
+    case RowId::RenderMode:
+    case RowId::BookWordHoldAction:
+    case RowId::IndexingMethod:
+      return true;
+    default:
+      return false;
+  }
+}
+
+// Buttons 3/4 on a value row (option C): previous / next value in place, stopping at the ends. A choice reuses the
+// row's option list without showing it; a switch is OFF on 3, ON on 4.
+void EpubReaderDrawerActivity::stepSelectedRow(const int direction) {
+  if (state.pane != ReaderDrawerPane::Root && state.pane != ReaderDrawerPane::ReaderFont &&
+      state.pane != ReaderDrawerPane::DictionaryFont)
+    return;
+  const auto& rows = activeRows();
+  if (state.selectedIndex < 0 || state.selectedIndex >= static_cast<int>(rows.size())) return;
+  const RowId row = rows[static_cast<size_t>(state.selectedIndex)];
+  if (!rowStepsInPlace(row)) return;
+  if (rowIsToggle(row)) {
+    if (rowToggleValue(row) != (direction > 0)) activateRow(row);
+    return;
+  }
+  if (row == RowId::IndexingMethod) {  // two values; activateRow flips it
+    if ((draft.indexingMethod != 0) != (direction > 0)) activateRow(row);
+    return;
+  }
+  const ReaderDrawerPane pane = state.pane;
+  const int16_t selected = state.selectedIndex;
+  const int16_t paneTop = state.paneTopIndex;
+  showEnumOptions(row);
+  if (state.pane != ReaderDrawerPane::EnumOptions) return;
+  const int target = enumOptionSelectedIndex + direction;
+  if (target >= 0 && target < static_cast<int>(enumOptionValues.size())) {
+    previewedEnumOptionIndex = static_cast<int16_t>(target);  // apply now: no separate preview press
+    selectEnumOption(target);
+    LOG_DBG("ERD", "Stepped %s to %s", rowLabel(row), enumOptionLabels[static_cast<size_t>(target)].c_str());
+  }
+  state.pane = pane;
+  state.selectedIndex = selected;
+  state.paneTopIndex = paneTop;
+  requestUpdate();
+}
+
 void EpubReaderDrawerActivity::activateRow(const RowId row) {
   if (readerDrawerSectionTab(row) != ReaderDrawerTab::Count) {
     changeTab(readerDrawerSectionTab(row));
@@ -2864,6 +2922,8 @@ void EpubReaderDrawerActivity::loop() {
                             [this] { moveSelection(true, false); });
   buttonNavigator.onRelease({MappedInputManager::Button::Up, MappedInputManager::Button::Up},
                             [this] { moveSelection(false, false); });
+  if (mappedInput.wasReleased(MappedInputManager::Button::Left)) stepSelectedRow(-1);
+  if (mappedInput.wasReleased(MappedInputManager::Button::Right)) stepSelectedRow(1);
   if (mappedInput.wasReleased(MappedInputManager::Button::Confirm)) {
     buttonFocusActive = true;
     if (state.pane == ReaderDrawerPane::Percent) {
@@ -2937,9 +2997,20 @@ void EpubReaderDrawerActivity::render(RenderLock&&) {
     const bool menuNavigation = state.pane != ReaderDrawerPane::Percent &&
                                 state.pane != ReaderDrawerPane::AutoPageTurn &&
                                 !readerDrawerStepChangesSettings(state.pane);
-    // Lists: buttons 3/4 are blank (the side buttons move); panes with their own controls label them below.
+    // Lists: buttons 3/4 step a value row (OFF / ON, or < / >), else blank (the side buttons move); panes with their
+    // own controls label them below.
     const char* previousLabel = menuNavigation ? nullptr : tr(STR_DIR_UP);
     const char* nextLabel = menuNavigation ? nullptr : tr(STR_DIR_DOWN);
+    const auto& rows = activeRows();
+    if (menuNavigation &&
+        (state.pane == ReaderDrawerPane::Root || state.pane == ReaderDrawerPane::ReaderFont ||
+         state.pane == ReaderDrawerPane::DictionaryFont) &&
+        state.selectedIndex >= 0 && state.selectedIndex < static_cast<int>(rows.size()) &&
+        rowStepsInPlace(rows[static_cast<size_t>(state.selectedIndex)])) {
+      const bool toggle = rowIsToggle(rows[static_cast<size_t>(state.selectedIndex)]);
+      previousLabel = toggle ? tr(STR_OFF) : tr(STR_PREVIOUS_VALUE);
+      nextLabel = toggle ? tr(STR_ON) : tr(STR_NEXT_VALUE);
+    }
     if (state.pane == ReaderDrawerPane::Percent && percentKeypadActive) {
       previousLabel = tr(STR_DIR_LEFT);
       nextLabel = tr(STR_DIR_RIGHT);
