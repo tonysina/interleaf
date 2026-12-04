@@ -738,8 +738,7 @@ struct ReaderDrawerLayoutSmokeTest {
       RenderLock lock;
       SettingsActivity menu(renderer, mappedInputManager);
       menu.onEnter();
-      menu.selectedCategoryIndex = 1;
-      menu.setCurrentSettingsForCategory();
+      menu.enterCategory(1);
       const auto it = std::find_if(menu.currentSettings->begin(), menu.currentSettings->end(),
                                    [](const SettingInfo& setting) { return settingKeyIs(setting, "imageRendering"); });
       valid &= it != menu.currentSettings->end();
@@ -2942,7 +2941,6 @@ class SimulatorSmokeTest {
     AssertReaderMenu,
     AssertSettingsNavigation,
     AssertMenuNavigation,
-    WaitForSettingsCategory,
     CaptureMenuNavigation,
     AssertAboutTopIndex,
     WaitForNavigationHold,
@@ -9278,77 +9276,60 @@ class SimulatorSmokeTest {
           inputScript.clear();
           scriptIndex = 0;
           inputCompletionStep = SmokeStep::SideButtons;
-          const auto down = mappedInputManager.menuButton(MappedInputManager::Button::Down);
-          const auto up = mappedInputManager.menuButton(MappedInputManager::Button::Up);
-          const auto left = mappedInputManager.menuButton(MappedInputManager::Button::Left);
-          const auto right = mappedInputManager.menuButton(MappedInputManager::Button::Right);
-          addTap(right);
-          inputScript.push_back(render("Settings Right selects Reader tab", 3));
-          inputScript.push_back(assertSettingsNavigation(1, 0));
-          addTap(down);
-          inputScript.push_back(render("Settings Down selects first row", 3));
-          inputScript.push_back(assertSettingsNavigation(1, 1));
-          addTap(left);
-          inputScript.push_back(render("Settings Left switches tabs while a row is focused", 3));
-          inputScript.push_back(assertSettingsNavigation(0, 1));
-          addTap(up);
-          inputScript.push_back(render("Settings Up returns to tab band", 3));
-          inputScript.push_back(assertSettingsNavigation(0, 0));
-          addTap(right);  // Reader tab
-          addTap(right);  // Controls tab
-          const int controlsCount = static_cast<int>(buildControlsSettingsParentList(getSettingsList()).size());
-          for (int i = 0; i < controlsCount; ++i) addTap(down);
+          // No tabs (PLAN phase 9): a category list; side buttons move, 2 opens, Back returns; 3/4 step a value.
+          using B = MappedInputManager::Button;
+          const auto down = mappedInputManager.menuButton(B::Down);  // capture actions only carry it
+          addTap(B::Down);
+          inputScript.push_back(render("Settings Down selects Reader", 3));
+          inputScript.push_back(assertSettingsNavigation(1, -1));
+          addTap(B::Up);
+          inputScript.push_back(assertSettingsNavigation(0, -1));
+          addTap(B::Down);
+          addTap(B::Down);
+          addTap(B::Confirm);
+          inputScript.push_back(render("Settings opens Controls", 3));
+          const auto controls = buildControlsSettingsParentList(getSettingsList());
+          const int controlsCount = static_cast<int>(controls.size());
+          int firstControls = 1;
+          while (firstControls < controlsCount && controls[firstControls - 1].type == SettingType::SECTION_HEADER)
+            ++firstControls;
+          inputScript.push_back(assertSettingsNavigation(2, firstControls));
+          addTap(B::Up);  // wraps to the last row
           inputScript.push_back(render("Menu navigation last in Controls", 3));
+          inputScript.push_back(assertSettingsNavigation(2, controlsCount));
           inputScript.push_back({ScriptActionType::CaptureMenuNavigation, down, "menu-navigation-controls", 0, 0, 0});
-          addTap(MappedInputManager::Button::Confirm);
+          addTap(B::Confirm);
           inputScript.push_back(render("Menu navigation picker", 3));
           inputScript.push_back({ScriptActionType::CaptureMenuNavigation, down, "menu-navigation-picker", 0, 0, 0});
-          addTap(MappedInputManager::Button::Right);
+          addTap(B::Right);
           inputScript.push_back(render("Legacy navigation note", 3));
           inputScript.push_back(
               {ScriptActionType::CaptureMenuNavigation, down, "menu-navigation-picker-legacy", 0, 0, 0});
-          addTap(MappedInputManager::Button::Confirm);
+          addTap(B::Confirm);
           inputScript.push_back(render("Classic selected without moving the row", 3));
           inputScript.push_back(
               {ScriptActionType::AssertMenuNavigation, down, nullptr, 0, CrossPointSettings::MENU_NAV_CLASSIC, 0});
           inputScript.push_back(assertSettingsNavigation(2, controlsCount));
-          addTap(MappedInputManager::Button::Right);
-          inputScript.push_back(assertSettingsNavigation(2, 0));
-          addTap(MappedInputManager::Button::Left);
-          inputScript.push_back(assertSettingsNavigation(2, controlsCount));
-          addTap(MappedInputManager::Button::Down);
-          inputScript.push_back(assertSettingsNavigation(2, 0));
-          addTap(MappedInputManager::Button::Up);
-          inputScript.push_back(assertSettingsNavigation(2, controlsCount));
-          addTap(MappedInputManager::Button::Right);
-          inputScript.push_back(assertSettingsNavigation(2, 0));
-          addTap(MappedInputManager::Button::Right);
-          inputScript.push_back(assertSettingsNavigation(2, 1));
-          inputScript.push_back(press(MappedInputManager::Button::Right));
-          inputScript.push_back({ScriptActionType::WaitForSettingsCategory, down, nullptr, 0, 3, 0});
-          inputScript.push_back(release(MappedInputManager::Button::Right));
-          inputScript.push_back(assertSettingsNavigation(3, 1));
-          inputScript.push_back(press(MappedInputManager::Button::Left));
-          inputScript.push_back({ScriptActionType::WaitForSettingsCategory, down, nullptr, 0, 2, 0});
-          inputScript.push_back(release(MappedInputManager::Button::Left));
-          inputScript.push_back(assertSettingsNavigation(2, 1));
-          addTap(MappedInputManager::Button::Left);  // Tab band.
-          addTap(MappedInputManager::Button::Left);  // Wrap to Menu navigation.
-          addTap(MappedInputManager::Button::Confirm);
-          addTap(MappedInputManager::Button::Left);
-          addTap(MappedInputManager::Button::Confirm);
-          inputScript.push_back(render("Directional restored without moving the row", 3));
+          addTap(B::Left);  // button 3: previous value, in place
+          inputScript.push_back(render("Button 3 steps back to Directional", 3));
+          inputScript.push_back(
+              {ScriptActionType::AssertMenuNavigation, down, nullptr, 0, CrossPointSettings::MENU_NAV_DIRECTIONAL, 0});
+          addTap(B::Left);  // already the first value: stays
           inputScript.push_back(
               {ScriptActionType::AssertMenuNavigation, down, nullptr, 0, CrossPointSettings::MENU_NAV_DIRECTIONAL, 0});
           inputScript.push_back(assertSettingsNavigation(2, controlsCount));
-          // Return to the Side Buttons submenu from the last row.
-          const auto controls = buildControlsSettingsParentList(getSettingsList());
+          addTap(B::Back);
+          inputScript.push_back(render("Back returns to the category list", 3));
+          inputScript.push_back(assertSettingsNavigation(2, -1));
+          // Into the Side Buttons submenu from the first row.
+          addTap(B::Confirm);
           const auto sideButtons = std::find_if(controls.begin(), controls.end(), [](const SettingInfo& setting) {
             return setting.action == SettingAction::ControlsSideButtons;
           });
-          const int sideButtonsIndex = static_cast<int>(std::distance(controls.begin(), sideButtons));
-          for (int i = sideButtonsIndex + 1; i < controlsCount; ++i) addTap(up);
-          addTap(MappedInputManager::Button::Confirm);
+          const int sideButtonsRow = 1 + static_cast<int>(std::distance(controls.begin(), sideButtons));
+          for (int row = firstControls + 1; row <= sideButtonsRow; ++row)
+            if (controls[row - 1].type != SettingType::SECTION_HEADER) addTap(B::Down);
+          addTap(B::Confirm);
           inputScript.push_back(render("Side Button Settings", 250));
           step = SmokeStep::ReaderInput;
           break;
@@ -10084,12 +10065,6 @@ class SimulatorSmokeTest {
         SETTINGS.menuNavigation = 255;
         if (!SETTINGS.loadFromFile() || SETTINGS.menuNavigation != action.x)
           fail("Menu navigation did not survive reloading saved settings");
-        break;
-      }
-      case ScriptActionType::WaitForSettingsCategory: {
-        const auto* settings = dynamic_cast<SettingsActivity*>(activityManager.simulatorCurrentActivity());
-        if (!settings) fail("Expected Settings during classic hold");
-        if (settings->simulatorCategoryIndex() != action.x) --scriptIndex;
         break;
       }
       case ScriptActionType::CaptureMenuNavigation: {

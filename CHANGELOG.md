@@ -26,6 +26,7 @@
 
 - Notes and Library use the new button scheme: the side buttons move through the list, and the front buttons act on the selected row: button 2 opens, button 3 is the row's most-used other action (Notes: Rename; Library: Reading Stats; Keyboard tab: Forget), button 4 is More... for the rest. Library's Sort, Search and Settings moved to a Sort row above the first book. Delete is in More... and always asks first.
 - Notes tabs: the tab row is a stop at the top of the list again; on it, button 2 switches to the tab it names. Holding a side button switches tabs from any row.
+- Settings has no tabs: it opens on a list of its categories (Display, Reader, Controls, System); button 2 opens one and Back returns to the list. The side buttons move through the rows. On a setting, buttons 3 and 4 change it in place: OFF / ON for a switch, < / > for a choice or a number (no popup). Settings with their own picker screen (font, sleep time, margins, spacing) still open it with button 2.
 - Book Page Count finishes more books: the count resumes on its own once memory recovers instead of waiting for a page turn, no longer pauses on a reported 32 KB block that is 12 bytes short, and goes on with other chapters when the chapter you are reading cannot finish laying out.
 - Delete confirmations read "Delete <name>? This cannot be undone." in Library, Browse Files and Notes.
 - With Incremental indexing, devices with PSRAM finish laying out the current EPUB chapter while you read instead of stopping after a set number of pages.

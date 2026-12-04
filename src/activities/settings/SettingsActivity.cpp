@@ -63,8 +63,6 @@ namespace fui = freeink::ui;
 
 namespace {
 constexpr fui::ActionId ACTION_ROW = 1;
-constexpr fui::ActionId ACTION_TAB = 2;
-constexpr int16_t TOUCH_TAB_BAR_HEIGHT = 50;
 }  // namespace
 
 const StrId SettingsActivity::categoryNames[categoryCount] = {StrId::STR_CAT_DISPLAY, StrId::STR_CAT_READER,
@@ -262,6 +260,29 @@ fui::BitmapRef frontlightScheduleEndpointIcon(const SettingInfo& setting) {
 bool isTwoFingerSwipeSetting(const uint8_t CrossPointSettings::* const valuePtr) {
   return valuePtr == &CrossPointSettings::twoFingerSwipeUp || valuePtr == &CrossPointSettings::twoFingerSwipeDown ||
          valuePtr == &CrossPointSettings::twoFingerSwipeLeft || valuePtr == &CrossPointSettings::twoFingerSwipeRight;
+}
+
+// Rows whose value buttons 3/4 step in place (previous / next value, no popup). Rows with their own picker screen keep
+// button 2 only.
+bool settingStepsInPlace(const SettingInfo& setting) {
+  if (isPageGestureSettingDisabled(setting)) return false;
+  if (setting.nameId == StrId::STR_TIME_TO_SLEEP || setting.nameId == StrId::STR_FONT_FAMILY) return false;
+  const auto ptr = setting.valuePtr;
+  if (ptr == &CrossPointSettings::lineHeightPercent || ptr == &CrossPointSettings::characterSpacing ||
+      ptr == &CrossPointSettings::wordSpacing || ptr == &CrossPointSettings::screenMarginVertical ||
+      ptr == &CrossPointSettings::screenMarginHorizontal || ptr == &CrossPointSettings::readingIdleTimeThresholdUnits ||
+      ptr == &CrossPointSettings::clockUtcOffsetQ) {
+    return false;
+  }
+  switch (setting.type) {
+    case SettingType::TOGGLE:
+    case SettingType::VALUE:
+      return ptr != nullptr;
+    case SettingType::ENUM:
+      return ptr != nullptr || (setting.valueGetter && setting.valueSetter);
+    default:
+      return false;
+  }
 }
 
 std::string trimAsciiSpaces(const std::string& value) {
@@ -477,6 +498,7 @@ void SettingsActivity::setCurrentSettingsForCategory() {
 
 void SettingsActivity::enterCategory(int categoryIndex) {
   selectedCategoryIndex = categoryIndex;
+  atCategoryList = false;
   activeSubmenu = SettingAction::None;
   parentSubmenu = SettingAction::None;
   setCurrentSettingsForCategory();
@@ -533,12 +555,22 @@ void SettingsActivity::openSubmenu(SettingAction action) {
     rebuildSettingsLists();
   }
   setCurrentSettingsForCategory();
+  selectFirstRow();
+}
+
+void SettingsActivity::selectFirstRow() {
   selectedSettingIndex = 1;
+  topIndex = 0;
   showSettingSelection = true;
-  while (selectedSettingIndex > 0 && selectedSettingIndex <= settingsCount &&
+  while (selectedSettingIndex < settingsCount &&
          (*currentSettings)[selectedSettingIndex - 1].type == SettingType::SECTION_HEADER) {
-    selectedSettingIndex = ButtonNavigator::nextIndex(selectedSettingIndex, settingsCount + 1);
+    ++selectedSettingIndex;
   }
+}
+
+void SettingsActivity::openCategory(const int categoryIndex) {
+  enterCategory(categoryIndex);
+  selectFirstRow();
 }
 
 void SettingsActivity::closeSubmenu() {
@@ -963,6 +995,7 @@ void SettingsActivity::onEnter() {
 
   selectedCategoryIndex = isFileBrowserView() ? 3 : 0;
   selectedSettingIndex = 0;
+  atCategoryList = !isFileBrowserView();  // Settings opens on its category list
   activeSubmenu = SettingAction::None;
   parentSubmenu = SettingAction::None;
   if (!isFileBrowserView()) {
@@ -979,7 +1012,6 @@ void SettingsActivity::onEnter() {
   topIndex = 0;
   applySharedUiTheme(app, uiTarget);
   app.on(ACTION_ROW, &SettingsActivity::onRowEvent, this);
-  app.on(ACTION_TAB, &SettingsActivity::onTabEvent, this);
   app.setScreen(&SettingsActivity::settingsScreen, this);
 
   if (openLanguageDownloadsPending && !isFileBrowserView()) {
@@ -994,21 +1026,13 @@ void SettingsActivity::onEnter() {
   requestUpdate();
 }
 
-void SettingsActivity::onTabEvent(const fui::ActionEvent& event, void* user) {
-  auto* self = static_cast<SettingsActivity*>(user);
-  if (self->optionPopup.isActive()) return;
-  if (event.value < 0 || event.value >= categoryCount) return;
-  self->selectedSettingIndex = 0;
-  self->enterCategory(event.value);
-  self->topIndex = 0;
-  // The switched-to tab repaints as the selected pill; a flash overlay on top
-  // of it just repaints the pill in the focused style.
-  self->app.clearTapFlash();
-}
-
 void SettingsActivity::onRowEvent(const fui::ActionEvent& event, void* user) {
   auto* self = static_cast<SettingsActivity*>(user);
   if (self->optionPopup.isActive()) return;
+  if (self->atCategoryList && !self->isFileBrowserView()) {
+    if (event.value >= 0 && event.value < categoryCount) self->openCategory(event.value);
+    return;
+  }
   if (event.value < 0 || event.value >= static_cast<int16_t>(self->settingsCount)) return;
   if ((*self->currentSettings)[event.value].type == SettingType::SECTION_HEADER) return;
   self->selectedSettingIndex = event.value + 1;
@@ -1132,39 +1156,32 @@ void SettingsActivity::loop() {
     return;
   }
 
-  bool hasChangedCategory = false;
-
-  // Handle actions with early return
-  if (mappedInput.wasReleased(MappedInputManager::Button::Confirm)) {
+  // No tabs (PLAN phase 9, 2026-12-02): Settings opens on its category list; 2 opens a category, Back steps out one
+  // level (sub-page -> category page -> category list -> leave Settings).
+  using B = MappedInputManager::Button;
+  const bool atRoot = atCategoryList && !isFileBrowserView();
+  if (mappedInput.wasReleased(B::Confirm)) {
     showSettingSelection = true;
-    if (!isFileBrowserView() && selectedSettingIndex == 0) {
-      enterCategory((selectedCategoryIndex < categoryCount - 1) ? (selectedCategoryIndex + 1) : 0);
-      hasChangedCategory = true;
-      requestUpdate();
+    if (atRoot) {
+      openCategory(selectedCategoryIndex);
     } else {
       toggleCurrentSetting();
-      requestUpdate();
-      return;
     }
+    requestUpdate();
+    return;
   }
 
-  if (mappedInput.wasPressed(MappedInputManager::Button::Back)) {
-    if (isFileBrowserView()) {
+  if (mappedInput.wasPressed(B::Back)) {
+    if (isFileBrowserView() || atRoot) {
       closeRootSettings();
       return;
     }
     if (activeSubmenu != SettingAction::None) {
       closeSubmenu();
-      requestUpdate();
-      return;
-    }
-    if (selectedSettingIndex > 0) {
-      selectedSettingIndex = 0;
-      showSettingSelection = true;
-      requestUpdate();
     } else {
-      closeRootSettings();
+      atCategoryList = true;  // the category stays selected
     }
+    requestUpdate();
     return;
   }
 
@@ -1200,76 +1217,41 @@ void SettingsActivity::loop() {
     return;
   }
 
-  // Buttons walk the tab band (index 0) plus the rows (1..settingsCount).
-  const auto moveSelection = [this](int index, const bool forward) {
-    while (index > 0 && index <= settingsCount && (*currentSettings)[index - 1].type == SettingType::SECTION_HEADER) {
-      index = forward ? ButtonNavigator::nextIndex(index, settingsCount + 1)
-                      : ButtonNavigator::previousIndex(index, settingsCount + 1);
+  // Rows wrap and skip section headers. File list: every direction button moves. Elsewhere (option C): the side
+  // buttons move, front buttons 3/4 step the selected value.
+  const auto navigateRows = [this](const bool forward) {
+    if (settingsCount <= 0) return;
+    int index = selectedSettingIndex;
+    for (int tries = 0; tries < settingsCount; ++tries) {
+      index = forward ? (index >= settingsCount ? 1 : index + 1) : (index <= 1 ? settingsCount : index - 1);
+      if ((*currentSettings)[index - 1].type != SettingType::SECTION_HEADER) break;
     }
     selectedSettingIndex = index;
     showSettingSelection = true;
-    if (selectedSettingIndex == 0) {
-      topIndex = 0;
-    } else {
-      topIndex = followListSelection(selectedSettingIndex - 1, topIndex, visibleRows, settingsCount);
-    }
+    topIndex = followListSelection(selectedSettingIndex - 1, topIndex, visibleRows, settingsCount);
     requestUpdate();
   };
-  const auto up = mappedInput.menuButton(MappedInputManager::Button::Up);
-  const auto down = mappedInput.menuButton(MappedInputManager::Button::Down);
-  const auto navigateRows = [this, &moveSelection](const bool forward) {
-    const int index = isFileBrowserView()
-                          ? (forward ? (selectedSettingIndex >= settingsCount ? 1 : selectedSettingIndex + 1)
-                                     : (selectedSettingIndex <= 1 ? settingsCount : selectedSettingIndex - 1))
-                          : (forward ? ButtonNavigator::nextIndex(selectedSettingIndex, settingsCount + 1)
-                                     : ButtonNavigator::previousIndex(selectedSettingIndex, settingsCount + 1));
-    moveSelection(index, forward);
-  };
-  const bool classicNavigation = SETTINGS.menuNavigation == CrossPointSettings::MENU_NAV_CLASSIC;
-  const auto previousButtons =
-      (isFileBrowserView() || classicNavigation) ? ButtonNavigator::getPreviousButtons() : std::array{up, up};
-  const auto nextButtons =
-      (isFileBrowserView() || classicNavigation) ? ButtonNavigator::getNextButtons() : std::array{down, down};
-  buttonNavigator.onRelease(nextButtons, [&] { navigateRows(true); });
-  buttonNavigator.onRelease(previousButtons, [&] { navigateRows(false); });
-
-  if (!isFileBrowserView()) {
-    const auto changeCategory = [this, &hasChangedCategory](const bool forward) {
-      hasChangedCategory = true;
-      showSettingSelection = true;
-      enterCategory(forward ? ButtonNavigator::nextIndex(selectedCategoryIndex, categoryCount)
-                            : ButtonNavigator::previousIndex(selectedCategoryIndex, categoryCount));
-      requestUpdate();
-    };
-    if (classicNavigation) {
-      buttonNavigator.onNextContinuous([&] { changeCategory(true); });
-      buttonNavigator.onPreviousContinuous([&] { changeCategory(false); });
-    } else {
-      buttonNavigator.onContinuous(nextButtons, [&] { navigateRows(true); });
-      buttonNavigator.onContinuous(previousButtons, [&] { navigateRows(false); });
-      const auto left = mappedInput.menuButton(MappedInputManager::Button::Left);
-      const auto right = mappedInput.menuButton(MappedInputManager::Button::Right);
-      buttonNavigator.onRelease({right, right}, [&] { changeCategory(true); });
-      buttonNavigator.onRelease({left, left}, [&] { changeCategory(false); });
-      buttonNavigator.onContinuous({right, right}, [&] { changeCategory(true); });
-      buttonNavigator.onContinuous({left, left}, [&] { changeCategory(false); });
-    }
+  if (isFileBrowserView()) {
+    buttonNavigator.onRelease(ButtonNavigator::getNextButtons(), [&] { navigateRows(true); });
+    buttonNavigator.onRelease(ButtonNavigator::getPreviousButtons(), [&] { navigateRows(false); });
+    return;
   }
-
-  if (hasChangedCategory) {
-    topIndex = 0;
-    selectedSettingIndex = (selectedSettingIndex == 0) ? 0 : 1;
-    setCurrentSettingsForCategory();
-    // Advance past any leading section headers
-    while (selectedSettingIndex > 0 && selectedSettingIndex <= settingsCount &&
-           (*currentSettings)[selectedSettingIndex - 1].type == SettingType::SECTION_HEADER) {
-      const int nextIndex = ButtonNavigator::nextIndex(selectedSettingIndex, settingsCount + 1);
-      if (nextIndex <= selectedSettingIndex) {
-        selectedSettingIndex = settingsCount;
-        break;
-      }
-      selectedSettingIndex = nextIndex;
+  const bool up = mappedInput.wasReleased(B::Up);
+  const bool down = !up && mappedInput.wasReleased(B::Down);
+  if (atRoot) {
+    if (up || down) {
+      selectedCategoryIndex = down ? ButtonNavigator::nextIndex(selectedCategoryIndex, categoryCount)
+                                   : ButtonNavigator::previousIndex(selectedCategoryIndex, categoryCount);
+      requestUpdate();
     }
+    return;
+  }
+  if (up || down) {
+    navigateRows(down);
+  } else if (mappedInput.wasReleased(B::Left)) {
+    stepCurrentSetting(-1);
+  } else if (mappedInput.wasReleased(B::Right)) {
+    stepCurrentSetting(1);
   }
 }
 
@@ -1284,9 +1266,8 @@ bool SettingsActivity::handleHomeGesture() {
   } else if (!isFileBrowserView() && activeSubmenu != SettingAction::None) {
     closeSubmenu();
     requestUpdate();
-  } else if (!isFileBrowserView() && selectedSettingIndex > 0) {
-    selectedSettingIndex = 0;
-    showSettingSelection = true;
+  } else if (!isFileBrowserView() && !atCategoryList) {
+    atCategoryList = true;
     requestUpdate();
   } else {
     closeRootSettings();
@@ -1302,8 +1283,6 @@ void SettingsActivity::toggleCurrentSetting() {
 
   const auto& setting = (*currentSettings)[selectedSetting];
   if (isPageGestureSettingDisabled(setting)) return;
-  const bool sleepScreenChanged = setting.valuePtr == &CrossPointSettings::sleepScreen;
-  const bool quickResumeTimeoutChanged = setting.valuePtr == &CrossPointSettings::quickResumeSleepScreen;
 
   if (setting.nameId == StrId::STR_TIME_TO_SLEEP) {
     openSleepTimeoutPicker();
@@ -1588,17 +1567,64 @@ void SettingsActivity::toggleCurrentSetting() {
     return;
   }
 
-  syncQuickResumeTimeoutForSleepScreen(sleepScreenChanged, quickResumeTimeoutChanged);
-  if (isTwoFingerSwipeSetting(setting.valuePtr)) {
-    CrossPointSettings::normalizeTwoFingerSwipeActions(SETTINGS, setting.valuePtr);
+  settingValueChanged(setting);
+}
+
+// What every in-place value change does next (button 2 on a toggle/choice/number, or 3/4 stepping it).
+void SettingsActivity::settingValueChanged(const SettingInfo& setting) {
+  const auto valuePtr = setting.valuePtr;  // `setting` dies in rebuildSettingsLists() below
+  syncQuickResumeTimeoutForSleepScreen(valuePtr == &CrossPointSettings::sleepScreen,
+                                       valuePtr == &CrossPointSettings::quickResumeSleepScreen);
+  if (isTwoFingerSwipeSetting(valuePtr)) {
+    CrossPointSettings::normalizeTwoFingerSwipeActions(SETTINGS, valuePtr);
   }
-  QuickActions::settingChanged(SETTINGS, setting.valuePtr);
+  QuickActions::settingChanged(SETTINGS, valuePtr);
   SETTINGS.saveToFile();
-  // Apply this while `setting` still refers to the current list; rebuilding
-  // below clears its backing vector and invalidates the reference.
-  applyUiSettingChange(setting.valuePtr);
+  applyUiSettingChange(valuePtr);
   rebuildSettingsLists();
   selectedSettingIndex = std::min(selectedSettingIndex, settingsCount);
+}
+
+// Buttons 3/4 on a value row: previous / next value, stopping at the ends (no wrap, so a held habit cannot jump from
+// the last value to the first).
+void SettingsActivity::stepCurrentSetting(const int direction) {
+  const int index = selectedSettingIndex - 1;
+  if (index < 0 || index >= settingsCount) return;
+  const SettingInfo& setting = (*currentSettings)[index];
+  if (!settingStepsInPlace(setting)) return;
+  switch (setting.type) {
+    case SettingType::TOGGLE: {
+      const uint8_t wanted = direction > 0 ? 1 : 0;
+      if (SETTINGS.*(setting.valuePtr) == wanted) return;
+      SETTINGS.*(setting.valuePtr) = wanted;
+      break;
+    }
+    case SettingType::ENUM: {
+      const int count = static_cast<int>(settingEnumOptionCount(setting));
+      const int current = setting.valuePtr != nullptr
+                              ? enumDisplayIndexForRawValue(setting, SETTINGS.*(setting.valuePtr))
+                              : setting.valueGetter();
+      const int next = current + direction;
+      if (next < 0 || next >= count) return;
+      if (setting.valuePtr != nullptr) {
+        SETTINGS.*(setting.valuePtr) = enumRawValueForDisplayIndex(setting, static_cast<uint8_t>(next));
+      } else {
+        setting.valueSetter(static_cast<uint8_t>(next));
+      }
+      break;
+    }
+    case SettingType::VALUE: {
+      const int next = static_cast<int8_t>(SETTINGS.*(setting.valuePtr)) + direction * setting.valueRange.step;
+      if (next < setting.valueRange.min || next > setting.valueRange.max) return;
+      SETTINGS.*(setting.valuePtr) = static_cast<uint8_t>(next);
+      break;
+    }
+    default:
+      return;
+  }
+  LOG_DBG("SET", "Stepped %s %+d", I18N.get(setting.nameId), direction);
+  settingValueChanged(setting);
+  requestUpdate();
 }
 
 void SettingsActivity::syncQuickResumeTimeoutForSleepScreen(bool sleepScreenChanged, bool quickResumeTimeoutChanged) {
@@ -1776,86 +1802,33 @@ void SettingsActivity::buildSettingsScreen(UiApp::ScreenType& screen) {
     return;
   }
 
+  screen.spacer(static_cast<int16_t>(metrics.verticalSpacing));
+
+  if (atCategoryList) {
+    // The category list (no tabs, PLAN phase 9): one row per category, 2 opens it.
+    fui::ListItem categories[categoryCount];
+    for (int i = 0; i < categoryCount; i++) {
+      categories[i].label = I18N.get(categoryNames[i]);
+      categories[i].value = ">";  // opens a page, like a sub-page row
+      categories[i].actionValue = static_cast<int16_t>(i);
+    }
+    fui::ListProps props;
+    props.items = categories;
+    props.count = categoryCount;
+    props.selectedIndex = static_cast<int16_t>(selectedCategoryIndex);
+    props.action = ACTION_ROW;
+    props.inputMask = fui::InputTouch;
+    props.labelText = screen.theme().bodyText;
+    props.valueInset = 8;  // as the setting rows
+    configureUiList(props, screen.theme(), screen.body());
+    screen.list(props);
+    return;
+  }
+
   if (selectedCategoryIndex == 3) {
     const int footerTop = drawSystemVersionFooter(renderer, metrics);
     const int footerReserve = std::max(0, screen.body().bottom() - footerTop + metrics.verticalSpacing);
     screen.insetContent(fui::Insets{0, 0, static_cast<int16_t>(footerReserve), 0});
-  }
-
-  // Category tabs. The selected pill dims to a dither when the selection is
-  // down in the list (the legacy focused/unfocused tab distinction).
-  fui::TabItem tabs[categoryCount];
-  for (int i = 0; i < categoryCount; i++) {
-    tabs[i].label = I18N.get(categoryNames[i]);
-    tabs[i].value = static_cast<int16_t>(i);
-    tabs[i].selected = selectedCategoryIndex == i;
-  }
-  fui::TabBarProps tabProps;
-  tabProps.tabs = tabs;
-  tabProps.count = categoryCount;
-  tabProps.action = ACTION_TAB;
-  tabProps.inputMask = fui::InputTouch;
-  // Small text: four category labels share the band, the body font truncates.
-  tabProps.text = screen.theme().smallText;
-  // Pill wraps the label with real padding; the band grows with the scaled
-  // font when the theme's tabBarHeight is too short for it. Keep the horizontal
-  // padding tight: four equal slots share the band, so wide labels (e.g.
-  // "Controls") truncate to an ellipsis at large UI scales when the pill eats
-  // too much width. Vertical padding stays for the pill height.
-  tabProps.tabInset = fui::Insets{2, 2, 4, 2};
-  tabProps.contentInset = fui::Insets{2, 4, 2, 4};
-  const int16_t tabLineHeight = screen.target().lineHeight(screen.theme().smallText.font);
-  const int16_t preferredTabHeight =
-      mappedInput.hasTouch() ? TOUCH_TAB_BAR_HEIGHT : static_cast<int16_t>(metrics.tabBarHeight);
-  const int16_t tabBand = preferredTabHeight > tabLineHeight + 10 ? preferredTabHeight : tabLineHeight + 10;
-  // Legacy Lyra two-state treatment: with the selection on the tab band, the
-  // band fills gray and the active tab is a solid pill; with the selection
-  // down in the list, the band is plain and the active tab keeps a gray box
-  // with an underline. The 1px rule under the band is always there.
-  const bool tabsFocused = selectedSettingIndex == 0;
-  const bool borderedTabs = metrics.tabBarAppearance == ThemeTabBarAppearance::BorderedText;
-  const bool roundedRaffTabs = SETTINGS.uiTheme == CrossPointSettings::UI_THEME::ROUNDEDRAFF;
-  tabProps.divider = true;
-  fui::StyleSet tabStyles;
-  if (roundedRaffTabs) {
-    // RoundedRaff's tabs have always sat on white, with the selected pill
-    // turning dark gray after focus moves into the settings list.
-    tabStyles.explicitlySet = true;
-    tabStyles.normal.foreground = fui::Paint::solid(fui::Color::Black);
-    tabStyles.selected.background = fui::Paint::solid(tabsFocused ? fui::Color::Black : fui::Color::DarkGray);
-    tabStyles.selected.foreground = fui::Paint::solid(fui::Color::White);
-    tabStyles.selected.radius = 18;
-    tabStyles.focused = tabStyles.selected;
-    tabStyles.active = tabStyles.selected;
-    tabProps.tabStyles = tabStyles;
-  } else if (!borderedTabs) {
-    tabStyles.explicitlySet = true;
-    tabStyles.normal.foreground = fui::Paint::solid(fui::Color::Black);
-    if (tabsFocused) {
-      tabStyles.selected.background = fui::Paint::solid(fui::Color::Black);
-      tabStyles.selected.foreground = fui::Paint::solid(fui::Color::White);
-      tabStyles.selected.radius = screen.theme().listRowRadius;
-    } else {
-      tabStyles.selected.background = fui::Paint::dither(fui::Color::LightGray);
-      tabStyles.selected.foreground = fui::Paint::solid(fui::Color::Black);
-      // Let the selected underline meet the shared bottom divider, as in the
-      // original Lyra tab bar. The default bottom inset leaves a visible gap.
-      tabProps.tabInset.bottom = 0;
-      tabProps.selectedUnderline = 2;
-    }
-    // Focus/flash states keep the pill instead of falling back to an unset
-    // (blank) style.
-    tabStyles.focused = tabStyles.selected;
-    tabStyles.active = tabStyles.selected;
-    tabProps.tabStyles = tabStyles;
-  }
-  {
-    const fui::Rect tabRect = screen.takeTop(tabBand);
-    if (!roundedRaffTabs && !borderedTabs && tabsFocused) {
-      screen.target().fill(tabRect, fui::Paint::dither(fui::Color::LightGray));
-    }
-    drawUiTabBar(screen, tabProps, tabRect, metrics.tabBarAppearance);
-    screen.spacer(static_cast<int16_t>(metrics.verticalSpacing));
   }
 
   const StrId submenuTitle = activeSubmenuTitleId();
@@ -1916,7 +1889,7 @@ void SettingsActivity::buildSettingsScreen(UiApp::ScreenType& screen) {
   fui::ListProps props;
   props.items = items.data();
   props.count = static_cast<uint16_t>(items.size());
-  props.selectedIndex = static_cast<int16_t>(selectedSettingIndex - 1);  // -1 = tab band focused
+  props.selectedIndex = static_cast<int16_t>(selectedSettingIndex - 1);
   props.action = ACTION_ROW;
   props.inputMask = fui::InputTouch;  // physical buttons stay in loop()
   props.valueInset = 8;               // air between the value and the row edge
@@ -1943,7 +1916,9 @@ void SettingsActivity::render(RenderLock&&) {
 
   const auto pageWidth = renderer.getScreenWidth();
   const auto& metrics = UITheme::getInstance().getMetrics();
-  const char* title = settingsHeaderTitle(isFileBrowserView());
+  // A category page names its category; the category list and the file list keep their title.
+  const char* title = !isFileBrowserView() && !atCategoryList ? I18N.get(categoryNames[selectedCategoryIndex])
+                                                              : settingsHeaderTitle(isFileBrowserView());
 
   if (mappedInput.hasTouchHardware()) {
     TouchHeaderBackButton::drawCompact(renderer, title);
@@ -1955,9 +1930,10 @@ void SettingsActivity::render(RenderLock&&) {
   renderUiApp(app, uiTarget);
   uiReady = true;
 
+  const bool atRoot = atCategoryList && !isFileBrowserView();
   const auto confirmLabel =
-      (!isFileBrowserView() && selectedSettingIndex == 0)
-          ? I18N.get(categoryNames[(selectedCategoryIndex + 1) % categoryCount])
+      atRoot
+          ? tr(STR_OPEN)
           : (selectedSettingIndex > 0 &&
                      (currentSettingUsesOptionMenu((*currentSettings)[selectedSettingIndex - 1]) ||
                       (*currentSettings)[selectedSettingIndex - 1].type == SettingType::SUBMENU ||
@@ -1979,13 +1955,26 @@ void SettingsActivity::render(RenderLock&&) {
                  ? tr(STR_SELECT)
                  : tr(STR_TOGGLE));
 
-  const bool horizontalFront = SETTINGS.menuNavigation == CrossPointSettings::MENU_NAV_DIRECTIONAL &&
-                               !isFileBrowserView() &&
-                               mappedInput.menuButton(MappedInputManager::Button::Up) == MappedInputManager::Button::Up;
-  const auto labels = mappedInput.mapLabels(mappedInput.withBackArrow(tr(STR_BACK)), confirmLabel,
-                                            (horizontalFront ? tr(STR_DIR_LEFT) : tr(STR_DIR_UP)),
-                                            (horizontalFront ? tr(STR_DIR_RIGHT) : tr(STR_DIR_DOWN)));
-  GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
+  // Buttons 3/4 (option C): on a value row they step it (OFF / ON, or < / >); otherwise blank. The file list keeps
+  // Up/Down on them.
+  const char* thirdLabel = nullptr;
+  const char* fourthLabel = nullptr;
+  if (isFileBrowserView()) {
+    thirdLabel = tr(STR_DIR_UP);
+    fourthLabel = tr(STR_DIR_DOWN);
+  } else if (!atRoot && selectedSettingIndex > 0 && selectedSettingIndex <= settingsCount) {
+    const SettingInfo& row = (*currentSettings)[selectedSettingIndex - 1];
+    if (settingStepsInPlace(row)) {
+      const bool toggle = row.type == SettingType::TOGGLE;
+      thirdLabel = toggle ? tr(STR_OFF) : tr(STR_PREVIOUS_VALUE);
+      fourthLabel = toggle ? tr(STR_ON) : tr(STR_NEXT_VALUE);
+    }
+  }
+  const auto labels =
+      mappedInput.mapLabels(mappedInput.withBackArrow(tr(STR_BACK)), confirmLabel, thirdLabel, fourthLabel);
+  // A blank button draws nothing, as in Notes (mapLabels turns nullptr into "").
+  const auto hint = [](const char* label) { return label != nullptr && label[0] != '\0' ? label : nullptr; };
+  GUI.drawButtonHints(renderer, hint(labels.btn1), hint(labels.btn2), hint(labels.btn3), hint(labels.btn4));
 
   // Always use standard refresh for settings screen
   renderer.displayBuffer();
@@ -1994,7 +1983,7 @@ void SettingsActivity::render(RenderLock&&) {
 #ifdef SIMULATOR
 void SettingsActivity::simulatorOpenFrontButtons() {
   controlsFrontButtonSettings = buildControlsFrontButtonSettingsList(getSettingsList());
-  selectedCategoryIndex = 2;
+  enterCategory(2);
   openSubmenu(SettingAction::ControlsFrontButtons);
 }
 #endif

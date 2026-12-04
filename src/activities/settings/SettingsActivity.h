@@ -246,6 +246,7 @@ class SettingsActivity final : public Activity {
 
   int selectedCategoryIndex = 0;  // Currently selected category
   int selectedSettingIndex = 0;
+  bool atCategoryList = true;  // the category list, above the category pages (no tabs)
   int settingsCount = 0;
 
   // Per-category settings derived from shared list + device-only actions
@@ -321,12 +322,13 @@ class SettingsActivity final : public Activity {
 
   static void settingsScreen(UiApp::ScreenType& screen, void* user);
   static void onRowEvent(const freeink::ui::ActionEvent& event, void* user);
-  static void onTabEvent(const freeink::ui::ActionEvent& event, void* user);
   static std::string settingValueText(const SettingInfo& setting);
   void buildSettingsScreen(UiApp::ScreenType& screen);
   void applyUiSettingChange(uint8_t CrossPointSettings::* valuePtr);
 
   void enterCategory(int categoryIndex);
+  void openCategory(int categoryIndex);
+  void selectFirstRow();
   void setCurrentSettingsForCategory();
   StrId activeSubmenuTitleId() const;
   void openSubmenu(SettingAction action);
@@ -344,6 +346,8 @@ class SettingsActivity final : public Activity {
   void applyLanguage(const I18n::Option& selected);
   void openIdleTimeThresholdPicker();
   void toggleCurrentSetting();
+  void stepCurrentSetting(int direction);
+  void settingValueChanged(const SettingInfo& setting);
   void openSleepTimeoutPicker();
   void openLineHeightPicker();
   void openFrontlightScheduleTimePicker(uint16_t CrossPointSettings::* valuePtr, StrId titleId);
@@ -365,7 +369,7 @@ class SettingsActivity final : public Activity {
 #ifdef SIMULATOR
   void simulatorOpenFrontButtons();
   int simulatorCategoryIndex() const { return selectedCategoryIndex; }
-  int simulatorSelectedIndex() const { return selectedSettingIndex; }
+  int simulatorSelectedIndex() const { return atCategoryList ? -1 : selectedSettingIndex; }  // -1: category list
   bool simulatorOptionPopupActive() const { return optionPopup.isActive(); }
   freeink::ui::Rect simulatorSafeRect() const { return app.device().safeRect(); }
   SettingAction simulatorActiveSubmenu() const { return activeSubmenu; }

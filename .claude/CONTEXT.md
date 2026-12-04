@@ -44,3 +44,9 @@ Refer to https://freeink.org/llms.txt for guidance.
 
 - POSIX TZ signs are inverted from ISO 8601 in `TimeStore::applyTimezone()`: `"UTC-1"` means UTC+1.
 - `LyraTheme::drawHeader()` does not call `BaseTheme::drawHeader()`, so header changes in the base theme must be duplicated in Lyra if needed.
+
+## X3 Buttons
+
+- `Button::Up`/`Down` are the side rocker; `Left`/`Right` are front buttons 3/4. On the X3 `mappedInput.menuButton()`
+  swaps them (`menuButton(Up)` = front button 3), so option C screens read `Up`/`Down`/`Left`/`Right` directly, as
+  `NotesActivity::navigateButtons()` does.
