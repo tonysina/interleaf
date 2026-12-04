@@ -10,6 +10,7 @@
 - Auto Sync no longer says "Jumped to 45% from Kindle" when the other device's position could not be found in this copy of the book; the book stays where it was.
 - Notes with a Bluetooth keyboard: pressing Caps Lock no longer pauses typing while the keyboard's Caps Lock light is set; the light is looked up once when the keyboard connects.
 - Settings: stepping a value with the side buttons 3/4 saves it once, when you move to another row or leave Settings, instead of writing the settings file on every press. Button 2 still saves at once.
+- Indexing a book with a large stylesheet or an SD font uses less memory: stylesheet rules spill to a temporary file on the SD card instead of being cut short when memory runs low, and an SD font rebuilds only the letters of the current page when the larger set does not fit (CrossInk).
 
 ## [2026.12.4] - 2026-12-09
 
