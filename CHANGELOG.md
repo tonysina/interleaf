@@ -14,6 +14,7 @@
 - Button presses are read straight from the two button ladders and the power button, and a crash report now names the cause (for example "Load access fault" or "Task watchdog reset") when the crash left no message (CrossInk #998).
 - The firmware build now uses the chip's built-in (ROM) memory-copy routines and fails if memcpy would sit where it cannot run while the flash is busy, which on CrossInk caused start-up loops. This also leaves about 600 bytes more free memory (CrossInk).
 - Uploading a new copy of a book, or clearing its cache, keeps the book's own dictionary choice and its footnote return position (CrossInk).
+- Closing a dictionary definition with an SD font no longer re-indexes the chapter when memory was short: the reader first retries loading the font sizes the chapter uses (CrossInk #1001).
 
 ## [2026.12.4] - 2026-12-09
 
