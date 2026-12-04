@@ -901,13 +901,11 @@ void EpubReaderDrawerActivity::buildDrawer(UiApp::ScreenType& screen) {
     buttonHeaderHeight =
         static_cast<int16_t>(std::max(0, header.y + header.height + summaryHeight - screen.contentRect().y));
     screen.takeTop(buttonHeaderHeight);
-  }
-  // Give every tab row four pixels of white space above and below its icons.
-  // The tab pill keeps its previous size so the selected background does not
-  // become taller with the row.
-  if (buttonDevice) {
     buildSectionTitle(screen, tabBarHeight);  // no tabs (PLAN phase 9)
   } else {
+    // Give every tab row four pixels of white space above and below its icons.
+    // The tab pill keeps its previous size so the selected background does not
+    // become taller with the row.
     buildTabBar(screen, screen.takeBottom(tabBarHeight), false);
   }
   samplePreviewBounds = {};
