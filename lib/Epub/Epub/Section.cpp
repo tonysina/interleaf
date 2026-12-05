@@ -65,6 +65,9 @@ constexpr uint32_t SHAPING_STAMP_BYTES = 7 * sizeof(uint32_t);
 uint32_t wordLayoutIdentity(const ReaderRenderSpec& spec, const std::string& language) {
   uint32_t identity = spec.hyphenationEnabled ? Hyphenator::patternIdentity(language) : 0u;
   if (spec.focusReadingEnabled) identity ^= FocusReading::LAYOUT_IDENTITY;
+  // Older cached pages added paragraph spacing at explicit HTML line breaks.
+  // Complete and suspended layouts without that setting are unchanged.
+  if (spec.extraParagraphSpacing) identity ^= 0x42525331u;
   // Native 18/20 pt bitmaps change word wrapping and ruled-row heights.
   if (spec.renderMode != EpubRenderMode::Light) identity ^= 0x21A7D4B4u;
   return identity;
