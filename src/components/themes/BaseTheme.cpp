@@ -14,6 +14,7 @@
 #include <cctype>
 #include <cstdint>
 #include <cstdio>
+#include <iterator>
 #include <string>
 
 #include "CrossPointSettings.h"
@@ -175,9 +176,9 @@ void BaseTheme::drawButtonHints(GfxRenderer& renderer, const char* btn1, const c
   const int* buttonPositions = renderer.getScreenWidth() >= 528 ? wideButtonPositions : narrowButtonPositions;
   // Blank labels draw nothing here, so they take no space; boxes grow with their labels (UITheme::layoutHintBoxes).
   const char* labels[] = {btn1, btn2, btn3, btn4};
-  for (auto& label : labels) {
-    if (label != nullptr && label[0] == '\0') label = nullptr;
-  }
+  std::replace_if(
+      std::begin(labels), std::end(labels), [](const char* label) { return label != nullptr && label[0] == '\0'; },
+      nullptr);
   UITheme::HintBoxes boxes;
   UITheme::layoutHintBoxes(renderer, hintFontId, labels, buttonPositions, buttonWidth, 8, boxes);
   // Clear the whole band first: a blank (nullptr) button draws nothing, so an overlay such as a popup must not

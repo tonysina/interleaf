@@ -33,12 +33,12 @@ inline constexpr UIScaleStep kUiScaleSteps[] = {
 static_assert(std::size(kUiScaleSteps) == std::size(UI_SCALE_POINT_SIZES), "one step per UI Scale size");
 
 inline const UIScaleStep& uiScaleStep() {
-  for (const auto& step : kUiScaleSteps) {
-    if (step.points == SETTINGS.uiScale) return step;
-  }
-  for (const auto& step : kUiScaleSteps) {
-    if (step.points == UI_SCALE_DEFAULT_POINTS) return step;
-  }
+  const auto withPoints = [](const uint8_t points) {
+    return std::find_if(std::begin(kUiScaleSteps), std::end(kUiScaleSteps),
+                        [points](const UIScaleStep& step) { return step.points == points; });
+  };
+  if (const auto* step = withPoints(SETTINGS.uiScale); step != std::end(kUiScaleSteps)) return *step;
+  if (const auto* step = withPoints(UI_SCALE_DEFAULT_POINTS); step != std::end(kUiScaleSteps)) return *step;
   return kUiScaleSteps[0];
 }
 
