@@ -62,10 +62,9 @@ class NotesActivity final : public UiListActivity {
   void statusValue(char* out, size_t len) const;
   void openNewNote();
   void openNoteFile(int row);
-  // Option C front buttons: 3 = the row's other action, 4 = More... (labels in drawFooter).
-  void thirdAction(int index);
-  void moreAction(int index);
-  // More... on a note (also hold Select, or a long press): Delete, Select notes, Cancel.
+  // Front button 4: the row's other action (labels in drawFooter); 3 is blank.
+  void fourthAction(int index);
+  // More... on a note (also hold Select, or a long press): Rename, Delete, Select notes, Cancel.
   void showNoteMenu(int idx, bool fromHold);
   void confirmDeleteNote(int idx);
   void confirmDeleteTicked();

@@ -1955,14 +1955,11 @@ void SettingsActivity::render(RenderLock&&) {
                  ? tr(STR_SELECT)
                  : tr(STR_TOGGLE));
 
-  // Buttons 3/4 (option C): on a value row they step it (OFF / ON, or < / >); otherwise blank. The file list keeps
-  // Up/Down on them.
+  // Buttons 3/4: on a value row they step it (OFF / ON, or < / >); otherwise blank (the file list moves with the side
+  // buttons only).
   const char* thirdLabel = nullptr;
   const char* fourthLabel = nullptr;
-  if (isFileBrowserView()) {
-    thirdLabel = tr(STR_DIR_UP);
-    fourthLabel = tr(STR_DIR_DOWN);
-  } else if (!atRoot && selectedSettingIndex > 0 && selectedSettingIndex <= settingsCount) {
+  if (!isFileBrowserView() && !atRoot && selectedSettingIndex > 0 && selectedSettingIndex <= settingsCount) {
     const SettingInfo& row = (*currentSettings)[selectedSettingIndex - 1];
     if (settingStepsInPlace(row)) {
       const bool toggle = row.type == SettingType::TOGGLE;

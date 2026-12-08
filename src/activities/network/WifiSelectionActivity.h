@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "activities/Activity.h"
+#include "components/OptionPopup.h"
 #include "util/ButtonNavigator.h"
 
 struct Rect;
@@ -104,6 +105,9 @@ class WifiSelectionActivity final : public Activity {
   // Save/forget prompt selection (0 = Yes, 1 = No)
   int savePromptSelection = 0;
   int forgetPromptSelection = 0;
+  // Button 4 on a saved network: More... (Forget, Rescan).
+  OptionPopup morePopup;
+  void startForgetPrompt();
 
   // Connection timeout
   static constexpr unsigned long CONNECTION_TIMEOUT_MS = 15000;

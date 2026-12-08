@@ -396,8 +396,8 @@ void EpubReaderClippingListActivity::loop() {
         requestUpdate();
       }
     });
-    // Button 3 deletes (labelled); it does not page.
-    if (canDeleteFromDetail() && mappedInput.wasReleased(MappedInputManager::Button::Left)) {
+    // Button 4 deletes (labelled); it does not page.
+    if (canDeleteFromDetail() && mappedInput.wasReleased(MappedInputManager::Button::Right)) {
       showClippingActionMenu(false);
     }
     buttonNavigator.onNextContinuous([this, detailPageCount] {
@@ -571,9 +571,8 @@ void EpubReaderClippingListActivity::renderDetail() {
                       pageBuf);
   }
 
-  const char* previousLabel = canDeleteFromDetail() ? tr(STR_DELETE) : nullptr;
-  const auto labels =
-      mappedInput.mapLabels(mappedInput.withBackArrow(tr(STR_BACK)), tr(STR_OPEN), previousLabel, nullptr);
+  const auto labels = mappedInput.mapLabels(mappedInput.withBackArrow(tr(STR_BACK)), tr(STR_OPEN), nullptr,
+                                            canDeleteFromDetail() ? tr(STR_DELETE) : nullptr);
   GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4, true);
 }
 

@@ -244,13 +244,14 @@ void NotesActivity::setSelecting(const bool on) {
   setFocus(note >= 0 ? newNoteRow() + 2 + note : 1);
 }
 
-// More... for one note: Delete, Select notes, Cancel (Rename is button 3).
+// More... for one note: Rename, Delete, Select notes, Cancel.
 void NotesActivity::showNoteMenu(const int idx, const bool fromHold) {
   if (idx < 0 || idx >= noteCount) return;
   char title[64];
   note::filenameToTitle(notes[idx].filename, title, sizeof(title));
   std::vector<FileBrowserActionActivity::MenuItem> items;
-  items.reserve(3);
+  items.reserve(4);
+  items.push_back({FileBrowserAction::Rename, StrId::STR_RENAME});
   items.push_back({FileBrowserAction::Delete, StrId::STR_DELETE});
   items.push_back({FileBrowserAction::NoteSelect, StrId::STR_SELECT_NOTES});
   items.push_back({FileBrowserAction::NoteCancel, StrId::STR_CANCEL});
@@ -265,6 +266,9 @@ void NotesActivity::showNoteMenu(const int idx, const bool fromHold) {
     holdHandled = false;  // the popup took the held Select's release
     if (res.isCancelled || idx >= noteCount) return;
     switch (static_cast<FileBrowserAction>(std::get<FileBrowserActionResult>(res.data).action)) {
+      case FileBrowserAction::Rename:
+        startRename(idx);
+        break;
       case FileBrowserAction::Delete:
         confirmDeleteNote(idx);
         break;
@@ -547,20 +551,17 @@ bool NotesActivity::handleButtons() {
     if (focus >= 1 && focus <= selectableCount()) activateIndex(focus - 1);
     return true;
   }
-  // Option C: button 3 is the row's other action, button 4 More... (labels in drawFooter).
-  const bool third = mappedInput.wasReleased(MappedInputManager::Button::Left);
-  if (!third && !mappedInput.wasReleased(MappedInputManager::Button::Right)) return false;
-  if (radioReady && !startFailed && !pairingBusy() && focus >= 1 && focus <= selectableCount()) {
-    if (third) {
-      thirdAction(focus - 1);
-    } else {
-      moreAction(focus - 1);
-    }
+  // Button 3 is blank; button 4 is the row's other action (labels in drawFooter).
+  const bool fourth = mappedInput.wasReleased(MappedInputManager::Button::Right);
+  if (!fourth && !mappedInput.wasReleased(MappedInputManager::Button::Left)) return false;
+  if (fourth && radioReady && !startFailed && !pairingBusy() && focus >= 1 && focus <= selectableCount()) {
+    fourthAction(focus - 1);
   }
   return true;
 }
 
-void NotesActivity::thirdAction(const int index) {
+// Keyboard page: Forget a paired keyboard; selection mode: Delete the ticked notes; a note: More...
+void NotesActivity::fourthAction(const int index) {
   if (page == Page::Keyboard) {
     if (index >= pairedRows()) return;
     const auto b = radio->bonded(static_cast<uint8_t>(index));  // copy: the radio reuses its buffer
@@ -568,12 +569,8 @@ void NotesActivity::thirdAction(const int index) {
   } else if (selecting) {
     confirmDeleteTicked();  // does nothing with no ticks
   } else if (noteForRow(index) >= 0) {
-    startRename(noteForRow(index));
+    showNoteMenu(noteForRow(index), false);
   }
-}
-
-void NotesActivity::moreAction(const int index) {
-  if (page == Page::Notes && !selecting && noteForRow(index) >= 0) showNoteMenu(noteForRow(index), false);
 }
 
 // No tabs (PLAN phase 9): the side buttons move through the rows (on release); front buttons 3/4 act on the row
@@ -839,8 +836,7 @@ void NotesActivity::drawFooter() {
       pageH - metrics.buttonHintsHeight - metrics.verticalSpacing - renderer.getLineHeight(UI_10_FONT_ID);
   const char* confirm = "";
   const char* back = page == Page::Keyboard ? tr(STR_BACK) : tr(STR_EXIT);
-  const char* third = nullptr;  // option C: button 3 = the row's other action, 4 = More...
-  const char* more = nullptr;
+  const char* more = nullptr;  // button 4: the row's other action; button 3 is blank
 
   if (!radio || startFailed) {
     renderer.drawCenteredText(UI_12_FONT_ID, mid - 20, tr(STR_BT_START_FAILED), true, EpdFontFamily::BOLD);
@@ -873,14 +869,11 @@ void NotesActivity::drawFooter() {
       back = tr(STR_CANCEL);
       const bool anyTicked = tickedCount() > 0;
       confirm = focus - 1 == newNoteRow() ? (anyTicked ? tr(STR_DELETE) : "") : tr(STR_TOGGLE);
-      if (anyTicked) third = tr(STR_DELETE);
+      if (anyTicked) more = tr(STR_DELETE);
       if (statusMsg[0] != '\0') renderer.drawText(UI_10_FONT_ID, x, statusY, statusMsg);
     } else if (page == Page::Notes) {
       confirm = focus - 1 == newNoteRow() ? tr(STR_NEW) : tr(STR_OPEN);  // the Keyboard row opens its page
-      if (noteForRow(focus - 1) >= 0) {
-        third = tr(STR_RENAME);
-        more = tr(STR_MORE_MENU);
-      }
+      if (noteForRow(focus - 1) >= 0) more = tr(STR_MORE_MENU);
       if (statusMsg[0] != '\0') renderer.drawText(UI_10_FONT_ID, x, statusY, statusMsg);
     } else {
       const int paired = pairedRows();
@@ -889,7 +882,7 @@ void NotesActivity::drawFooter() {
       confirm = sel < paired           ? (isConnectedRow(sel) ? tr(STR_BT_DISCONNECT) : tr(STR_CONNECT))
                 : sel < paired + found ? tr(STR_CONNECT)
                                        : tr(STR_BT_RESCAN);
-      if (sel < paired) third = tr(STR_FORGET_BUTTON);
+      if (sel < paired) more = tr(STR_FORGET_BUTTON);
       if (connectFailed) {
         renderer.drawText(UI_10_FONT_ID, x, statusY, tr(STR_BT_CONNECT_FAILED));
       } else if (radio->isScanning() && paired + found > 0) {
@@ -903,6 +896,6 @@ void NotesActivity::drawFooter() {
       renderer.drawCenteredText(UI_10_FONT_ID, mid + lineH, tr(STR_BT_PAIRING_MODE));
     }
   }
-  const auto labels = mappedInput.mapLabels(mappedInput.withBackArrow(back), confirm, third, more);
+  const auto labels = mappedInput.mapLabels(mappedInput.withBackArrow(back), confirm, nullptr, more);
   GUI.drawButtonHints(renderer, hint(labels.btn1), hint(labels.btn2), hint(labels.btn3), hint(labels.btn4));
 }

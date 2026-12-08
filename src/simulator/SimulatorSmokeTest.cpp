@@ -5567,11 +5567,10 @@ class SimulatorSmokeTest {
             if (uiScale == CrossPointSettings::UI_SCALE_LARGE) {
               renderer.clearScreen();
               const GlobalReadingStats stats{};
-              renderGlobalStatsPage(renderer, &mappedInputManager, tr(STR_READING_STATS), stats, true, false);
+              renderGlobalStatsPage(renderer, &mappedInputManager, tr(STR_READING_STATS), stats, true);
               capture(name + "-stats");
               const BookReadingStats bookStats{};
-              renderPerBookStatsPage(renderer, &mappedInputManager, longTitle, bookStats, 75, false, 0, true, true,
-                                     true);
+              renderPerBookStatsPage(renderer, &mappedInputManager, longTitle, bookStats, 75, false, 0, true, true);
               capture(name + "-book-stats");
               if (!halClock.isAvailable()) {
                 renderNoRtcCombinedStatsPage(renderer, &mappedInputManager, longTitle, bookStats, 75, false, 0, stats,
@@ -5919,7 +5918,7 @@ class SimulatorSmokeTest {
     scriptIndex = 0;
     inputCompletionStep = SmokeStep::CarouselHome;
     {
-      addTap(next ? MappedInputManager::Button::Right : MappedInputManager::Button::Left);
+      addTap(next ? MappedInputManager::Button::Down : MappedInputManager::Button::Up);  // side buttons move
     }
     inputScript.push_back(render("Carousel viewed position", 8));
     step = SmokeStep::ReaderInput;

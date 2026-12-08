@@ -981,7 +981,7 @@ void SleepActivity::renderReadingStatsSleepScreen() const {
     renderNoRtcCombinedStatsPage(renderer, nullptr, bookTitle, bookStats, progressPercent, false, 0, deviceStats,
                                  hasSyncedStats ? &allDevicesStats : nullptr, false);
   } else {
-    renderPerBookStatsPage(renderer, nullptr, bookTitle, bookStats, progressPercent, false, 0, false, false, false);
+    renderPerBookStatsPage(renderer, nullptr, bookTitle, bookStats, progressPercent, false, 0, false, false);
   }
   if (!sleepCoverFilterInvertsGeneratedScreen()) {
     renderer.invertScreen();

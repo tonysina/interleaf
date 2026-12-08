@@ -681,10 +681,11 @@ void LibraryActivity::openSortPicker(const int selectedIndex) {
 
 // More... on the Sort row (Search is button 3 there).
 void LibraryActivity::openMenu() {
-  static constexpr StrId choices[] = {StrId::STR_SETTINGS_SHORT, StrId::STR_LIBRARY_RESCAN};
-  actionPopup.show(StrId::STR_MENU, choices, 2, 0, [this](const int selected) {
-    if (selected == 0) openSettings();
-    if (selected == 1) refreshLibrary();
+  static constexpr StrId choices[] = {StrId::STR_SEARCH, StrId::STR_SETTINGS_SHORT, StrId::STR_LIBRARY_RESCAN};
+  actionPopup.show(StrId::STR_MENU, choices, 3, 0, [this](const int selected) {
+    if (selected == 0) openSearch();
+    if (selected == 1) openSettings();
+    if (selected == 2) refreshLibrary();
   });
   requestUpdate();
 }
@@ -1003,21 +1004,14 @@ void LibraryActivity::handleInput(const LibraryInputBuffer::Event& input) {
     requestUpdate();
     return;
   }
-  // Option C: button 3 = the row's other action (book: Reading Stats, Sort row: Search), 4 = More... (Delete is there).
+  // Buttons only: 3 is blank; 4 = More... (Sort row: Search, Settings, Rescan; book: Reading Stats, Delete, ...).
   if (!mappedInput.hasTouchHardware() && (input.type == Type::LeftRelease || input.type == Type::RightRelease)) {
     pendingInput.clear();
-    const bool third = input.type == Type::LeftRelease;
-    RecentBook book;
+    if (input.type == Type::LeftRelease) return;
     if (selection < CONTROL_COUNT) {
-      if (third)
-        openSearch();
-      else
-        openMenu();
-    } else if (!third) {
+      openMenu();
+    } else {
       showBookActionMenu(selection - CONTROL_COUNT);
-    } else if (SETTINGS.shouldTrackReadingStats() && readBook(selection - CONTROL_COUNT, book)) {
-      openDialog(BookActions::createReadingStatsActivity(renderer, mappedInput, book.path, book.title),
-                 [this](const ActivityResult&) { requestUpdate(); });
     }
     return;
   }
@@ -1615,14 +1609,10 @@ void LibraryActivity::render(RenderLock&&) {
   if (actionPopup.processRender(renderer, mappedInput)) return;
   const bool touch = mappedInput.hasTouchHardware();
   const bool onBook = selection >= CONTROL_COUNT;
-  // Option C (buttons only): 2 the row's main action, 3 its other action, 4 More...
+  // Buttons only: 2 the row's main action, 3 blank, 4 More...
   const char* confirmLabel = !onBook ? (touch ? tr(STR_SELECT) : tr(STR_SORT)) : tr(STR_OPEN);
-  const auto labels =
-      mappedInput.mapLabels(mappedInput.withBackArrow(query.empty() ? tr(STR_HOME) : tr(STR_BACK)), confirmLabel,
-                            touch    ? nullptr
-                            : onBook ? (SETTINGS.shouldTrackReadingStats() ? tr(STR_STATS) : "")
-                                     : tr(STR_SEARCH),
-                            touch ? nullptr : tr(STR_MORE_MENU));
+  const auto labels = mappedInput.mapLabels(mappedInput.withBackArrow(query.empty() ? tr(STR_HOME) : tr(STR_BACK)),
+                                            confirmLabel, nullptr, touch ? nullptr : tr(STR_MORE_MENU));
   GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
   char footer[32];
   snprintf(footer, sizeof(footer), tr(STR_LIBRARY_FILES_COUNT), static_cast<unsigned>(rowCount()));

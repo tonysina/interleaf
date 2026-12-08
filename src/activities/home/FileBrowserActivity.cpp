@@ -1225,6 +1225,14 @@ void FileBrowserActivity::loop() {
       }
       return;
     }
+    // On a book file 4 = More... (Reading Stats is inside); 3 is blank, as on folders and other files.
+    if (mode == Mode::Books && mappedInput.wasReleased(MappedInputManager::Button::Right)) {
+      if (!isDirectory && BookActions::isBookFile(buildFullPath(basepath, entry))) {
+        showFileSelection = true;
+        showFileActionMenu(entry);
+      }
+      return;
+    }
   }
 
   // Touch goes through the FreeInkApp: render() registered the row hit rects;
@@ -1641,8 +1649,12 @@ void FileBrowserActivity::render(RenderLock&&) {
   const bool selectingFirmwareFile =
       mode == Mode::PickFirmware && visibleEntries > 0 && std::string(entryNameAt(selectorIndex)).back() != '/';
   const char* confirmLabel = visibleEntries == 0 ? "" : (selectingFirmwareFile ? tr(STR_SELECT) : tr(STR_OPEN));
+  const char* selectedEntry = visibleEntries == 0 ? "" : entryNameAt(selectorIndex);
+  const bool onBook = mode == Mode::Books && *selectedEntry && selectedEntry[strlen(selectedEntry) - 1] != '/' &&
+                      BookActions::isBookFile(selectedEntry);
   const auto labels =
-      mappedInput.mapLabels(backLabel, confirmLabel, nullptr, mode == Mode::PickDirectory ? tr(STR_SELECT) : nullptr);
+      mappedInput.mapLabels(backLabel, confirmLabel, nullptr,
+                            mode == Mode::PickDirectory ? tr(STR_SELECT) : (onBook ? tr(STR_MORE_MENU) : nullptr));
   GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
 
   if (!mappedInput.hasTouch() && mode == Mode::Books && basepath == "/") {

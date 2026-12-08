@@ -24,12 +24,11 @@ constexpr int dateField(const int index) { return DateFieldBase + index; }
 
 void renderPerBookStatsPage(GfxRenderer& renderer, const MappedInputManager* mappedInput, const std::string& bookTitle,
                             const BookReadingStats& stats, float progressPercent, bool hasEstimatedTimeLeft,
-                            uint32_t estimatedTimeLeftSeconds, bool showButtonHints, bool showEditButton,
-                            bool showMoreButton);
+                            uint32_t estimatedTimeLeftSeconds, bool showButtonHints, bool showEditButton);
 
 // showSyncAction adds "Sync Reading Stats": Confirm on button devices, a header icon on touch.
 void renderGlobalStatsPage(GfxRenderer& renderer, const MappedInputManager* mappedInput, const char* screenTitle,
-                           const GlobalReadingStats& stats, bool showButtonHints, bool showMoreButton,
+                           const GlobalReadingStats& stats, bool showButtonHints,
                            const DailyReadingStats::Summary* daily = nullptr, bool showSyncAction = false);
 
 void renderNoRtcCombinedStatsPage(GfxRenderer& renderer, const MappedInputManager* mappedInput,

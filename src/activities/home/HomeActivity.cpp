@@ -1372,21 +1372,16 @@ void HomeActivity::loop() {
       return;
     }
 
-    const int bookCount = static_cast<int>(recentBooks.size());
-    const auto cycleBand = [this](const int base, const int count, const int dir) {
-      if (count <= 0) return;
-      const int current = selectorIndex - base;
-      selectorIndex =
-          base + (current < 0 || current >= count ? (dir > 0 ? 0 : count - 1) : (current + count + dir) % count);
+    // Side buttons step through the covers, then the four menu tabs; front 3/4 do nothing.
+    const int count = getMenuItemCount();
+    buttonNavigator.onNext([this, count] {
+      selectorIndex = ButtonNavigator::nextIndex(selectorIndex, count);
       requestUpdate();
-    };
-    buttonNavigator.onPressAndContinuous({MappedInputManager::Button::Up}, [&] { cycleBand(0, bookCount, -1); });
-    buttonNavigator.onPressAndContinuous({MappedInputManager::Button::Down}, [&] { cycleBand(0, bookCount, 1); });
-    buttonNavigator.onPressAndContinuous({MappedInputManager::Button::Left}, [this, &cycleBand] {
-      cycleBand(static_cast<int>(recentBooks.size()), 4, -1);
     });
-    buttonNavigator.onPressAndContinuous({MappedInputManager::Button::Right},
-                                         [this, &cycleBand] { cycleBand(static_cast<int>(recentBooks.size()), 4, 1); });
+    buttonNavigator.onPrevious([this, count] {
+      selectorIndex = ButtonNavigator::previousIndex(selectorIndex, count);
+      requestUpdate();
+    });
     return;
   }
 
@@ -1821,7 +1816,6 @@ void HomeActivity::loop() {
       requestUpdate();
     };
 
-    bool handledHorizontalNav = false;
     if (hasCarouselSwipe) {
       // A swipe that starts in the icon strip is consumed. It must not select
       // an icon or turn into carousel navigation as it passes through one.
@@ -1842,7 +1836,6 @@ void HomeActivity::loop() {
           } else {
             moveLeft();
           }
-          handledHorizontalNav = true;
           break;
         case MappedInputManager::SwipeDir::None:
         case MappedInputManager::SwipeDir::Up:
@@ -1852,34 +1845,16 @@ void HomeActivity::loop() {
     }
 
     if (!carouselTouchOnly) {
-      if (!handledHorizontalNav && mappedInput.wasPressed(MappedInputManager::Button::Right)) {
-        moveRight();
-      }
-      if (!handledHorizontalNav && mappedInput.wasPressed(MappedInputManager::Button::Left)) {
-        moveLeft();
-      }
-      if (mappedInput.wasPressed(MappedInputManager::Button::Down)) {
-        if (inCarouselRow) {
-          lastCarouselBookIndex = selectorIndex;
-          selectorIndex = bookCount;
-          invalidateCoverCache();
-        } else {
-          selectorIndex = lastCarouselBookIndex;
-          invalidateCoverCache();
-        }
+      // Side buttons step through the covers, then the menu icons, in reading order; front 3/4 do nothing.
+      const int stops = bookCount + menuItemCount;
+      const auto step = [&](const int to) {
+        if ((to < bookCount) != inCarouselRow) invalidateCoverCache();  // the focus border moves between the bands
+        selectorIndex = to;
+        if (to < bookCount) lastCarouselBookIndex = to;
         requestUpdate();
-      }
-      if (mappedInput.wasPressed(MappedInputManager::Button::Up)) {
-        if (inCarouselRow) {
-          lastCarouselBookIndex = selectorIndex;
-          selectorIndex = bookCount;
-          invalidateCoverCache();
-        } else {
-          selectorIndex = lastCarouselBookIndex;
-          invalidateCoverCache();
-        }
-        requestUpdate();
-      }
+      };
+      buttonNavigator.onNext([&] { step(ButtonNavigator::nextIndex(selectorIndex, stops)); });
+      buttonNavigator.onPrevious([&] { step(ButtonNavigator::previousIndex(selectorIndex, stops)); });
     }
   } else {
     const auto& metrics = UITheme::getInstance().getMetrics();
@@ -2017,8 +1992,8 @@ void HomeActivity::render(RenderLock&&) {
     renderer.clearScreen();
     coverGridUi->setSelection(selectorIndex);
     coverGridUi->render();
-    const auto labels = mappedInput.mapLabels(gridHasContinueReading ? tr(STR_READ) : "", tr(STR_SELECT),
-                                              tr(STR_DIR_LEFT), tr(STR_DIR_RIGHT));
+    const auto labels =
+        mappedInput.mapLabels(gridHasContinueReading ? tr(STR_READ) : "", tr(STR_SELECT), nullptr, nullptr);
     GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
     displayHomeBuffer();
 
@@ -2128,7 +2103,7 @@ void HomeActivity::render(RenderLock&&) {
           renderer, Rect{}, static_cast<int>(menuItems.size()), menuHighlightIndex,
           [&menuItems](int index) { return menuItems[index].label; },
           [&menuItems](int index) { return menuItems[index].icon; });
-      const auto labels = mappedInput.mapLabels(tr(STR_READ), tr(STR_SELECT), tr(STR_DIR_LEFT), tr(STR_DIR_RIGHT));
+      const auto labels = mappedInput.mapLabels(tr(STR_READ), tr(STR_SELECT), nullptr, nullptr);
       GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
 
       displayHomeBuffer();
@@ -2189,10 +2164,7 @@ void HomeActivity::render(RenderLock&&) {
       [&menuItems](int index) { return menuItems[index].label; },
       [&menuItems](int index) { return menuItems[index].icon; });
 
-  const char* readLabel = recentBooks.empty() ? "" : tr(STR_READ);
-  const auto labels = isCarouselTheme
-                          ? mappedInput.mapLabels(readLabel, tr(STR_SELECT), tr(STR_DIR_LEFT), tr(STR_DIR_RIGHT))
-                          : mappedInput.mapLabels(readLabel, tr(STR_SELECT), nullptr, nullptr);
+  const auto labels = mappedInput.mapLabels(recentBooks.empty() ? "" : tr(STR_READ), tr(STR_SELECT), nullptr, nullptr);
   GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
 
   displayHomeBuffer();

@@ -561,7 +561,7 @@ void drawDateAdjustButton(const GfxRenderer& renderer, const int x, const int y,
 void renderPerBookStatsPage(GfxRenderer& renderer, const MappedInputManager* mappedInput, const std::string& bookTitle,
                             const BookReadingStats& stats, const float progressPercent, const bool hasEstimatedTimeLeft,
                             const uint32_t estimatedTimeLeftSeconds, const bool showButtonHints,
-                            const bool showEditButton, const bool showMoreButton) {
+                            const bool showEditButton) {
   renderer.clearScreen();
   const bool showRtcStats = shouldShowRtcBasedStats();
   const auto& metrics = UITheme::getInstance().getMetrics();
@@ -638,14 +638,13 @@ void renderPerBookStatsPage(GfxRenderer& renderer, const MappedInputManager* map
 
   if (showButtonHints && mappedInput) {
     const auto labels =
-        mappedInput->mapLabels(mappedInput->withBackArrow(tr(STR_BACK)), showEditButton ? tr(STR_EDIT) : "", "",
-                               showMoreButton ? tr(STR_MORE) : "");
+        mappedInput->mapLabels(mappedInput->withBackArrow(tr(STR_BACK)), showEditButton ? tr(STR_EDIT) : "", "", "");
     GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4, true);
   }
 }
 
 void renderGlobalStatsPage(GfxRenderer& renderer, const MappedInputManager* mappedInput, const char* screenTitle,
-                           const GlobalReadingStats& stats, const bool showButtonHints, const bool showMoreButton,
+                           const GlobalReadingStats& stats, const bool showButtonHints,
                            const DailyReadingStats::Summary* daily, const bool showSyncAction) {
   renderer.clearScreen();
   const bool showRtcStats = shouldShowRtcBasedStats();
@@ -719,8 +718,7 @@ void renderGlobalStatsPage(GfxRenderer& renderer, const MappedInputManager* mapp
 
   if (showButtonHints && mappedInput) {
     const auto labels =
-        mappedInput->mapLabels(mappedInput->withBackArrow(tr(STR_EXIT)), showSyncAction ? tr(STR_SYNC) : "",
-                               mappedInput->withBackArrow(tr(STR_BACK)), showMoreButton ? tr(STR_MORE) : "");
+        mappedInput->mapLabels(mappedInput->withBackArrow(tr(STR_EXIT)), showSyncAction ? tr(STR_SYNC) : "", "", "");
     GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4, true);
   }
 }

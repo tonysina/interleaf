@@ -184,7 +184,7 @@ DictionaryLookupController::LookupEvent DictionaryLookupController::handleInput(
   }
 
   if (state == LookupState::NotFound || state == LookupState::ReadError) {
-    if (mappedInput.wasReleased(MappedInputManager::Button::Left)) {
+    if (mappedInput.wasReleased(MappedInputManager::Button::Right)) {
       state = LookupState::Idle;
       return LookupEvent::SwitchDictionary;
     }
@@ -254,7 +254,7 @@ bool DictionaryLookupController::render() {
     const int maxLines = std::max(1, textArea.height / renderer.getLineHeight(UI_10_FONT_ID));
     UITheme::drawCenteredWrappedText(renderer, textArea, UI_10_FONT_ID, y, lookupWord.c_str(), maxLines);
     const auto labels =
-        mappedInput.mapLabels(mappedInput.withBackArrow(tr(STR_BACK)), tr(STR_DONE), tr(STR_DICT_SWITCH), "");
+        mappedInput.mapLabels(mappedInput.withBackArrow(tr(STR_BACK)), tr(STR_DONE), "", tr(STR_DICT_SWITCH));
     GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
     renderer.displayBuffer(HalDisplay::FAST_REFRESH);
     return true;
@@ -263,7 +263,7 @@ bool DictionaryLookupController::render() {
   if (state == LookupState::ReadError) {
     GUI.drawPopup(renderer, tr(STR_DICT_READ_FAILED));
     const auto labels =
-        mappedInput.mapLabels(mappedInput.withBackArrow(tr(STR_BACK)), tr(STR_DONE), tr(STR_DICT_SWITCH), "");
+        mappedInput.mapLabels(mappedInput.withBackArrow(tr(STR_BACK)), tr(STR_DONE), "", tr(STR_DICT_SWITCH));
     GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
     renderer.displayBuffer(HalDisplay::FAST_REFRESH);
     return true;

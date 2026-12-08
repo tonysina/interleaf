@@ -120,12 +120,9 @@ bool BmpViewerActivity::renderPngImage() {
   config.performanceMode = false;
   config.useExactDimensions = true;
 
-  bool hasPrevious = (siblingImages.size() > 1 && currentImageIndex > 0);
-  bool hasNext = (siblingImages.size() > 1 && currentImageIndex != -1 &&
-                  currentImageIndex < static_cast<int>(siblingImages.size()) - 1);
-
-  const auto labels = mappedInput.mapLabels(mappedInput.withBackArrow(tr(STR_BACK)), tr(STR_SET_SLEEP_COVER),
-                                            (hasPrevious ? "<" : nullptr), (hasNext ? ">" : nullptr));
+  // 3/4 blank: the side buttons step through the images.
+  const auto labels =
+      mappedInput.mapLabels(mappedInput.withBackArrow(tr(STR_BACK)), tr(STR_SET_SLEEP_COVER), nullptr, nullptr);
   PngToFramebufferConverter converter;
   const bool success = renderImageViewerGrayscale(renderer, [&](bool grayscale, bool completeFrame) {
     config.useGrayscale = grayscale;
@@ -207,12 +204,8 @@ void BmpViewerActivity::drawImage() {
       }
 
       // 4. Prepare Rendering
-      bool hasPrevious = (siblingImages.size() > 1 && currentImageIndex > 0);
-      bool hasNext = (siblingImages.size() > 1 && currentImageIndex != -1 &&
-                      currentImageIndex < static_cast<int>(siblingImages.size()) - 1);
-
-      const auto labels = mappedInput.mapLabels(mappedInput.withBackArrow(tr(STR_BACK)), tr(STR_SET_SLEEP_COVER),
-                                                (hasPrevious ? "<" : nullptr), (hasNext ? ">" : nullptr));
+      const auto labels =
+          mappedInput.mapLabels(mappedInput.withBackArrow(tr(STR_BACK)), tr(STR_SET_SLEEP_COVER), nullptr, nullptr);
 
       GUI.fillPopupProgress(renderer, popupRect, 50);
 

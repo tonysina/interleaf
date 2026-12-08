@@ -388,7 +388,8 @@ void FrontlightTimePickerActivity::render(RenderLock&&) {
   }
 
   const auto labels =
-      mappedInput.mapLabels(mappedInput.withBackArrow(tr(STR_BACK)), tr(STR_SELECT), tr(STR_DIR_UP), tr(STR_DIR_DOWN));
+      mappedInput.mapLabels(mappedInput.withBackArrow(tr(STR_BACK)), tr(STR_SELECT), tr(STR_PREVIOUS_FIELD),
+                            tr(STR_NEXT_FIELD));  // 3/4 pick the field; the side buttons change it
   GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
   renderer.displayBuffer();
 }

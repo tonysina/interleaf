@@ -285,7 +285,7 @@ void OpdsBookBrowserActivity::loop() {
       activateSelected();
     } else if (mappedInput.wasReleased(MappedInputManager::Button::Back)) {
       navigateBack();
-    } else if (mappedInput.wasReleased(MappedInputManager::Button::Left)) {
+    } else if (mappedInput.wasReleased(MappedInputManager::Button::Right)) {
       if (!searchTemplate.empty() && selectorIndex == 0) launchSearch();
     }
 
@@ -577,7 +577,7 @@ void OpdsBookBrowserActivity::render(RenderLock&&) {
                                      ? tr(STR_DOWNLOAD)
                                      : tr(STR_OPEN);
       const char* searchLabel = (!searchTemplate.empty() && selectorIndex == 0) ? tr(STR_SEARCH) : nullptr;
-      labels = mappedInput.mapLabels(mappedInput.withBackArrow(tr(STR_BACK)), confirmLabel, searchLabel, nullptr);
+      labels = mappedInput.mapLabels(mappedInput.withBackArrow(tr(STR_BACK)), confirmLabel, nullptr, searchLabel);
       break;
     }
     case BrowserState::DESCRIPTION:

@@ -193,19 +193,23 @@ WifiSelectionActivity::WifiSelectionActivity(GfxRenderer& renderer, MappedInputM
       uiTarget(makeUiTarget(renderer)),
       app(uiTarget, uiTarget.deviceContext()) {}
 
+void WifiSelectionActivity::startForgetPrompt() {
+  selectedSSID = networks[selectedNetworkIndex].ssid;
+  state = WifiSelectionState::FORGET_PROMPT;
+  forgetPromptSelection = 0;  // Default to "Cancel"
+  requestUpdate();
+}
+
 void WifiSelectionActivity::onRowEvent(const fui::ActionEvent& event, void* user) {
   auto* self = static_cast<WifiSelectionActivity*>(user);
   if (self->state != WifiSelectionState::NETWORK_LIST) return;
   if (event.value < 0 || event.value >= static_cast<int16_t>(self->networks.size())) return;
   self->selectedNetworkIndex = static_cast<size_t>(event.value);
-  // Long-press a saved network to forget it (mirrors the Left-button hold in loop()).
+  // Long-press a saved network to forget it (buttons: More... > Forget).
   if (event.longPress) {
     if (self->networks[self->selectedNetworkIndex].hasSavedPassword) {
-      self->selectedSSID = self->networks[self->selectedNetworkIndex].ssid;
-      self->state = WifiSelectionState::FORGET_PROMPT;
-      self->forgetPromptSelection = 0;  // Default to "Cancel"
       self->app.clearTapFlash();
-      self->requestUpdate();
+      self->startForgetPrompt();
     }
     return;
   }
@@ -1111,6 +1115,11 @@ void WifiSelectionActivity::loop() {
 
   // Handle network list state
   if (state == WifiSelectionState::NETWORK_LIST) {
+    if (morePopup.isActive()) {
+      RenderLock lock(*this);  // the render task reads the popup
+      morePopup.handleInput(mappedInput, [this] { requestUpdate(); });
+      return;
+    }
     // Check for Back button to exit (cancel)
     if (mappedInput.wasPressed(MappedInputManager::Button::Back)) {
       mappedInput.suppressNextBackRelease();
@@ -1128,21 +1137,19 @@ void WifiSelectionActivity::loop() {
       return;
     }
 
+    // Button 3 is blank; 4 = Rescan, or More... (Forget, Rescan) on a saved network.
     if (mappedInput.wasPressed(MappedInputManager::Button::Right)) {
-      startWifiScan();
-      return;
-    }
-
-    const bool leftPressed = mappedInput.wasPressed(MappedInputManager::Button::Left);
-    if (leftPressed) {
-      const bool hasSavedPassword = !networks.empty() && networks[selectedNetworkIndex].hasSavedPassword;
-      if (hasSavedPassword) {
-        selectedSSID = networks[selectedNetworkIndex].ssid;
-        state = WifiSelectionState::FORGET_PROMPT;
-        forgetPromptSelection = 0;  // Default to "Cancel"
+      if (!networks.empty() && networks[selectedNetworkIndex].hasSavedPassword) {
+        static constexpr StrId choices[] = {StrId::STR_FORGET_BUTTON, StrId::STR_RETRY};
+        morePopup.show(StrId::STR_MENU, choices, 2, 0, [this](const int selected) {
+          if (selected == 0) startForgetPrompt();
+          if (selected == 1) startWifiScan();
+        });
         requestUpdate();
-        return;
+      } else {
+        startWifiScan();
       }
+      return;
     }
 
     // Touch goes through the FreeInkApp: render() registered the row hit
@@ -1237,6 +1244,7 @@ void WifiSelectionActivity::render(RenderLock&&) {
       break;
     case WifiSelectionState::NETWORK_LIST:
       renderNetworkList(&screen, &metrics);
+      if (morePopup.processRender(renderer, mappedInput)) return;  // it refreshes the panel itself
       break;
     case WifiSelectionState::HIDDEN_SSID_ENTRY:
       // Transitioning to/from the SSID keyboard subactivity - nothing to draw
@@ -1318,10 +1326,8 @@ void WifiSelectionActivity::renderNetworkList(const Rect* screen, const ThemeMet
                    tr(STR_NETWORK_LEGEND));
 
   const bool hasSavedPassword = !networks.empty() && networks[selectedNetworkIndex].hasSavedPassword;
-  const char* forgetLabel = hasSavedPassword ? tr(STR_FORGET_BUTTON) : "";
-
-  const auto labels =
-      mappedInput.mapLabels(mappedInput.withBackArrow(tr(STR_BACK)), tr(STR_CONNECT), forgetLabel, tr(STR_RETRY));
+  const auto labels = mappedInput.mapLabels(mappedInput.withBackArrow(tr(STR_BACK)), tr(STR_CONNECT), "",
+                                            hasSavedPassword ? tr(STR_MORE_MENU) : tr(STR_RETRY));
   GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4, useReaderButtonHints);
 }
 
