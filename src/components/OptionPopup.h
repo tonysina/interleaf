@@ -402,6 +402,9 @@ class OptionPopup {
     const int pageWidth = safe.width;
     const int pageHeight = safe.height;
     const int optionFontId = uiScaleSpec().bodyFontId;
+    // Must match BaseTheme::drawOptionPopup.
+    const int popupTitleFontId = uiScaledFontId(UI_12_FONT_ID);
+    const int popupNoteFontId = uiScaledFontId(UI_10_FONT_ID);
     const bool touch = gpio.hasTouch();
     const EpdFontFamily::Style optionStyle =
         metrics.optionPopupOptionFontBold ? EpdFontFamily::BOLD : EpdFontFamily::REGULAR;
@@ -413,14 +416,14 @@ class OptionPopup {
     const int selectionVPadding = metrics.optionPopupSelectionVPadding;
 
     const int optionLineHeight = renderer.getLineHeight(optionFontId);
-    const int titleLineHeight = renderer.getLineHeight(UI_12_FONT_ID);
-    const int noteLineHeight = renderer.getLineHeight(UI_10_FONT_ID);
+    const int titleLineHeight = renderer.getLineHeight(popupTitleFontId);
+    const int noteLineHeight = renderer.getLineHeight(popupNoteFontId);
     const auto& note = selectedNote();
     const int noteHeight = note.visible() ? noteLineHeight * 2 + metrics.optionPopupTitleGap : 0;
     const int rowHeight =
         touchActionStyle ? TouchActionButtons::kDefaultHeight : optionLineHeight + selectionVPadding * 2;
 
-    int maxTextWidth = renderer.getTextWidth(UI_12_FONT_ID, title.c_str(), EpdFontFamily::BOLD);
+    int maxTextWidth = renderer.getTextWidth(popupTitleFontId, title.c_str(), EpdFontFamily::BOLD);
     const auto options = labels();
     for (size_t i = 0; i < options.size(); ++i) {
       const char* opt = options[i];
@@ -432,8 +435,8 @@ class OptionPopup {
       if (!candidate.visible()) return;
       const auto measureLine = [&](const char* label, const char* body) {
         if (!label || !body) return;
-        const int width = renderer.getTextWidth(UI_10_FONT_ID, label, EpdFontFamily::BOLD) +
-                          renderer.getSpaceWidth(UI_10_FONT_ID) + renderer.getTextWidth(UI_10_FONT_ID, body);
+        const int width = renderer.getTextWidth(popupNoteFontId, label, EpdFontFamily::BOLD) +
+                          renderer.getSpaceWidth(popupNoteFontId) + renderer.getTextWidth(popupNoteFontId, body);
         maxTextWidth = std::max(maxTextWidth, width);
       };
       measureLine(candidate.boldLabel, candidate.body);
@@ -456,7 +459,7 @@ class OptionPopup {
         1, (maxDialogH - innerPadding * 2 - metrics.optionPopupTitleGap - noteHeight - rowHeight - footerSpace) /
                titleLineHeight);
     const auto titleLines =
-        renderer.wrappedText(UI_12_FONT_ID, title.c_str(), titleContentWidth, maxTitleLines, EpdFontFamily::BOLD);
+        renderer.wrappedText(popupTitleFontId, title.c_str(), titleContentWidth, maxTitleLines, EpdFontFamily::BOLD);
     const int titleHeight = static_cast<int>(titleLines.size()) * titleLineHeight;
     const int maxListHeight = std::max(rowHeight, maxDialogH - innerPadding * 2 - titleHeight -
                                                       metrics.optionPopupTitleGap - noteHeight - footerSpace);

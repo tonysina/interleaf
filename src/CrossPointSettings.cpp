@@ -353,7 +353,7 @@ void CrossPointSettings::validateReaderFrontButtonMapping(CrossPointSettings& se
   }
 }
 
-uint8_t CrossPointSettings::defaultUiScale() { return UI_SCALE_SMALL; }
+uint8_t CrossPointSettings::defaultUiScale() { return UI_SCALE_DEFAULT_POINTS; }
 
 uint8_t CrossPointSettings::defaultIndexingMethod() { return INDEXING_FULL_SECTION; }
 
@@ -620,6 +620,10 @@ bool CrossPointSettings::fromJson(JsonVariantConst doc, bool importingCrossPoint
     // Keep native CrossInk levels intact, including files at the legacy path.
     if (importingCrossPoint && info.valuePtr == &CrossPointSettings::wordSpacing && value == 100) {
       value = 0;
+      needsResave = true;
+    }
+    if (info.valuePtr == &CrossPointSettings::uiScale && migrateUiScale(value) != value) {
+      value = migrateUiScale(value);
       needsResave = true;
     }
     if (strcmp(info.key, "sdFontSizeRange") == 0 && value == SD_FONT_RANGE_NO_EMOJI_LEGACY) {

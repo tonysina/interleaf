@@ -74,6 +74,18 @@ class UITheme {
   static int getButtonHintsReserve(const GfxRenderer& renderer);
   static int getButtonHintsBottomInset(const GfxRenderer& renderer);
   static int getHintSafeX(const GfxRenderer& renderer, int x, int width);
+  // Ellipsizes a front button hint label to maxWidth in the UI Scale hint font; logs when it cuts.
+  static std::string fitHintLabel(const GfxRenderer& renderer, int fontId, const char* label, int maxWidth);
+  // Front hint boxes sized to their labels: each box is at least slotWidth wide, centred on its button slot, and pushed
+  // sideways only as far as needed to keep a 4 px gap. A nullptr label has no box; "" keeps a slotWidth box (themes
+  // draw a marker there). Labels are cut only when the four boxes cannot fit the screen width at all.
+  struct HintBoxes {
+    std::string text[4];
+    int x[4] = {};
+    int width[4] = {};
+  };
+  static void layoutHintBoxes(const GfxRenderer& renderer, int fontId, const char* const labels[4], const int slotX[4],
+                              int slotWidth, int textPad, HintBoxes& out);
   static Rect getHeaderRect(const GfxRenderer& renderer, int height);
   static Rect getHeaderRect(const GfxRenderer& renderer, int height, const Rect& area);
 

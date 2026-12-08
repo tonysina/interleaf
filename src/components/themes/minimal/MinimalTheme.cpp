@@ -644,13 +644,18 @@ void MinimalTheme::drawButtonHints(GfxRenderer& renderer, const char* btn1, cons
   const int screenWidth = renderer.getScreenWidth();
   constexpr int buttonWidth = 80;
   constexpr int smallButtonHeight = 15;
-  constexpr int buttonHeight = MinimalMetrics::values.buttonHintsHeight;
-  const int buttonY = MinimalMetrics::values.buttonHintsHeight + UITheme::getButtonHintsBottomInset(renderer);
-  constexpr int textYOffset = 7;
+  const int hintFontId = uiScaleSpec().hintFontId;
+  const int buttonHeight = UITheme::getInstance().getMetrics().buttonHintsHeight;
+  const int buttonY = buttonHeight + UITheme::getButtonHintsBottomInset(renderer);
+  // 7 px for Inter 8 in the 40 px bar; the bar grows by the hint line-height growth, so keep it centred the same.
+  const int textYOffset = 7 + uiScaleSpec().hintBarGrowth / 2;
   constexpr int x4ButtonPositions[] = {58, 146, 254, 342};
   constexpr int x3ButtonPositions[] = {65, 157, 291, 383};
   const int* buttonPositions = screenWidth > 500 ? x3ButtonPositions : x4ButtonPositions;
   const char* labels[] = {btn1, btn2, btn3, btn4};
+  // Boxes grow with their labels and move aside only as far as needed (UITheme::layoutHintBoxes).
+  UITheme::HintBoxes boxes;
+  UITheme::layoutHintBoxes(renderer, hintFontId, labels, buttonPositions, buttonWidth, 10, boxes);
   // Clear the whole band first: a blank (nullptr) button draws nothing, so an overlay such as a popup must not
   // leave the labels of the screen beneath showing.
   renderer.fillRect(0, pageHeight - buttonY, renderer.getScreenWidth(), buttonY, false);
@@ -658,21 +663,21 @@ void MinimalTheme::drawButtonHints(GfxRenderer& renderer, const char* btn1, cons
   homeButtonHintSelection = -1;
 
   for (int i = 0; i < 4; i++) {
-    const int x = UITheme::getHintSafeX(renderer, buttonPositions[i], buttonWidth);
-    const bool hasLabel = labels[i] != nullptr && labels[i][0] != '\0';
-    if (hasLabel) {
-      TouchRegistry::getInstance().add(Rect{x, pageHeight - buttonY, buttonWidth, buttonHeight}, i,
-                                       TouchRegistry::Button);
+    if (labels[i] == nullptr) continue;
+    const int x = boxes.x[i];
+    const int width = boxes.width[i];
+    if (labels[i][0] != '\0') {
+      TouchRegistry::getInstance().add(Rect{x, pageHeight - buttonY, width, buttonHeight}, i, TouchRegistry::Button);
       const Color background = i == selectedIndex ? Color::LightGray : Color::White;
-      renderer.fillRoundedRect(x, pageHeight - buttonY, buttonWidth, buttonHeight, kButtonCornerRadius, background);
-      renderer.drawRoundedRect(x, pageHeight - buttonY, buttonWidth, buttonHeight, 1, kButtonCornerRadius, true, true,
-                               false, false, true);
-    } else if (labels[i] != nullptr) {
+      renderer.fillRoundedRect(x, pageHeight - buttonY, width, buttonHeight, kButtonCornerRadius, background);
+      renderer.drawRoundedRect(x, pageHeight - buttonY, width, buttonHeight, 1, kButtonCornerRadius, true, true, false,
+                               false, true);
+    } else {
       // The caller restores the background when hints change; only cover the small marker.
       const int smallButtonY = pageHeight - smallButtonHeight - UITheme::getButtonHintsBottomInset(renderer);
-      renderer.fillRoundedRect(x, smallButtonY, buttonWidth, smallButtonHeight, kButtonCornerRadius, Color::White);
-      renderer.drawRoundedRect(x, smallButtonY, buttonWidth, smallButtonHeight, 1, kButtonCornerRadius, true, true,
-                               false, false, true);
+      renderer.fillRoundedRect(x, smallButtonY, width, smallButtonHeight, kButtonCornerRadius, Color::White);
+      renderer.drawRoundedRect(x, smallButtonY, width, smallButtonHeight, 1, kButtonCornerRadius, true, true, false,
+                               false, true);
     }
   }
 
@@ -681,12 +686,12 @@ void MinimalTheme::drawButtonHints(GfxRenderer& renderer, const char* btn1, cons
       invertText ? UITheme::getButtonHintsBottomInset(renderer) + textYOffset : pageHeight - buttonY + textYOffset;
 
   for (int i = 0; i < 4; i++) {
-    if (labels[i] != nullptr && labels[i][0] != '\0') {
-      const int x = buttonPositions[invertText ? 3 - i : i];
-      const int textWidth = renderer.getTextWidth(SMALL_FONT_ID, labels[i]);
-      const int textX = UITheme::getHintSafeX(renderer, x + (buttonWidth - 1 - textWidth) / 2, textWidth);
-      renderer.drawText(SMALL_FONT_ID, textX, textY, labels[i]);
-    }
+    if (labels[i] == nullptr || labels[i][0] == '\0') continue;
+    const char* text = boxes.text[i].c_str();
+    const int textWidth = renderer.getTextWidth(hintFontId, text);
+    // Inverted text is drawn in the flipped frame, where the same box starts at the mirrored x.
+    const int boxX = invertText ? screenWidth - boxes.x[i] - boxes.width[i] : boxes.x[i];
+    renderer.drawText(hintFontId, boxX + (boxes.width[i] - textWidth) / 2, textY, text);
   }
 
   renderer.setOrientation(origOrientation);

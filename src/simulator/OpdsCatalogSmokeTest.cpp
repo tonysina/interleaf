@@ -173,7 +173,7 @@ struct OpdsCatalogSmokeTest {
         const auto originalOrientation = renderer.getOrientation();
         for (const auto orientation : {GfxRenderer::Portrait, GfxRenderer::LandscapeClockwise}) {
           renderer.setOrientation(orientation);
-          for (uint8_t scale = 0; scale < CrossPointSettings::UI_SCALE_COUNT; ++scale) {
+          for (const uint8_t scale : UI_SCALE_POINT_SIZES) {
             SETTINGS.uiScale = scale;
             // Fresh metrics/hit targets after changing UI scale.
             editor->onEnter();

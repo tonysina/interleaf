@@ -19,6 +19,7 @@
 #include "DeviceCapabilities.h"
 #include "MappedInputManager.h"
 #include "RecentBooksStore.h"
+#include "components/UIScale.h"
 #include "components/themes/BaseTheme.h"
 #include "components/themes/dashboard/DashboardTheme.h"
 #include "components/themes/lyra/Lyra3CoversTheme.h"
@@ -151,7 +152,7 @@ void UITheme::rebuildMetricVariants() {
   for (size_t index = 0; index < metricVariants.size(); ++index) {
     auto& metrics = metricVariants[index];
     metrics = *currentMetrics;
-    if (index >= 3) metrics.buttonHintsHeight = 0;
+    metrics.buttonHintsHeight = index >= 3 ? 0 : metrics.buttonHintsHeight + uiScaleSpec().hintBarGrowth;
     const int increase = displayStatusBarHeightIncrease(index % 3);
     metrics.batteryBarHeight += increase;
     metrics.headerHeight += increase;
@@ -378,6 +379,54 @@ int UITheme::getButtonHintsBottomInset(const GfxRenderer& renderer) { return ren
 int UITheme::getButtonHintsReserve(const GfxRenderer& renderer) {
   const int height = getInstance().getMetrics().buttonHintsHeight;
   return height > 0 ? height + getButtonHintsBottomInset(renderer) : 0;
+}
+
+std::string UITheme::fitHintLabel(const GfxRenderer& renderer, const int fontId, const char* label,
+                                  const int maxWidth) {
+  if (label == nullptr || label[0] == '\0') return {};
+  std::string fitted = renderer.truncatedText(fontId, label, maxWidth);
+  if (fitted != label) LOG_INF("HINT", "Truncated \"%s\" to \"%s\"", label, fitted.c_str());
+  return fitted;
+}
+
+void UITheme::layoutHintBoxes(const GfxRenderer& renderer, const int fontId, const char* const labels[4],
+                              const int slotX[4], const int slotWidth, const int textPad, HintBoxes& out) {
+  constexpr int gap = 4;
+  const int left = getHintSafeX(renderer, 0, 0);
+  const int right = getHintSafeX(renderer, renderer.getScreenWidth(), 0);
+  int textWidth[4] = {};
+  int used = -gap;
+  for (int i = 0; i < 4; i++) {
+    out.text[i] = labels[i] ? labels[i] : "";
+    if (labels[i] == nullptr) continue;
+    textWidth[i] = renderer.getTextWidth(fontId, out.text[i].c_str());
+    used += std::max(slotWidth, textWidth[i] + 2 * textPad) + gap;
+  }
+  // Only when the boxes cannot fit side by side: cut the widest label by the overflow, then retry.
+  for (int pass = 0; pass < 4 && used > right - left; pass++) {
+    int widest = 0;
+    for (int i = 1; i < 4; i++) {
+      if (textWidth[i] > textWidth[widest]) widest = i;
+    }
+    const int before = std::max(slotWidth, textWidth[widest] + 2 * textPad);
+    out.text[widest] =
+        fitHintLabel(renderer, fontId, out.text[widest].c_str(), textWidth[widest] - (used - (right - left)));
+    textWidth[widest] = renderer.getTextWidth(fontId, out.text[widest].c_str());
+    used -= before - std::max(slotWidth, textWidth[widest] + 2 * textPad);
+  }
+  int previousEnd = left - gap;
+  for (int i = 0; i < 4; i++) {
+    if (labels[i] == nullptr) continue;
+    out.width[i] = std::max(slotWidth, textWidth[i] + 2 * textPad);
+    out.x[i] = std::max(slotX[i] + (slotWidth - out.width[i]) / 2, previousEnd + gap);
+    previousEnd = out.x[i] + out.width[i];
+  }
+  int nextStart = right + gap;
+  for (int i = 3; i >= 0; i--) {
+    if (labels[i] == nullptr) continue;
+    out.x[i] = std::max(left, std::min(out.x[i], nextStart - gap - out.width[i]));
+    nextStart = out.x[i];
+  }
 }
 
 int UITheme::getHintSafeX(const GfxRenderer& renderer, const int x, const int width) {

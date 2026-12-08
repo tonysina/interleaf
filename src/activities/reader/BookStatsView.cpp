@@ -14,6 +14,7 @@
 #include "components/TouchActionButtons.h"
 #include "components/TouchHeaderBackButton.h"
 #include "components/TouchRegistry.h"
+#include "components/UIScale.h"
 #include "components/UITheme.h"
 #include "components/icons/listIcons.h"
 #include "components/icons/syncIcons.h"
@@ -43,6 +44,9 @@ struct StatsLayout {
   int barGap;
   int chartTopPadding;
   int chartBottomPadding;
+  int valueFontId;      // stat values
+  int labelFontId;      // stat captions under the values
+  int cardTitleFontId;  // book / card title row
 };
 
 constexpr StatsLayout kDefaultLayout = {
@@ -61,6 +65,9 @@ constexpr StatsLayout kDefaultLayout = {
     .barGap = 12,
     .chartTopPadding = 14,
     .chartBottomPadding = 14,
+    .valueFontId = UI_12_FONT_ID,
+    .labelFontId = SMALL_FONT_ID,
+    .cardTitleFontId = UI_10_FONT_ID,
 };
 
 constexpr StatsLayout kCompactLayout = {
@@ -79,6 +86,9 @@ constexpr StatsLayout kCompactLayout = {
     .barGap = 8,
     .chartTopPadding = 8,
     .chartBottomPadding = 8,
+    .valueFontId = UI_12_FONT_ID,
+    .labelFontId = SMALL_FONT_ID,
+    .cardTitleFontId = UI_10_FONT_ID,
 };
 
 constexpr std::array<StrId, READING_TIME_BUCKET_COUNT> TIME_BUCKET_LABELS = {
@@ -106,7 +116,9 @@ int statsHeaderHeight(const ThemeMetrics& metrics, const StatsLayout& layout, co
   if (mappedInput && mappedInput->hasTouchHardware()) {
     return CompactHeader::height(metrics);
   }
-  return std::min(metrics.headerHeight, layout.headerHeight + UITheme::getDisplayStatusBarHeightIncrease());
+  const int growth = uiScaleLineGrowth();  // CompactHeader's title grows with UI Scale
+  return std::min(metrics.headerHeight + growth,
+                  layout.headerHeight + UITheme::getDisplayStatusBarHeightIncrease() + growth);
 }
 
 int statsContentHeight(const StatsLayout& layout, const int headerHeight, const bool globalPage,
@@ -162,10 +174,35 @@ void drawStatsHeader(GfxRenderer& renderer, const MappedInputManager* mappedInpu
   }
 }
 
+// The layouts above are drawn for UI Scale 12; larger scales shift every font up the same number of steps.
+StatsLayout uiScaledStatsLayout(StatsLayout layout, const int maxSteps = 2) {
+  layout.sectionTitleFontId = uiScaledFontId(layout.sectionTitleFontId, maxSteps);
+  layout.chartLabelFontId = uiScaledFontId(layout.chartLabelFontId, maxSteps);
+  layout.valueFontId = uiScaledFontId(layout.valueFontId, maxSteps);
+  layout.labelFontId = uiScaledFontId(layout.labelFontId, maxSteps);
+  layout.cardTitleFontId = uiScaledFontId(layout.cardTitleFontId, maxSteps);
+  return layout;
+}
+
+// Scaled top card and titles with the chart rows kept at the scale-12 compact size and tighter gaps: the charts are
+// the tallest part of the page (11 rows). At 16 the full shift does not fit a portrait X3 page, so one step less
+// (the 14 fonts) is tried before the scale-12 layout.
+StatsLayout uiScaledTightStatsLayout(const int maxSteps = 2) {
+  StatsLayout layout = uiScaledStatsLayout(kCompactLayout, maxSteps);
+  layout.chartLabelFontId = kCompactLayout.chartLabelFontId;
+  layout.barGap = 4;
+  layout.chartTopPadding = layout.chartBottomPadding = 4;
+  layout.cardGap = 6;
+  return layout;
+}
+
 StatsLayout measuredStatsLayout(const GfxRenderer& renderer, StatsLayout layout, const bool showRtcStats) {
   // Chart rows must reserve the text lane, not just the thinner bar bitmap.
   layout.barH = std::max(layout.barH, renderer.getLineHeight(layout.chartLabelFontId));
-  const int cellH = renderer.getLineHeight(UI_12_FONT_ID) + 4 + renderer.getLineHeight(SMALL_FONT_ID);
+  // Title rows keep at least 5 px around their text (the Inter 10 rows at scale 12 already have that).
+  layout.topCardTitleH = std::max(layout.topCardTitleH, renderer.getLineHeight(layout.cardTitleFontId) + 5);
+  layout.sectionTitleH = std::max(layout.sectionTitleH, renderer.getLineHeight(layout.sectionTitleFontId) + 5);
+  const int cellH = renderer.getLineHeight(layout.valueFontId) + 4 + renderer.getLineHeight(layout.labelFontId);
   layout.globalCardH = std::max(layout.globalCardH, layout.topCardTitleH + cellH * 2);
   layout.topCardH = std::max(layout.topCardH, layout.topCardTitleH + cellH * (showRtcStats ? 3 : 2));
   if (statsLandscape(renderer)) {
@@ -203,33 +240,40 @@ StatsLayout getStatsLayout(const GfxRenderer& renderer, const MappedInputManager
                            const bool showButtonHints, const bool showRtcStats) {
   const auto& metrics = UITheme::getInstance().getMetrics();
   const int availableHeight = statsAvailableHeight(renderer, showButtonHints);
-  const auto defaultLayout = measuredStatsLayout(renderer, kDefaultLayout, showRtcStats);
-  const auto compactLayout = measuredStatsLayout(renderer, kCompactLayout, showRtcStats);
-  if (statsLandscape(renderer)) return compactLayout;
-  const int defaultHeaderHeight = statsHeaderHeight(metrics, defaultLayout, mappedInput);
-  const bool defaultFitsCurrentPage =
-      statsContentHeight(defaultLayout, defaultHeaderHeight, globalPage, showRtcStats) <= availableHeight;
-  const bool defaultMatchesPerBookCharts =
-      !globalPage || !showRtcStats ||
-      statsContentHeight(defaultLayout, defaultHeaderHeight, false, showRtcStats) <= availableHeight;
-  if (defaultFitsCurrentPage && defaultMatchesPerBookCharts) {
-    return defaultLayout;
+  // Landscape keeps the scale-12 fonts: its two-column layout has no height to spare.
+  if (statsLandscape(renderer)) return measuredStatsLayout(renderer, kCompactLayout, showRtcStats);
+  const auto fits = [&](const StatsLayout& layout) {
+    const int headerHeight = statsHeaderHeight(metrics, layout, mappedInput);
+    // Global pages use the per-book chart sizes too, so both must fit.
+    return statsContentHeight(layout, headerHeight, globalPage, showRtcStats) <= availableHeight &&
+           (!globalPage || !showRtcStats ||
+            statsContentHeight(layout, headerHeight, false, showRtcStats) <= availableHeight);
+  };
+  // Larger UI Scales try their fonts in the roomy layout, then the compact one; the scale-12 compact layout is the
+  // last resort so the page never overflows.
+  for (const auto& base : {uiScaledStatsLayout(kDefaultLayout), uiScaledStatsLayout(kCompactLayout),
+                           uiScaledTightStatsLayout(), uiScaledTightStatsLayout(1)}) {
+    const auto layout = measuredStatsLayout(renderer, base, showRtcStats);
+    if (fits(layout)) return layout;
   }
-  return compactLayout;
+  return measuredStatsLayout(renderer, kCompactLayout, showRtcStats);
 }
 
 StatsLayout getNoRtcCombinedLayout(const GfxRenderer& renderer, const MappedInputManager* mappedInput,
                                    const bool showButtonHints, const bool showAllDevicesStats) {
   const auto& metrics = UITheme::getInstance().getMetrics();
   const int availableHeight = statsAvailableHeight(renderer, showButtonHints);
-  const auto defaultLayout = measuredStatsLayout(renderer, kDefaultLayout, false);
-  const auto compactLayout = measuredStatsLayout(renderer, kCompactLayout, false);
-  if (statsLandscape(renderer)) return compactLayout;
-  if (noRtcCombinedContentHeight(defaultLayout, statsHeaderHeight(metrics, defaultLayout, mappedInput),
-                                 showAllDevicesStats) <= availableHeight) {
-    return defaultLayout;
+  if (statsLandscape(renderer)) return measuredStatsLayout(renderer, kCompactLayout, false);
+  // Same order as getStatsLayout: scaled roomy, scaled compact, then the scale-12 compact layout.
+  for (const auto& base : {uiScaledStatsLayout(kDefaultLayout), uiScaledStatsLayout(kCompactLayout),
+                           uiScaledTightStatsLayout(), uiScaledTightStatsLayout(1)}) {
+    const auto layout = measuredStatsLayout(renderer, base, false);
+    if (noRtcCombinedContentHeight(layout, statsHeaderHeight(metrics, layout, mappedInput), showAllDevicesStats) <=
+        availableHeight) {
+      return layout;
+    }
   }
-  return compactLayout;
+  return measuredStatsLayout(renderer, kCompactLayout, false);
 }
 
 bool fallbackEstimatedTimeLeft(const BookReadingStats& stats, const float progressPercent, uint32_t& seconds) {
@@ -294,14 +338,14 @@ void drawCenteredLabel(const GfxRenderer& renderer, const int fontId, const int 
   renderer.drawText(fontId, x + (w - textWidth) / 2, y, visible.c_str(), true, style);
 }
 
-void drawStatCell(const GfxRenderer& renderer, const int x, const int w, const int y, const int h, const char* value,
-                  const char* label) {
-  const int valueLineH = renderer.getLineHeight(UI_12_FONT_ID);
-  const int labelLineH = renderer.getLineHeight(SMALL_FONT_ID);
+void drawStatCell(const GfxRenderer& renderer, const StatsLayout& layout, const int x, const int w, const int y,
+                  const int h, const char* value, const char* label) {
+  const int valueLineH = renderer.getLineHeight(layout.valueFontId);
+  const int labelLineH = renderer.getLineHeight(layout.labelFontId);
   const int totalTextH = valueLineH + 4 + labelLineH;
   const int textY = y + (h - totalTextH) / 2;
-  drawCenteredLabel(renderer, UI_12_FONT_ID, x, w, textY, value, true);
-  drawCenteredLabel(renderer, SMALL_FONT_ID, x, w, textY + valueLineH + 4, label);
+  drawCenteredLabel(renderer, layout.valueFontId, x, w, textY, value, true);
+  drawCenteredLabel(renderer, layout.labelFontId, x, w, textY + valueLineH + 4, label);
 }
 
 void drawSectionCard(const GfxRenderer& renderer, const int x, const int y, const int w, const int h, const char* title,
@@ -358,10 +402,11 @@ void drawPerBookStatsCard(GfxRenderer& renderer, const int x, const int y, const
                           const StatsLayout& layout) {
   renderer.drawRect(x, y, w, h);
   renderer.drawLine(x, y + layout.topCardTitleH, x + w, y + layout.topCardTitleH);
-  const std::string visibleTitle =
-      renderer.truncatedText(renderer.filenameFontId(UI_10_FONT_ID), bookTitle.c_str(), w - 20, EpdFontFamily::BOLD);
-  drawCenteredLabel(renderer, renderer.filenameFontId(UI_10_FONT_ID), x, w,
-                    y + (layout.topCardTitleH - renderer.getLineHeight(UI_10_FONT_ID)) / 2, visibleTitle.c_str(), true);
+  const std::string visibleTitle = renderer.truncatedText(renderer.filenameFontId(layout.cardTitleFontId),
+                                                          bookTitle.c_str(), w - 20, EpdFontFamily::BOLD);
+  drawCenteredLabel(renderer, renderer.filenameFontId(layout.cardTitleFontId), x, w,
+                    y + (layout.topCardTitleH - renderer.getLineHeight(layout.cardTitleFontId)) / 2,
+                    visibleTitle.c_str(), true);
 
   const bool showRtcStats = shouldShowRtcBasedStats();
   const int thirdW = w / 3;
@@ -371,21 +416,22 @@ void drawPerBookStatsCard(GfxRenderer& renderer, const int x, const int y, const
   char buf[40];
 
   snprintf(buf, sizeof(buf), "%u", static_cast<unsigned>(stats.sessionCount));
-  drawStatCell(renderer, x, thirdW, y + layout.topCardTitleH, rowH, buf, tr(STR_STATS_SESSIONS_LBL));
+  drawStatCell(renderer, layout, x, thirdW, y + layout.topCardTitleH, rowH, buf, tr(STR_STATS_SESSIONS_LBL));
 
   BookReadingStats::formatDuration(stats.totalReadingSeconds, buf, sizeof(buf));
-  drawStatCell(renderer, x + thirdW, thirdW, y + layout.topCardTitleH, rowH, buf, tr(STR_STATS_TIME_LBL));
+  drawStatCell(renderer, layout, x + thirdW, thirdW, y + layout.topCardTitleH, rowH, buf, tr(STR_STATS_TIME_LBL));
 
   if (progressPercent >= 0.0f) {
     snprintf(buf, sizeof(buf), "%d%%", static_cast<int>(progressPercent + 0.5f));
   } else {
     snprintf(buf, sizeof(buf), "-");
   }
-  drawStatCell(renderer, x + thirdW * 2, thirdW, y + layout.topCardTitleH, rowH, buf, tr(STR_STATS_PROGRESS_LBL));
+  drawStatCell(renderer, layout, x + thirdW * 2, thirdW, y + layout.topCardTitleH, rowH, buf,
+               tr(STR_STATS_PROGRESS_LBL));
 
   const uint32_t avgSecs = stats.sessionCount > 0 ? stats.totalReadingSeconds / stats.sessionCount : 0;
   BookReadingStats::formatDuration(avgSecs, buf, sizeof(buf));
-  drawStatCell(renderer, x, thirdW, y + layout.topCardTitleH + rowH, rowH, buf, tr(STR_STATS_AVG_SESSION_LBL));
+  drawStatCell(renderer, layout, x, thirdW, y + layout.topCardTitleH + rowH, rowH, buf, tr(STR_STATS_AVG_SESSION_LBL));
 
   uint32_t fallbackEstimateSeconds = 0;
   uint32_t cachedEstimateSeconds = 0;
@@ -399,10 +445,10 @@ void drawPerBookStatsCard(GfxRenderer& renderer, const int x, const int y, const
   } else {
     snprintf(buf, sizeof(buf), "-");
   }
-  drawStatCell(renderer, x + thirdW, thirdW, y + layout.topCardTitleH + rowH, rowH, buf, tr(STR_TIME_LEFT));
+  drawStatCell(renderer, layout, x + thirdW, thirdW, y + layout.topCardTitleH + rowH, rowH, buf, tr(STR_TIME_LEFT));
 
   snprintf(buf, sizeof(buf), "%.1f", pagesPerMinute(stats.totalPagesTurned, stats.totalReadingSeconds));
-  drawStatCell(renderer, x + thirdW * 2, thirdW, y + layout.topCardTitleH + rowH, rowH, buf,
+  drawStatCell(renderer, layout, x + thirdW * 2, thirdW, y + layout.topCardTitleH + rowH, rowH, buf,
                tr(STR_STATS_PAGES_PER_MIN));
 
   if (!showRtcStats) {
@@ -428,7 +474,7 @@ void drawPerBookStatsCard(GfxRenderer& renderer, const int x, const int y, const
   const int startedY = y + layout.topCardTitleH + rowH * 2;
   TouchRegistry::getInstance().add(Rect(x, startedY, halfW, rowH), BookStatsTouchTarget::StartedDaysStat,
                                    TouchRegistry::Item);
-  drawStatCell(renderer, x, halfW, startedY, rowH, buf, startedLabel);
+  drawStatCell(renderer, layout, x, halfW, startedY, rowH, buf, startedLabel);
 
   ReadingStatsDate finishDisplayDate;
   bool finished = stats.isCompleted;
@@ -445,7 +491,7 @@ void drawPerBookStatsCard(GfxRenderer& renderer, const int x, const int y, const
     }
   }
   formatReadingStatsShortDate(finishDisplayDate, buf, sizeof(buf));
-  drawStatCell(renderer, x + halfW, halfW, y + layout.topCardTitleH + rowH * 2, rowH, buf,
+  drawStatCell(renderer, layout, x + halfW, halfW, y + layout.topCardTitleH + rowH * 2, rowH, buf,
                finished ? tr(STR_STATS_FINISHED_DATE) : tr(STR_STATS_EST_FINISH_DATE));
 }
 
@@ -464,8 +510,8 @@ void drawGlobalStatsCard(GfxRenderer& renderer, const int x, const int y, const 
   renderer.drawRect(x, y, w, h);
   renderer.drawLine(x, y + layout.topCardTitleH, x + w, y + layout.topCardTitleH);
   const bool showRtcStats = shouldShowRtcBasedStats();
-  drawCenteredLabel(renderer, UI_10_FONT_ID, x, w,
-                    y + (layout.topCardTitleH - renderer.getLineHeight(UI_10_FONT_ID)) / 2, title, true);
+  drawCenteredLabel(renderer, layout.cardTitleFontId, x, w,
+                    y + (layout.topCardTitleH - renderer.getLineHeight(layout.cardTitleFontId)) / 2, title, true);
 
   const int thirdW = w / 3;
   const int halfW = w / 2;
@@ -474,20 +520,22 @@ void drawGlobalStatsCard(GfxRenderer& renderer, const int x, const int y, const 
   char buf[40];
 
   snprintf(buf, sizeof(buf), "%lu", static_cast<unsigned long>(stats.totalSessions));
-  drawStatCell(renderer, x, thirdW, y + layout.topCardTitleH, rowH, buf, tr(STR_STATS_SESSIONS_LBL));
+  drawStatCell(renderer, layout, x, thirdW, y + layout.topCardTitleH, rowH, buf, tr(STR_STATS_SESSIONS_LBL));
 
   BookReadingStats::formatDuration(stats.totalReadingSeconds, buf, sizeof(buf));
-  drawStatCell(renderer, x + thirdW, thirdW, y + layout.topCardTitleH, rowH, buf, tr(STR_STATS_TIME_LBL));
+  drawStatCell(renderer, layout, x + thirdW, thirdW, y + layout.topCardTitleH, rowH, buf, tr(STR_STATS_TIME_LBL));
 
   snprintf(buf, sizeof(buf), "%.1f", pagesPerMinute(stats.totalPagesTurned, stats.totalReadingSeconds));
-  drawStatCell(renderer, x + thirdW * 2, thirdW, y + layout.topCardTitleH, rowH, buf, tr(STR_STATS_PAGES_PER_MIN));
+  drawStatCell(renderer, layout, x + thirdW * 2, thirdW, y + layout.topCardTitleH, rowH, buf,
+               tr(STR_STATS_PAGES_PER_MIN));
 
   const uint32_t avgSecs = stats.totalSessions > 0 ? stats.totalReadingSeconds / stats.totalSessions : 0;
   BookReadingStats::formatDuration(avgSecs, buf, sizeof(buf));
   if (showRtcStats) {
-    drawStatCell(renderer, x, thirdW, y + layout.topCardTitleH + rowH, rowH, buf, tr(STR_STATS_AVG_SESSION_LBL));
+    drawStatCell(renderer, layout, x, thirdW, y + layout.topCardTitleH + rowH, rowH, buf,
+                 tr(STR_STATS_AVG_SESSION_LBL));
   } else {
-    drawStatCell(renderer, x, halfW, y + layout.topCardTitleH + rowH, rowH, buf, tr(STR_STATS_AVG_SESSION_LBL));
+    drawStatCell(renderer, layout, x, halfW, y + layout.topCardTitleH + rowH, rowH, buf, tr(STR_STATS_AVG_SESSION_LBL));
   }
 
   if (showRtcStats) {
@@ -499,7 +547,7 @@ void drawGlobalStatsCard(GfxRenderer& renderer, const int x, const int y, const 
     } else {
       snprintf(buf, sizeof(buf), "-");
     }
-    drawStatCell(renderer, x + thirdW, thirdW, y + layout.topCardTitleH + rowH, rowH, buf,
+    drawStatCell(renderer, layout, x + thirdW, thirdW, y + layout.topCardTitleH + rowH, rowH, buf,
                  tr(STR_STATS_READING_STREAK_LBL));
   }
 
@@ -508,7 +556,7 @@ void drawGlobalStatsCard(GfxRenderer& renderer, const int x, const int y, const 
   } else {
     snprintf(buf, sizeof(buf), "-");
   }
-  drawStatCell(renderer, showRtcStats ? x + thirdW * 2 : x + halfW, showRtcStats ? thirdW : halfW,
+  drawStatCell(renderer, layout, showRtcStats ? x + thirdW * 2 : x + halfW, showRtcStats ? thirdW : halfW,
                y + layout.topCardTitleH + rowH, rowH, buf, tr(STR_STATS_COMPLETED_LBL));
 
   if (!showDailyRow) {
@@ -521,14 +569,14 @@ void drawGlobalStatsCard(GfxRenderer& renderer, const int x, const int y, const 
   } else {
     snprintf(buf, sizeof(buf), "-");
   }
-  drawStatCell(renderer, x, halfW, dailyY, rowH, buf, tr(STR_STATS_TODAY_LBL));
+  drawStatCell(renderer, layout, x, halfW, dailyY, rowH, buf, tr(STR_STATS_TODAY_LBL));
 
   if (daily->hasSevenDayAverage) {
     formatDailyDuration(daily->sevenDayAverageSeconds, buf, sizeof(buf));
   } else {
     snprintf(buf, sizeof(buf), "-");
   }
-  drawStatCell(renderer, x + halfW, halfW, dailyY, rowH, buf, tr(STR_STATS_SEVEN_DAY_AVG_LBL));
+  drawStatCell(renderer, layout, x + halfW, halfW, dailyY, rowH, buf, tr(STR_STATS_SEVEN_DAY_AVG_LBL));
 }
 
 void drawDateField(const GfxRenderer& renderer, const int x, const int y, const int w, const char* text,

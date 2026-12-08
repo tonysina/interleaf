@@ -1,5 +1,11 @@
 ## [Unreleased]
 
+## [2026.12.1] - 2026-12-08
+
+### Changed
+
+- **UI Scale** now offers 12, 14 and 16 (the UI text size in points) and defaults to 14; earlier Small and Large settings move to 14. Button hints use the next smaller size and their boxes grow to fit the label, and headers, popup titles, the Lyra Home menu and Reading Stats follow the scale.
+
 ## [2026.12.0] - 2026-12-08
 
 ### Removed

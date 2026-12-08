@@ -274,6 +274,14 @@ EpdFont ui12RegularFont(&inter_12_regular);
 EpdFont ui12BoldFont(&inter_12_bold);
 EpdFontFamily ui12FontFamily(&ui12RegularFont, &ui12BoldFont, nullptr, nullptr, &uiSymbols10Font);
 
+EpdFont ui14RegularFont(&inter_14_regular);
+EpdFont ui14BoldFont(&inter_14_bold);
+EpdFontFamily ui14FontFamily(&ui14RegularFont, &ui14BoldFont, nullptr, nullptr, &uiSymbols10Font);
+
+EpdFont ui16RegularFont(&inter_16_regular);
+EpdFont ui16BoldFont(&inter_16_bold);
+EpdFontFamily ui16FontFamily(&ui16RegularFont, &ui16BoldFont, nullptr, nullptr, &uiSymbols10Font);
+
 const char* resetReasonName(const esp_reset_reason_t reason) {
   switch (reason) {
     case ESP_RST_POWERON:
@@ -1199,6 +1207,8 @@ void setupDisplayAndFonts(const bool seamless, const bool loadReaderResources, b
   renderer.insertFont(BITTER_20_FONT_ID, bitter20FontFamily.withSize(BITTER_10_FONT_ID, 20));
   renderer.insertFont(UI_10_FONT_ID, ui10FontFamily);
   renderer.insertFont(UI_12_FONT_ID, ui12FontFamily);
+  renderer.insertFont(UI_14_FONT_ID, ui14FontFamily);
+  renderer.insertFont(UI_16_FONT_ID, ui16FontFamily);
   renderer.insertFont(SMALL_FONT_ID, smallFontFamily);
   // Network screens can return Home without another reboot. Keep the lookup
   // callback available for the next reader, without loading font data here.

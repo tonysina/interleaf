@@ -15,6 +15,8 @@
 #define BITTER_20_FONT_ID (-1915158918)
 #define UI_10_FONT_ID (219014595)
 #define UI_12_FONT_ID (1073124561)
+#define UI_14_FONT_ID (1413474314)
+#define UI_16_FONT_ID (142551722)
 #define SMALL_FONT_ID (-995923120)
 
 // Font ID 0 is reserved as the "not found" sentinel.
@@ -33,4 +35,6 @@ static_assert(BITTER_18_FONT_ID != 0, "Font ID collision with sentinel");
 static_assert(BITTER_20_FONT_ID != 0, "Font ID collision with sentinel");
 static_assert(UI_10_FONT_ID != 0, "Font ID collision with sentinel");
 static_assert(UI_12_FONT_ID != 0, "Font ID collision with sentinel");
+static_assert(UI_14_FONT_ID != 0, "Font ID collision with sentinel");
+static_assert(UI_16_FONT_ID != 0, "Font ID collision with sentinel");
 static_assert(SMALL_FONT_ID != 0, "Font ID collision with sentinel");

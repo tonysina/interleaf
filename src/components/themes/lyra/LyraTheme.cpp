@@ -385,39 +385,40 @@ void LyraTheme::drawButtonHints(GfxRenderer& renderer, const char* btn1, const c
   const int pageHeight = renderer.getScreenHeight();
   constexpr int buttonWidth = 80;
   constexpr int smallButtonHeight = 15;
-  constexpr int buttonHeight = LyraMetrics::values.buttonHintsHeight;
-  const int buttonY =
-      LyraMetrics::values.buttonHintsHeight + UITheme::getButtonHintsBottomInset(renderer);  // Distance from bottom
-  const int textYOffset = std::max(1, (buttonHeight - renderer.getTextHeight(SMALL_FONT_ID)) / 2);
+  const int hintFontId = uiScaleSpec().hintFontId;
+  const int buttonHeight = UITheme::getInstance().getMetrics().buttonHintsHeight;
+  const int buttonY = buttonHeight + UITheme::getButtonHintsBottomInset(renderer);  // Distance from bottom
+  const int textYOffset = std::max(1, (buttonHeight - renderer.getTextHeight(hintFontId)) / 2);
   // Keyed to the portrait panel width: the 528-wide X3 gets more spacing than
   // the 480-wide boards (X4, X4 Pro, and the other 800x480 panels).
   constexpr int narrowButtonPositions[] = {58, 146, 254, 342};
   constexpr int wideButtonPositions[] = {65, 157, 291, 383};
   const int* buttonPositions = renderer.getScreenWidth() >= 528 ? wideButtonPositions : narrowButtonPositions;
+  // Each box grows with its label ("Connect" touched the 80 px outline at 10 px padding) and moves aside only as far
+  // as its neighbours need (UITheme::layoutHintBoxes).
+  constexpr int textPad = 10;
   const char* labels[] = {btn1, btn2, btn3, btn4};
+  UITheme::HintBoxes boxes;
+  UITheme::layoutHintBoxes(renderer, hintFontId, labels, buttonPositions, buttonWidth, textPad, boxes);
   // Clear the whole band first: a blank (nullptr) button draws nothing, so an overlay such as a popup must not
   // leave the labels of the screen beneath showing.
   renderer.fillRect(0, pageHeight - buttonY, renderer.getScreenWidth(), buttonY, false);
 
-  // A label wider than the button minus this padding per side widens its button around the same centre
-  // ("Connect" touched the 80 px outline).
-  constexpr int textPad = 10;
   for (int i = 0; i < 4; i++) {
-    const int x = UITheme::getHintSafeX(renderer, buttonPositions[i], buttonWidth);
-    if (labels[i] != nullptr && labels[i][0] != '\0') {
-      const int width = std::max(buttonWidth, renderer.getTextWidth(SMALL_FONT_ID, labels[i]) + 2 * textPad);
-      const int bx = UITheme::getHintSafeX(renderer, buttonPositions[i] - (width - buttonWidth) / 2, width);
+    if (labels[i] == nullptr) continue;
+    const int bx = boxes.x[i];
+    const int width = boxes.width[i];
+    if (labels[i][0] != '\0') {
       TouchRegistry::getInstance().add(Rect{bx, pageHeight - buttonY, width, buttonHeight}, i, TouchRegistry::Button);
-      // Draw the filled background and border for a FULL-sized button
       renderer.fillRoundedRect(bx, pageHeight - buttonY, width, buttonHeight, cornerRadius, Color::White);
       renderer.drawRoundedRect(bx, pageHeight - buttonY, width, buttonHeight, 1, cornerRadius, true, true, false, false,
                                true);
-    } else if (labels[i] != nullptr) {
+    } else {
       // The caller restores the background when hints change; only cover the small marker.
       const int smallButtonY = pageHeight - smallButtonHeight - UITheme::getButtonHintsBottomInset(renderer);
-      renderer.fillRoundedRect(x, smallButtonY, buttonWidth, smallButtonHeight, cornerRadius, Color::White);
-      renderer.drawRoundedRect(x, smallButtonY, buttonWidth, smallButtonHeight, 1, cornerRadius, true, true, false,
-                               false, true);
+      renderer.fillRoundedRect(bx, smallButtonY, width, smallButtonHeight, cornerRadius, Color::White);
+      renderer.drawRoundedRect(bx, smallButtonY, width, smallButtonHeight, 1, cornerRadius, true, true, false, false,
+                               true);
     }
   }
 
@@ -426,12 +427,12 @@ void LyraTheme::drawButtonHints(GfxRenderer& renderer, const char* btn1, const c
       invertText ? UITheme::getButtonHintsBottomInset(renderer) + textYOffset : pageHeight - buttonY + textYOffset;
 
   for (int i = 0; i < 4; i++) {
-    if (labels[i] != nullptr && labels[i][0] != '\0') {
-      const int x = buttonPositions[invertText ? 3 - i : i];
-      const int textWidth = renderer.getTextWidth(SMALL_FONT_ID, labels[i]);
-      const int textX = UITheme::getHintSafeX(renderer, x + (buttonWidth - 1 - textWidth) / 2, textWidth);
-      renderer.drawText(SMALL_FONT_ID, textX, textY, labels[i]);
-    }
+    if (labels[i] == nullptr || labels[i][0] == '\0') continue;
+    const char* text = boxes.text[i].c_str();
+    const int textWidth = renderer.getTextWidth(hintFontId, text);
+    // Inverted text is drawn in the flipped frame, where the same box starts at the mirrored x.
+    const int boxX = invertText ? renderer.getScreenWidth() - boxes.x[i] - boxes.width[i] : boxes.x[i];
+    renderer.drawText(hintFontId, boxX + (boxes.width[i] - textWidth) / 2, textY, text);
   }
 
   renderer.setOrientation(orig_orientation);
@@ -685,7 +686,8 @@ void LyraTheme::drawButtonMenu(GfxRenderer& renderer, Rect rect, int buttonCount
     const char* label = buttonLabel != nullptr ? buttonLabel(i) : "";
     if (!label) label = "";
     int textX = tileRect.x + 16;
-    const int lineHeight = renderer.getLineHeight(UI_12_FONT_ID);
+    const int menuFontId = uiScaledFontId(UI_12_FONT_ID);
+    const int lineHeight = renderer.getLineHeight(menuFontId);
     const int textY = tileRect.y + (menuMetrics.menuRowHeight - lineHeight) / 2;
 
     if (rowIcon != nullptr) {
@@ -697,6 +699,6 @@ void LyraTheme::drawButtonMenu(GfxRenderer& renderer, Rect rect, int buttonCount
       }
     }
 
-    renderer.drawText(UI_12_FONT_ID, textX, textY, label, true);
+    renderer.drawText(menuFontId, textX, textY, label, true);
   }
 }

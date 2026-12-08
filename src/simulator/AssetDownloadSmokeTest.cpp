@@ -129,7 +129,7 @@ struct AssetDownloadSmokeTest {
   static void captureMatrix(const char* name) {
     const auto scale = SETTINGS.uiScale;
     const auto orientation = renderer.getOrientation();
-    for (uint8_t value : {CrossPointSettings::UI_SCALE_SMALL, CrossPointSettings::UI_SCALE_LARGE}) {
+    for (const uint8_t value : UI_SCALE_POINT_SIZES) {
       for (auto rotation : {GfxRenderer::Portrait, GfxRenderer::LandscapeClockwise}) {
         {
           RenderLock lock;

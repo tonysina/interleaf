@@ -70,21 +70,25 @@ class BuiltinFontTablesTest(unittest.TestCase):
                 # declaration before checking the rest of the header byte-for-byte.
                 before_glyphs = share.GLYPHS.search(original)
                 packed = re.search(r"static const EpdBuiltinGlyph (\w+)\[\] = \{\n(.*?)^\};", generated, re.M | re.S)
-                self.assertIsNotNone(packed, filename)
-                self.assertEqual(packed[1], before_glyphs[1])
-                def records(body):
-                    return [tuple(map(int, row.split(",")))
-                            for row in re.findall(r"^\s*\{\s*([-\d, ]+)\}", body, re.M)]
-                raw = records(before_glyphs[2])
-                per_byte = 4 if "    true,\n" in share.DESCRIPTOR.search(original)[2] else 8
-                expanded = [(w, h, adv, left, top, (w*h + per_byte - 1)//per_byte, off)
-                            for w, h, adv, left, top, off in records(packed[2])]
-                self.assertEqual(expanded, raw, filename)
-                descriptor = share.DESCRIPTOR.search(original)
-                expected = (descriptor[1] + "withBuiltinGlyphs({\n" +
-                            descriptor[2].replace(packed[1] + ",", "nullptr,", 1) + "}, " + packed[1] + ");")
-                self.assertIn(expected, generated)
-                generated = generated.replace(packed[0], before_glyphs[0]).replace(expected, descriptor[0])
+                # Faces whose bitmap offsets exceed 16 bits keep the full EpdGlyph table (share_builtin_tables
+                # compact_glyphs falls back on purpose), so only compacted faces are decoded here.
+                if packed is None:
+                    self.assertIn(before_glyphs[0], generated, filename)
+                else:
+                    self.assertEqual(packed[1], before_glyphs[1])
+                    def records(body):
+                        return [tuple(map(int, row.split(",")))
+                                for row in re.findall(r"^\s*\{\s*([-\d, ]+)\}", body, re.M)]
+                    raw = records(before_glyphs[2])
+                    per_byte = 4 if "    true,\n" in share.DESCRIPTOR.search(original)[2] else 8
+                    expanded = [(w, h, adv, left, top, (w*h + per_byte - 1)//per_byte, off)
+                                for w, h, adv, left, top, off in records(packed[2])]
+                    self.assertEqual(expanded, raw, filename)
+                    descriptor = share.DESCRIPTOR.search(original)
+                    expected = (descriptor[1] + "withBuiltinGlyphs({\n" +
+                                descriptor[2].replace(packed[1] + ",", "nullptr,", 1) + "}, " + packed[1] + ");")
+                    self.assertIn(expected, generated)
+                    generated = generated.replace(packed[0], before_glyphs[0]).replace(expected, descriptor[0])
                 if "static const EpdFontGroup " in original:
                     bitmap = share.BITMAP.search(original)
                     original_data = bytes.fromhex(bitmap[3].replace("0x", "").replace(",", " "))

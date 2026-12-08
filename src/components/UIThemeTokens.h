@@ -12,20 +12,13 @@
 
 #include "AppCapabilities.h"
 #include "CrossPointSettings.h"
+#include "UIScale.h"
 #include "UITheme.h"
 
 namespace UiThemeTokensDetail {
 inline int16_t scaledListMetric(const int metric) {
   constexpr int baseFontSize = 10;
-  int scaleFontSize = baseFontSize;
-  switch (SETTINGS.uiScale) {
-    case CrossPointSettings::UI_SCALE_LARGE:
-      scaleFontSize = 12;
-      break;
-    case CrossPointSettings::UI_SCALE_SMALL:
-    default:
-      break;
-  }
+  const int scaleFontSize = uiScaleStep().points;
   return static_cast<int16_t>((metric * scaleFontSize + baseFontSize / 2) / baseFontSize);
 }
 }  // namespace UiThemeTokensDetail

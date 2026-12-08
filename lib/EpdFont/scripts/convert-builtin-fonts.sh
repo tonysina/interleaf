@@ -183,7 +183,7 @@ fi
 
 # UI Font - Inter
 
-UI_FONT_SIZES=(10 12)
+UI_FONT_SIZES=(10 12 14 16)
 UI_FONT_STYLES=("Regular" "Bold")
 # Azerbaijani schwa lies outside the default Latin ranges. Only the UI stack
 # needs this extra coverage; leave the built-in reading fonts unchanged.

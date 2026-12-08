@@ -51,6 +51,8 @@ emit_hash_define BITTER_20_FONT_ID \
 # UI fonts
 emit_hash_define UI_10_FONT_ID ./inter_10_regular.h ./inter_10_bold.h ./ui_symbols_10.h
 emit_hash_define UI_12_FONT_ID ./inter_12_regular.h ./inter_12_bold.h ./ui_symbols_10.h
+emit_hash_define UI_14_FONT_ID ./inter_14_regular.h ./inter_14_bold.h ./ui_symbols_10.h
+emit_hash_define UI_16_FONT_ID ./inter_16_regular.h ./inter_16_bold.h ./ui_symbols_10.h
 emit_hash_define SMALL_FONT_ID ./inter_8_regular.h
 
 echo ""
@@ -59,6 +61,6 @@ echo "// Guard against any hash accidentally producing 0."
 for id in \
   LEXENDDECA_10_FONT_ID LEXENDDECA_12_FONT_ID LEXENDDECA_14_FONT_ID LEXENDDECA_16_FONT_ID LEXENDDECA_18_FONT_ID LEXENDDECA_20_FONT_ID \
   BITTER_10_FONT_ID BITTER_12_FONT_ID BITTER_14_FONT_ID BITTER_16_FONT_ID BITTER_18_FONT_ID BITTER_20_FONT_ID \
-  UI_10_FONT_ID UI_12_FONT_ID SMALL_FONT_ID; do
+  UI_10_FONT_ID UI_12_FONT_ID UI_14_FONT_ID UI_16_FONT_ID SMALL_FONT_ID; do
   echo "static_assert(${id} != 0, \"Font ID collision with sentinel\");"
 done

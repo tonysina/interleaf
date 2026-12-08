@@ -12,6 +12,7 @@
 
 #include "ReaderFontSizeStep.h"
 #include "TiltSensitivity.h"
+#include "UiScaleSetting.h"
 #include "util/ReaderStatusBarConfig.h"
 
 class CrossPointSettings : public PersistableStore<CrossPointSettings> {
@@ -456,9 +457,8 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
     QUICK_RESUME_SLEEP_SCREEN_COUNT
   };
 
-  // UI scale for list-style screens: sizes list fonts and row heights
-  // together so touch targets grow uniformly.
-  enum UI_SCALE { UI_SCALE_SMALL = 0, UI_SCALE_LARGE = 1, UI_SCALE_COUNT };
+  // UI scale: the UI font point size (UiScaleSetting.h). Sizes list fonts, row heights, headers and button hints
+  // together so touch targets grow uniformly (components/UIScale.h).
   static uint8_t defaultUiScale();
 
   // Sleep screen settings

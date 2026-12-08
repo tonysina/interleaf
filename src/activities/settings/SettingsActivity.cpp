@@ -1084,9 +1084,8 @@ void SettingsActivity::applyUiSettingChange(uint8_t CrossPointSettings::* valueP
   // release it before requestUpdate() triggers the next repaint.
   {
     RenderLock lock(*this);
-    if (themeChanged) {
-      UITheme::getInstance().reload();
-    }
+    // Reload on a scale change too: the hint bar height in the theme metrics follows UI Scale.
+    UITheme::getInstance().reload();
     const auto spec = uiScaleSpec();
     uiTarget.setFont(fui::GfxRendererTarget::FONT_SMALL, spec.smallFontId);
     uiTarget.setFont(fui::GfxRendererTarget::FONT_BODY, spec.bodyFontId);

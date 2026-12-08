@@ -893,7 +893,7 @@ struct ReaderDrawerLayoutSmokeTest {
     for (const auto orientation :
          {GfxRenderer::Portrait, GfxRenderer::LandscapeClockwise, GfxRenderer::LandscapeCounterClockwise}) {
       renderer.setOrientation(orientation);
-      for (uint8_t scale = 0; scale < CrossPointSettings::UI_SCALE_COUNT; ++scale) {
+      for (const uint8_t scale : UI_SCALE_POINT_SIZES) {
         SETTINGS.uiScale = scale;
         EpubReaderDrawerActivity editor(renderer, mappedInputManager, {}, nullptr, 0.0f, 0, 0, false, false, false,
                                         false, false, false, false, false, true, true, 0, 0, 5, false);
@@ -3368,7 +3368,7 @@ class SimulatorSmokeTest {
     for (const auto orientation : {GfxRenderer::Portrait, GfxRenderer::LandscapeClockwise,
                                    GfxRenderer::PortraitInverted, GfxRenderer::LandscapeCounterClockwise}) {
       renderer.setOrientation(orientation);
-      for (const uint8_t scale : {CrossPointSettings::UI_SCALE_SMALL, CrossPointSettings::UI_SCALE_LARGE}) {
+      for (const uint8_t scale : UI_SCALE_POINT_SIZES) {
         SETTINGS.uiScale = scale;
         for (const bool calibrated : {false, true}) {
           renderer.setViewableInsets(calibrated ? ScreenInsets{{{32, 16, 24, 12}}} : ScreenInsets{});
@@ -5525,7 +5525,7 @@ class SimulatorSmokeTest {
       for (const auto orientation : {GfxRenderer::Portrait, GfxRenderer::PortraitInverted,
                                      GfxRenderer::LandscapeClockwise, GfxRenderer::LandscapeCounterClockwise}) {
         renderer.setOrientation(orientation);
-        for (uint8_t uiScale = 0; uiScale < CrossPointSettings::UI_SCALE_COUNT; ++uiScale) {
+        for (const uint8_t uiScale : UI_SCALE_POINT_SIZES) {
           SETTINGS.uiScale = uiScale;
           const auto stem =
               "theme-" + std::to_string(theme) + "-o-" + std::to_string(orientation) + "-ui-" + std::to_string(uiScale);
@@ -5585,7 +5585,7 @@ class SimulatorSmokeTest {
               if (target.touchRect.height < 68 || target.iconRect.y + target.iconRect.height > header.y + header.height)
                 fail("Enlarged global status strip broke the Back/search action target");
             }
-            if (uiScale == CrossPointSettings::UI_SCALE_LARGE) {
+            if (uiScale == uint8_t{16}) {
               renderer.clearScreen();
               const GlobalReadingStats stats{};
               renderGlobalStatsPage(renderer, &mappedInputManager, tr(STR_READING_STATS), stats, true);
@@ -5632,7 +5632,7 @@ class SimulatorSmokeTest {
 
     SETTINGS.uiTheme = CrossPointSettings::LYRA;
     UITheme::getInstance().reload();
-    SETTINGS.uiScale = CrossPointSettings::UI_SCALE_LARGE;
+    SETTINGS.uiScale = uint8_t{16};
     for (const auto orientation : {GfxRenderer::Portrait, GfxRenderer::PortraitInverted,
                                    GfxRenderer::LandscapeClockwise, GfxRenderer::LandscapeCounterClockwise}) {
       renderer.setOrientation(orientation);
@@ -6694,7 +6694,7 @@ class SimulatorSmokeTest {
       {
         RenderLock lock;
         SETTINGS.uiTheme = calibrationPickerPass == 0 ? CrossPointSettings::CLASSIC : CrossPointSettings::ROUNDEDRAFF;
-        SETTINGS.uiScale = CrossPointSettings::UI_SCALE_SMALL;
+        SETTINGS.uiScale = uint8_t{12};
         UITheme::getInstance().reload();
         renderer.setOrientation(GfxRenderer::Portrait);
         renderer.setViewableInsets(ScreenInsets{{{32, 32, 32, 32}}});
@@ -6867,7 +6867,7 @@ class SimulatorSmokeTest {
           fail("Calibration touch save failed");
         {
           RenderLock lock;
-          SETTINGS.uiScale = CrossPointSettings::UI_SCALE_LARGE;
+          SETTINGS.uiScale = uint8_t{16};
         }
         addTap(MappedInputManager::Button::Confirm);
         inputScript.push_back(render("Calibration current language large UI", 4));
@@ -7086,8 +7086,7 @@ class SimulatorSmokeTest {
         {
           RenderLock lock;
           SETTINGS.uiTheme = receiveFolderPass < 8 ? CrossPointSettings::CLASSIC : CrossPointSettings::LYRA;
-          SETTINGS.uiScale =
-              receiveFolderPass % 2 ? CrossPointSettings::UI_SCALE_LARGE : CrossPointSettings::UI_SCALE_SMALL;
+          SETTINGS.uiScale = receiveFolderPass % 2 ? uint8_t{16} : uint8_t{12};
           renderer.setOrientation(static_cast<GfxRenderer::Orientation>((receiveFolderPass / 2) % 4));
           renderer.setViewableInsets(ScreenInsets{{{32, 32, 32, 32}}});
           UITheme::getInstance().reload();
@@ -7502,7 +7501,7 @@ class SimulatorSmokeTest {
         // Repeat the actual Settings entry/return route at both scales and rotations.
         {
           RenderLock lock;
-          SETTINGS.uiScale = aboutPass % 2 ? CrossPointSettings::UI_SCALE_LARGE : CrossPointSettings::UI_SCALE_SMALL;
+          SETTINGS.uiScale = aboutPass % 2 ? uint8_t{16} : uint8_t{12};
           SETTINGS.uiTheme = aboutPass < 2 ? CrossPointSettings::LYRA : CrossPointSettings::CLASSIC;
           static constexpr GfxRenderer::Orientation orientations[] = {
               GfxRenderer::Orientation::Portrait, GfxRenderer::Orientation::LandscapeClockwise,

@@ -7,6 +7,7 @@
 #include <string>
 
 #include "HeaderDate.h"
+#include "UIScale.h"
 #include "UITheme.h"
 #include "fontIds.h"
 
@@ -18,8 +19,12 @@ constexpr int kHeaderTopGap = 6;
 constexpr int kHeaderTitleLift = 5;
 constexpr int kHeaderBaselineLift = 2;
 
+// The title follows UI Scale (Inter 12 at 12, 14 at 14, 16 at 16) and the header grows with its line height.
+int titleFontId() { return uiScaledFontId(UI_12_FONT_ID); }
+
 int visibleHeaderHeight(const ThemeMetrics& metrics) {
-  return std::min(metrics.headerHeight, kHeaderHeight + UITheme::getDisplayStatusBarHeightIncrease());
+  const int growth = uiScaleLineGrowth();
+  return std::min(metrics.headerHeight + growth, kHeaderHeight + UITheme::getDisplayStatusBarHeightIncrease() + growth);
 }
 
 int headerHeight(const ThemeMetrics& metrics) {
@@ -29,9 +34,9 @@ int headerHeight(const ThemeMetrics& metrics) {
 
 int titleBaselineY(const GfxRenderer& renderer, const ThemeMetrics& metrics, const Rect& header) {
   const int availableH = header.height - metrics.batteryBarHeight;
-  const int titleLineHeight = renderer.getLineHeight(UI_12_FONT_ID);
+  const int titleLineHeight = renderer.getLineHeight(titleFontId());
   const int titleY = header.y + metrics.batteryBarHeight + (availableH - titleLineHeight) / 2 - kHeaderTitleLift;
-  return titleY + renderer.getFontAscenderSize(UI_12_FONT_ID) - kHeaderBaselineLift;
+  return titleY + renderer.getFontAscenderSize(titleFontId()) - kHeaderBaselineLift;
 }
 }  // namespace
 
@@ -65,10 +70,11 @@ void drawTitle(const GfxRenderer& renderer, const char* title, const bool showDa
   const int titleRightX = std::min(batteryStartX, dateStartX) - metrics.contentSidePadding;
   const int maxTitleWidth = std::max(1, titleRightX - titleX);
   const int baselineY = titleBaselineY(renderer, metrics, header);
-  const std::string visibleTitle = renderer.truncatedText(UI_12_FONT_ID, title, maxTitleWidth, EpdFontFamily::BOLD);
+  const int fontId = titleFontId();
+  const std::string visibleTitle = renderer.truncatedText(fontId, title, maxTitleWidth, EpdFontFamily::BOLD);
 
-  renderer.drawText(UI_12_FONT_ID, titleX, baselineY - renderer.getFontAscenderSize(UI_12_FONT_ID),
-                    visibleTitle.c_str(), true, EpdFontFamily::BOLD);
+  renderer.drawText(fontId, titleX, baselineY - renderer.getFontAscenderSize(fontId), visibleTitle.c_str(), true,
+                    EpdFontFamily::BOLD);
   if (showDate) {
     drawHeaderDateAtBaseline(renderer, pageWidth, baselineY);
   }

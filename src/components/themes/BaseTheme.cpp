@@ -164,28 +164,32 @@ void BaseTheme::drawButtonHints(GfxRenderer& renderer, const char* btn1, const c
 
   const int pageHeight = renderer.getScreenHeight();
   constexpr int buttonWidth = 106;
-  constexpr int buttonHeight = BaseMetrics::values.buttonHintsHeight;
-  const int buttonY =
-      BaseMetrics::values.buttonHintsHeight + UITheme::getButtonHintsBottomInset(renderer);  // Distance from bottom
-  const int textYOffset = std::max(1, (buttonHeight - renderer.getTextHeight(UI_10_FONT_ID)) / 2);
+  const int hintFontId = uiScaleSpec().hintFontId;
+  const int buttonHeight = UITheme::getInstance().getMetrics().buttonHintsHeight;
+  const int buttonY = buttonHeight + UITheme::getButtonHintsBottomInset(renderer);  // Distance from bottom
+  const int textYOffset = std::max(1, (buttonHeight - renderer.getTextHeight(hintFontId)) / 2);
   // Keyed to the portrait panel width: the 528-wide X3 gets more spacing than
   // the 480-wide boards (X4, X4 Pro, and the other 800x480 panels).
   constexpr int narrowButtonPositions[] = {25, 130, 245, 350};
   constexpr int wideButtonPositions[] = {38, 154, 268, 384};
   const int* buttonPositions = renderer.getScreenWidth() >= 528 ? wideButtonPositions : narrowButtonPositions;
+  // Blank labels draw nothing here, so they take no space; boxes grow with their labels (UITheme::layoutHintBoxes).
   const char* labels[] = {btn1, btn2, btn3, btn4};
+  for (auto& label : labels) {
+    if (label != nullptr && label[0] == '\0') label = nullptr;
+  }
+  UITheme::HintBoxes boxes;
+  UITheme::layoutHintBoxes(renderer, hintFontId, labels, buttonPositions, buttonWidth, 8, boxes);
   // Clear the whole band first: a blank (nullptr) button draws nothing, so an overlay such as a popup must not
   // leave the labels of the screen beneath showing.
   renderer.fillRect(0, pageHeight - buttonY, renderer.getScreenWidth(), buttonY, false);
 
   for (int i = 0; i < 4; i++) {
-    const int x = UITheme::getHintSafeX(renderer, buttonPositions[i], buttonWidth);
-    if (labels[i] != nullptr && labels[i][0] != '\0') {
-      TouchRegistry::getInstance().add(Rect{x, pageHeight - buttonY, buttonWidth, buttonHeight}, i,
-                                       TouchRegistry::Button);
-      renderer.fillRect(x, pageHeight - buttonY, buttonWidth, buttonHeight, false);
-      renderer.drawRect(x, pageHeight - buttonY, buttonWidth, buttonHeight);
-    }
+    if (labels[i] == nullptr) continue;
+    TouchRegistry::getInstance().add(Rect{boxes.x[i], pageHeight - buttonY, boxes.width[i], buttonHeight}, i,
+                                     TouchRegistry::Button);
+    renderer.fillRect(boxes.x[i], pageHeight - buttonY, boxes.width[i], buttonHeight, false);
+    renderer.drawRect(boxes.x[i], pageHeight - buttonY, boxes.width[i], buttonHeight);
   }
 
   renderer.setOrientation(invertText ? GfxRenderer::Orientation::PortraitInverted : GfxRenderer::Orientation::Portrait);
@@ -193,12 +197,12 @@ void BaseTheme::drawButtonHints(GfxRenderer& renderer, const char* btn1, const c
       invertText ? UITheme::getButtonHintsBottomInset(renderer) + textYOffset : pageHeight - buttonY + textYOffset;
 
   for (int i = 0; i < 4; i++) {
-    if (labels[i] != nullptr && labels[i][0] != '\0') {
-      const int x = buttonPositions[invertText ? 3 - i : i];
-      const int textWidth = renderer.getTextWidth(UI_10_FONT_ID, labels[i]);
-      const int textX = UITheme::getHintSafeX(renderer, x + (buttonWidth - 1 - textWidth) / 2, textWidth);
-      renderer.drawText(UI_10_FONT_ID, textX, textY, labels[i]);
-    }
+    if (labels[i] == nullptr) continue;
+    const char* text = boxes.text[i].c_str();
+    const int textWidth = renderer.getTextWidth(hintFontId, text);
+    // Inverted text is drawn in the flipped frame, where the same box starts at the mirrored x.
+    const int boxX = invertText ? renderer.getScreenWidth() - boxes.x[i] - boxes.width[i] : boxes.x[i];
+    renderer.drawText(hintFontId, boxX + (boxes.width[i] - textWidth) / 2, textY, text);
   }
 
   renderer.setOrientation(orig_orientation);
@@ -1154,6 +1158,9 @@ void BaseTheme::drawOptionPopup(const GfxRenderer& renderer, const char* title, 
                                 const char* noteBody, const int firstOptionIndex, const char* secondNoteLabel,
                                 const char* secondNoteBody) const {
   const auto& metrics = UITheme::getInstance().getMetrics();
+  // Titles, notes and the footer were laid out for UI Scale 12 and follow the scale like the option rows.
+  const int popupTitleFontId = uiScaledFontId(UI_12_FONT_ID);
+  const int popupNoteFontId = uiScaledFontId(UI_10_FONT_ID);
   const auto safe = UITheme::getInstance().getPopupSafeArea(renderer);
   const int pageWidth = safe.width;
   const int pageHeight = safe.height;
@@ -1168,13 +1175,13 @@ void BaseTheme::drawOptionPopup(const GfxRenderer& renderer, const char* title, 
   const int selectionVPadding = metrics.optionPopupSelectionVPadding;
 
   const int optionLineHeight = renderer.getLineHeight(optionFontId);
-  const int titleLineHeight = renderer.getLineHeight(UI_12_FONT_ID);
+  const int titleLineHeight = renderer.getLineHeight(popupTitleFontId);
   const bool hasNote = noteLabel && noteBody;
-  const int noteLineHeight = renderer.getLineHeight(UI_10_FONT_ID);
+  const int noteLineHeight = renderer.getLineHeight(popupNoteFontId);
   const int noteHeight = hasNote ? noteLineHeight * 2 + metrics.optionPopupTitleGap : 0;
   const int rowHeight = optionLineHeight + selectionVPadding * 2;
 
-  int maxTextWidth = renderer.getTextWidth(UI_12_FONT_ID, title, EpdFontFamily::BOLD);
+  int maxTextWidth = renderer.getTextWidth(popupTitleFontId, title, EpdFontFamily::BOLD);
   for (size_t i = 0; i < options.size(); ++i) {
     const char* opt = options[i];
     const auto style = primaryOptionIndex == static_cast<int>(i) ? EpdFontFamily::BOLD : optionStyle;
@@ -1182,14 +1189,14 @@ void BaseTheme::drawOptionPopup(const GfxRenderer& renderer, const char* title, 
     if (w > maxTextWidth) maxTextWidth = w;
   }
   if (hasNote) {
-    const int noteLabelWidth = renderer.getTextWidth(UI_10_FONT_ID, noteLabel, EpdFontFamily::BOLD);
-    const int noteBodyWidth = renderer.getTextWidth(UI_10_FONT_ID, noteBody);
-    const int noteWidth = noteLabelWidth + renderer.getSpaceWidth(UI_10_FONT_ID) + noteBodyWidth;
+    const int noteLabelWidth = renderer.getTextWidth(popupNoteFontId, noteLabel, EpdFontFamily::BOLD);
+    const int noteBodyWidth = renderer.getTextWidth(popupNoteFontId, noteBody);
+    const int noteWidth = noteLabelWidth + renderer.getSpaceWidth(popupNoteFontId) + noteBodyWidth;
     maxTextWidth = std::max(maxTextWidth, noteWidth);
     if (secondNoteLabel && secondNoteBody) {
-      const int secondWidth = renderer.getTextWidth(UI_10_FONT_ID, secondNoteLabel, EpdFontFamily::BOLD) +
-                              renderer.getSpaceWidth(UI_10_FONT_ID) +
-                              renderer.getTextWidth(UI_10_FONT_ID, secondNoteBody);
+      const int secondWidth = renderer.getTextWidth(popupNoteFontId, secondNoteLabel, EpdFontFamily::BOLD) +
+                              renderer.getSpaceWidth(popupNoteFontId) +
+                              renderer.getTextWidth(popupNoteFontId, secondNoteBody);
       maxTextWidth = std::max(maxTextWidth, secondWidth);
     }
   }
@@ -1216,7 +1223,7 @@ void BaseTheme::drawOptionPopup(const GfxRenderer& renderer, const char* title, 
       std::max(1, (maxDialogH - innerPadding * 2 - metrics.optionPopupTitleGap - noteHeight - rowHeight - footerSpace) /
                       titleLineHeight);
   const auto titleLines =
-      renderer.wrappedText(UI_12_FONT_ID, title, titleContentWidth, maxTitleLines, EpdFontFamily::BOLD);
+      renderer.wrappedText(popupTitleFontId, title, titleContentWidth, maxTitleLines, EpdFontFamily::BOLD);
   const int titleHeight = static_cast<int>(titleLines.size()) * titleLineHeight;
   const int maxListHeight = std::max(
       rowHeight, maxDialogH - innerPadding * 2 - titleHeight - metrics.optionPopupTitleGap - noteHeight - footerSpace);
@@ -1256,8 +1263,9 @@ void BaseTheme::drawOptionPopup(const GfxRenderer& renderer, const char* title, 
   int y = dialogY + innerPadding;
 
   for (const auto& line : titleLines) {
-    const int lineWidth = renderer.getTextWidth(UI_12_FONT_ID, line.c_str(), EpdFontFamily::BOLD);
-    renderer.drawText(UI_12_FONT_ID, dialogX + (dialogW - lineWidth) / 2, y, line.c_str(), true, EpdFontFamily::BOLD);
+    const int lineWidth = renderer.getTextWidth(popupTitleFontId, line.c_str(), EpdFontFamily::BOLD);
+    renderer.drawText(popupTitleFontId, dialogX + (dialogW - lineWidth) / 2, y, line.c_str(), true,
+                      EpdFontFamily::BOLD);
     y += titleLineHeight;
   }
 
@@ -1271,12 +1279,12 @@ void BaseTheme::drawOptionPopup(const GfxRenderer& renderer, const char* title, 
   if (hasNote) {
     if (secondNoteLabel && secondNoteBody) {
       const auto drawNoteLine = [&](const char* label, const char* body) {
-        const int labelWidth = renderer.getTextWidth(UI_10_FONT_ID, label, EpdFontFamily::BOLD);
-        const int spaceWidth = renderer.getSpaceWidth(UI_10_FONT_ID);
-        const int lineWidth = labelWidth + spaceWidth + renderer.getTextWidth(UI_10_FONT_ID, body);
+        const int labelWidth = renderer.getTextWidth(popupNoteFontId, label, EpdFontFamily::BOLD);
+        const int spaceWidth = renderer.getSpaceWidth(popupNoteFontId);
+        const int lineWidth = labelWidth + spaceWidth + renderer.getTextWidth(popupNoteFontId, body);
         const int noteX = dialogX + (dialogW - lineWidth) / 2;
-        renderer.drawText(UI_10_FONT_ID, noteX, y, label, true, EpdFontFamily::BOLD);
-        renderer.drawText(UI_10_FONT_ID, noteX + labelWidth + spaceWidth, y, body);
+        renderer.drawText(popupNoteFontId, noteX, y, label, true, EpdFontFamily::BOLD);
+        renderer.drawText(popupNoteFontId, noteX + labelWidth + spaceWidth, y, body);
         y += noteLineHeight;
       };
       drawNoteLine(noteLabel, noteBody);
@@ -1284,9 +1292,9 @@ void BaseTheme::drawOptionPopup(const GfxRenderer& renderer, const char* title, 
     } else {
       const int noteContentWidth = std::max(1, dialogW - innerPadding * 2);
       const std::string noteText = std::string(noteLabel) + " " + noteBody;
-      const auto noteLines = renderer.wrappedText(UI_10_FONT_ID, noteText.c_str(), noteContentWidth, 2);
-      const int labelWidth = renderer.getTextWidth(UI_10_FONT_ID, noteLabel, EpdFontFamily::BOLD);
-      const int spaceWidth = renderer.getSpaceWidth(UI_10_FONT_ID);
+      const auto noteLines = renderer.wrappedText(popupNoteFontId, noteText.c_str(), noteContentWidth, 2);
+      const int labelWidth = renderer.getTextWidth(popupNoteFontId, noteLabel, EpdFontFamily::BOLD);
+      const int spaceWidth = renderer.getSpaceWidth(popupNoteFontId);
       const std::string labelPrefix = std::string(noteLabel) + " ";
       for (size_t i = 0; i < noteLines.size(); ++i) {
         const auto& line = noteLines[i];
@@ -1294,16 +1302,16 @@ void BaseTheme::drawOptionPopup(const GfxRenderer& renderer, const char* title, 
           const std::string bodyLine =
               line.size() > labelPrefix.size() ? line.substr(labelPrefix.size()) : std::string();
           const int bodyWidth =
-              bodyLine.empty() ? 0 : spaceWidth + renderer.getTextWidth(UI_10_FONT_ID, bodyLine.c_str());
+              bodyLine.empty() ? 0 : spaceWidth + renderer.getTextWidth(popupNoteFontId, bodyLine.c_str());
           const int lineWidth = labelWidth + bodyWidth;
           const int noteX = dialogX + (dialogW - lineWidth) / 2;
-          renderer.drawText(UI_10_FONT_ID, noteX, y, noteLabel, true, EpdFontFamily::BOLD);
+          renderer.drawText(popupNoteFontId, noteX, y, noteLabel, true, EpdFontFamily::BOLD);
           if (!bodyLine.empty()) {
-            renderer.drawText(UI_10_FONT_ID, noteX + labelWidth + spaceWidth, y, bodyLine.c_str());
+            renderer.drawText(popupNoteFontId, noteX + labelWidth + spaceWidth, y, bodyLine.c_str());
           }
         } else {
-          const int lineWidth = renderer.getTextWidth(UI_10_FONT_ID, line.c_str());
-          renderer.drawText(UI_10_FONT_ID, dialogX + (dialogW - lineWidth) / 2, y, line.c_str());
+          const int lineWidth = renderer.getTextWidth(popupNoteFontId, line.c_str());
+          renderer.drawText(popupNoteFontId, dialogX + (dialogW - lineWidth) / 2, y, line.c_str());
         }
         y += noteLineHeight;
       }
@@ -1352,6 +1360,11 @@ void BaseTheme::drawOptionPopup(const GfxRenderer& renderer, const char* title, 
       }
 
       const auto style = primaryOptionIndex == optionIndex ? EpdFontFamily::BOLD : optionStyle;
+      // The dialog is capped at the screen width; a longer label ends in "…" inside its row instead of crossing the
+      // border (Library "More..." at UI Scale 16).
+      const std::string visibleLabel =
+          renderer.truncatedText(optionFontId, labelText, std::max(1, itemRectW - selectionHPadding * 2), style);
+      labelText = visibleLabel.c_str();
       const int textW = renderer.getTextWidth(optionFontId, labelText, style);
       const int textY = itemY + (rowHeight - optionLineHeight) / 2;
       const int textX = itemRectX + (itemRectW - textW) / 2;
@@ -1371,9 +1384,9 @@ void BaseTheme::drawOptionPopup(const GfxRenderer& renderer, const char* title, 
     // Button devices already map Back to cancel, so the on-screen action can
     // use the full footer width for Save.
     renderer.drawLine(dialogX, footerY, dialogX + dialogW, footerY, true);
-    const int labelY = footerY + (footerHeight - renderer.getLineHeight(UI_12_FONT_ID)) / 2;
+    const int labelY = footerY + (footerHeight - renderer.getLineHeight(popupTitleFontId)) / 2;
     if (saveFocused) renderer.fillRect(dialogX, footerY + 1, dialogW, footerHeight - 1, true);
-    renderer.drawText(UI_12_FONT_ID, dialogX + (dialogW - renderer.getTextWidth(UI_12_FONT_ID, rightLabel)) / 2, labelY,
-                      rightLabel, !saveFocused, EpdFontFamily::BOLD);
+    renderer.drawText(popupTitleFontId, dialogX + (dialogW - renderer.getTextWidth(popupTitleFontId, rightLabel)) / 2,
+                      labelY, rightLabel, !saveFocused, EpdFontFamily::BOLD);
   }
 }
