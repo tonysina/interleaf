@@ -15,6 +15,7 @@
 #include "ReaderUtils.h"
 #include "components/TouchHeaderBackButton.h"
 #include "components/UITheme.h"
+#include "util/ButtonNavigator.h"
 #include "util/InputReleaseGuard.h"
 
 void EpubReaderFootnoteSelectActivity::onEnter() {
@@ -94,16 +95,19 @@ void EpubReaderFootnoteSelectActivity::loop() {
 
   const unsigned long now = millis();
   const bool repeat = mappedInput.getHeldTime() >= REPEAT_START_MS && now - lastMoveTime >= REPEAT_INTERVAL_MS;
-  const bool up = mappedInput.wasPressed(MappedInputManager::Button::Up) ||
-                  (repeat && mappedInput.isPressed(MappedInputManager::Button::Up));
-  const bool down = mappedInput.wasPressed(MappedInputManager::Button::Down) ||
-                    (repeat && mappedInput.isPressed(MappedInputManager::Button::Down));
-  if (up && selected > 0) {
-    --selected;
-    lastMoveTime = now;
-    requestUpdate();
-  } else if (down && selected + 1 < selectableCount) {
-    ++selected;
+  const bool upPress = mappedInput.wasPressed(MappedInputManager::Button::Up);
+  const bool downPress = mappedInput.wasPressed(MappedInputManager::Button::Down);
+  const bool up = upPress || (repeat && mappedInput.isPressed(MappedInputManager::Button::Up));
+  const bool down = downPress || (repeat && mappedInput.isPressed(MappedInputManager::Button::Down));
+  // A press wraps at either end; a hold stops there.
+  int next = selected;
+  if (up) {
+    next = ButtonNavigator::previousIndex(selected, selectableCount, !upPress);
+  } else if (down) {
+    next = ButtonNavigator::nextIndex(selected, selectableCount, !downPress);
+  }
+  if (next != selected) {
+    selected = static_cast<uint8_t>(next);
     lastMoveTime = now;
     requestUpdate();
   }

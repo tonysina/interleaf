@@ -24,6 +24,7 @@
 #include "activities/reader/EpubReaderActivity.h"
 #include "activities/reader/EpubReaderBookmarkListActivity.h"
 #include "activities/reader/EpubReaderMenuModel.h"
+#include "activities/reader/ReaderUtils.h"
 #include "components/UITheme.h"
 #include "components/UiAppHelpers.h"
 
@@ -117,12 +118,39 @@ struct BookmarkListSmokeTest {
         }
         render();
         capture("bookmarks-home-last");
-        {
-          RenderLock lock;
-          list.deleteSelectedBookmark();
-          require(list.bookmarks.size() == COUNT - 1 && list.selectedIndex == COUNT - 2,
-                  "deletion did not update the shared list/selection");
-        }
+        // Button 4 = Delete: it asks first, with Cancel selected (one button rule).
+        const auto tap = [](const MappedInputManager::Button button) {
+          mappedInputManager.simulatorInjectPress(button);
+          activityManager.loop();
+          mappedInputManager.simulatorClearInputFrame();
+          mappedInputManager.simulatorInjectRelease(button);
+          activityManager.loop();
+          mappedInputManager.simulatorClearInputFrame();
+        };
+        // A long hold of 2 does nothing: no delete prompt, and its release does not jump.
+        mappedInputManager.simulatorInjectPress(MappedInputManager::Button::Confirm);
+        activityManager.loop();
+        mappedInputManager.simulatorClearInputFrame();
+        delay(ReaderUtils::DELETE_HOLD_MS + 100);
+        activityManager.loop();
+        require(!list.confirmPopup.isActive(), "holding 2 opened the delete prompt");
+        mappedInputManager.simulatorInjectRelease(MappedInputManager::Button::Confirm);
+        activityManager.loop();
+        mappedInputManager.simulatorClearInputFrame();
+        require(&current<EpubReaderBookmarkListActivity>() == &list && !list.confirmPopup.isActive() &&
+                    list.bookmarks.size() == COUNT,
+                "releasing a long hold of 2 acted");
+        tap(MappedInputManager::Button::Right);
+        require(list.confirmPopup.isActive(), "button 4 did not ask before deleting");
+        render();
+        capture("bookmarks-delete-confirm");
+        tap(MappedInputManager::Button::Confirm);
+        require(!list.confirmPopup.isActive() && list.bookmarks.size() == COUNT, "Cancel was not the default");
+        tap(MappedInputManager::Button::Right);
+        tap(MappedInputManager::Button::Down);
+        tap(MappedInputManager::Button::Confirm);
+        require(list.bookmarks.size() == COUNT - 1 && list.selectedIndex == COUNT - 2,
+                "button 4 deletion did not update the shared list/selection");
         render();
         ActivityResult result;
         result.isCancelled = true;

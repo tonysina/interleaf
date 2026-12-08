@@ -353,7 +353,7 @@ bool BookStatsActivity::showPreviousStatsPage() {
     return true;
   }
 
-  if (page == Page::ThisDevice) {
+  if (page == Page::ThisDevice && !bookCachePath.empty()) {
     page = Page::PerBook;
     requestUpdate();
     return true;
@@ -444,11 +444,7 @@ void BookStatsActivity::loop() {
     }
     if (mappedInput.wasReleased(MappedInputManager::Button::Confirm)) {
       mappedInput.suppressNextConfirmRelease();
-      if (canSyncReadingStats()) {
-        startSyncReadingStats();
-        return;
-      }
-      exitStatsActivity();
+      if (canSyncReadingStats()) startSyncReadingStats();
       return;
     }
     return;
@@ -520,9 +516,8 @@ void BookStatsActivity::loop() {
     }
     if (page == Page::ThisDevice && canSyncReadingStats()) {
       startSyncReadingStats();
-      return;
     }
-    exitStatsActivity();
+    // Button 2 is blank when the page has no action: it does nothing (1 leaves).
     return;
   }
 
@@ -541,10 +536,6 @@ void BookStatsActivity::loop() {
     int touchedTarget = -1;
     if (hasEditableBook() && mappedInput.wasItemTapped(touchedTarget) &&
         touchedTarget == BookStatsTouchTarget::StartedDaysStat) {
-      beginDateEditing();
-      return;
-    }
-    if (hasEditableBook() && upOrLeftPressed) {
       beginDateEditing();
       return;
     }

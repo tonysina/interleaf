@@ -10,7 +10,7 @@
 #include "MappedInputManager.h"
 #include "ReaderUtils.h"
 #include "activities/ActivityResult.h"
-#include "activities/home/FileBrowserActionActivity.h"
+#include "activities/util/ConfirmationActivity.h"
 #include "clippings/ClippingPreview.h"
 #include "components/TouchActionButtons.h"
 #include "components/TouchHeaderBackButton.h"
@@ -186,10 +186,7 @@ int EpubReaderClippingListActivity::getDetailPageCount() const {
   return std::max(1, static_cast<int>((detailLines.size() + detailLinesPerPage - 1) / detailLinesPerPage));
 }
 
-bool EpubReaderClippingListActivity::canDeleteFromDetail() const {
-  // The Previous hint is free on the first page, including single-page clippings.
-  return !mappedInput.hasTouchHardware() && detailPage == 0;
-}
+bool EpubReaderClippingListActivity::canDeleteFromDetail() const { return !mappedInput.hasTouchHardware(); }
 
 void EpubReaderClippingListActivity::closeDetail() {
   detailMode = false;
@@ -260,49 +257,36 @@ void EpubReaderClippingListActivity::deleteSelectedClipping() {
   requestUpdate();
 }
 
-void EpubReaderClippingListActivity::showClippingActionMenu(const bool ignoreInitialConfirmRelease) {
+void EpubReaderClippingListActivity::confirmDeleteSelectedClipping() {
   if (selectedIndex < 0 || selectedIndex >= static_cast<int>(CLIPPINGS.clippingCount())) return;
-
   const Clipping* selectedClipping = CLIPPINGS.clippingAt(static_cast<size_t>(selectedIndex));
   if (!selectedClipping) return;
-  const char* title = selectedClipping->chapterTitle[0] != '\0' ? selectedClipping->chapterTitle : tr(STR_CLIPPINGS);
   const uint16_t selectedSpineIndex = selectedClipping->spineIndex;
   const uint16_t selectedStartPage = selectedClipping->startPage;
   const uint16_t selectedStartWordIndex = selectedClipping->startWordIndex;
   const uint32_t selectedTimestamp = selectedClipping->timestamp;
-  std::vector<FileBrowserActionActivity::MenuItem> items;
-  items.reserve(1);
-  items.push_back({FileBrowserAction::Delete, StrId::STR_DELETE});
 
-  startActivityForResult(
-      std::make_unique<FileBrowserActionActivity>(renderer, mappedInput, title, std::move(items),
-                                                  ignoreInitialConfirmRelease),
-      [this, selectedSpineIndex, selectedStartPage, selectedStartWordIndex,
-       selectedTimestamp](const ActivityResult& result) {
-        longPressConfirmHandled = false;
-        if (result.isCancelled) {
-          requestUpdate();
-          return;
-        }
-
-        const auto* actionResult = std::get_if<FileBrowserActionResult>(&result.data);
-        if (!actionResult || static_cast<FileBrowserAction>(actionResult->action) != FileBrowserAction::Delete) {
-          requestUpdate();
-          return;
-        }
-
-        for (size_t i = 0; i < CLIPPINGS.clippingCount(); ++i) {
-          const Clipping* clipping = CLIPPINGS.clippingAt(i);
-          if (!clipping) continue;
-          if (clipping->spineIndex == selectedSpineIndex && clipping->startPage == selectedStartPage &&
-              clipping->startWordIndex == selectedStartWordIndex && clipping->timestamp == selectedTimestamp) {
-            selectedIndex = static_cast<int>(i);
-            deleteSelectedClipping();
-            return;
-          }
-        }
-        requestUpdate();
-      });
+  auto confirm = std::make_unique<ConfirmationActivity>(renderer, mappedInput, tr(STR_CONFIRM_DELETE_CLIPPING), "");
+  confirm->setOptionLabels(StrId::STR_CANCEL, StrId::STR_DELETE);
+  startActivityForResult(std::move(confirm), [this, selectedSpineIndex, selectedStartPage, selectedStartWordIndex,
+                                              selectedTimestamp](const ActivityResult& result) {
+    longPressConfirmHandled = false;
+    if (result.isCancelled) {
+      requestUpdate();
+      return;
+    }
+    for (size_t i = 0; i < CLIPPINGS.clippingCount(); ++i) {
+      const Clipping* clipping = CLIPPINGS.clippingAt(i);
+      if (!clipping) continue;
+      if (clipping->spineIndex == selectedSpineIndex && clipping->startPage == selectedStartPage &&
+          clipping->startWordIndex == selectedStartWordIndex && clipping->timestamp == selectedTimestamp) {
+        selectedIndex = static_cast<int>(i);
+        deleteSelectedClipping();
+        return;
+      }
+    }
+    requestUpdate();
+  });
 }
 
 void EpubReaderClippingListActivity::loop() {
@@ -332,19 +316,9 @@ void EpubReaderClippingListActivity::loop() {
     return;
   }
 
-  if (CLIPPINGS.clippingCount() > 0 && !longPressConfirmHandled &&
-      mappedInput.isPressed(MappedInputManager::Button::Confirm) &&
-      mappedInput.getHeldTime() >= ReaderUtils::DELETE_HOLD_MS) {
-    longPressConfirmHandled = true;
-    showClippingActionMenu(true);
-    return;
-  }
-
-  if (mappedInput.wasReleased(MappedInputManager::Button::Confirm)) {
-    if (longPressConfirmHandled) {
-      longPressConfirmHandled = false;
-      return;
-    }
+  // A long hold of 2 does nothing (button 4 deletes, with its confirm).
+  if (mappedInput.wasReleased(MappedInputManager::Button::Confirm) &&
+      mappedInput.getHeldTime() < ReaderUtils::DELETE_HOLD_MS) {
     if (CLIPPINGS.clippingCount() > 0 && selectedIndex >= 0 &&
         selectedIndex < static_cast<int>(CLIPPINGS.clippingCount())) {
       if (detailMode) {
@@ -368,7 +342,7 @@ void EpubReaderClippingListActivity::loop() {
         touchY >= detailTouchTop && touchY < detailTouchBottom) {
       mappedInput.suppressNextTouchTap();
       longPressConfirmHandled = true;
-      showClippingActionMenu(false);
+      confirmDeleteSelectedClipping();
       return;
     }
     rebuildDetailLayoutIfNeeded();
@@ -396,9 +370,10 @@ void EpubReaderClippingListActivity::loop() {
         requestUpdate();
       }
     });
-    // Button 4 deletes (labelled); it does not page.
+    // Button 4 deletes (labelled, with a confirm); it does not page.
     if (canDeleteFromDetail() && mappedInput.wasReleased(MappedInputManager::Button::Right)) {
-      showClippingActionMenu(false);
+      confirmDeleteSelectedClipping();
+      return;
     }
     buttonNavigator.onNextContinuous([this, detailPageCount] {
       if (detailPage < detailPageCount - 1) {
@@ -441,6 +416,11 @@ void EpubReaderClippingListActivity::loop() {
     return;
   }
 
+  if (!mappedInput.hasTouchHardware() && mappedInput.wasReleased(MappedInputManager::Button::Right)) {
+    confirmDeleteSelectedClipping();
+    return;
+  }
+
   const auto moveSelection = [this, total](const int next) {
     selectedIndex = next;
     topIndex = followListSelection(selectedIndex, topIndex, visibleRows, total);
@@ -464,7 +444,7 @@ void EpubReaderClippingListActivity::onRowEvent(const fui::ActionEvent& event, v
   self->selectedIndex = event.value;
   if (event.longPress) {
     self->app.clearTapFlash();
-    self->showClippingActionMenu(false);
+    self->confirmDeleteSelectedClipping();
     return;
   }
   self->app.clearTapFlash();
@@ -605,8 +585,10 @@ void EpubReaderClippingListActivity::render(RenderLock&&) {
   renderUiApp(app, uiTarget);
   uiReady = true;
 
-  const auto labels = mappedInput.mapLabels(mappedInput.withBackArrow(tr(STR_BACK)),
-                                            CLIPPINGS.clippingCount() == 0 ? "" : tr(STR_OPEN), nullptr, nullptr);
+  const bool hasClippings = CLIPPINGS.clippingCount() > 0;
+  const auto labels =
+      mappedInput.mapLabels(mappedInput.withBackArrow(tr(STR_BACK)), hasClippings ? tr(STR_OPEN) : "", nullptr,
+                            hasClippings && !mappedInput.hasTouchHardware() ? tr(STR_DELETE) : nullptr);
   GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4, true);
   renderer.displayBuffer();
 }

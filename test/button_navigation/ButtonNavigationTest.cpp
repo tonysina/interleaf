@@ -62,6 +62,25 @@ int main(int argc, char** argv) {
   const uint16_t intervalMs = customRepeat ? 75 : 500;
   ButtonNavigator navigator(intervalMs, startMs);
   sample(input);
+  if (strcmp(scenario, "single-button-list") == 0) {
+    // A one-button list must not also listen to Back (the second slot used to default to Button::Back).
+    int fired = 0;
+    setButton(InputManager::BTN_BACK, true);
+    sample(input);
+    assert(input.wasPressed(InputManager::BTN_BACK));
+    navigator.onPress({MappedInputManager::Button::Left}, [&] { ++fired; });
+    navigator.onPressAndContinuous({MappedInputManager::Button::Right}, [&] { ++fired; });
+    assert(fired == 0);
+    setButton(InputManager::BTN_BACK, false);
+    sample(input);
+    navigator.onRelease({MappedInputManager::Button::Left}, [&] { ++fired; });
+    assert(fired == 0);
+    setButton(InputManager::BTN_LEFT, true);
+    sample(input);
+    navigator.onPress({MappedInputManager::Button::Left}, [&] { ++fired; });
+    assert(fired == 1);
+    return 0;
+  }
   constexpr uint8_t nextButton = InputManager::BTN_DOWN;
   constexpr uint8_t previousButton = InputManager::BTN_UP;
   const bool previous = strcmp(scenario, "previous") == 0;

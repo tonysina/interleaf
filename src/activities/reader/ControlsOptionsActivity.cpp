@@ -16,6 +16,7 @@
 #include "components/TouchHeaderBackButton.h"
 #include "components/UITheme.h"
 #include "components/UiAppHelpers.h"
+#include "util/SettingValue.h"
 
 namespace fui = freeink::ui;
 
@@ -291,6 +292,37 @@ void ControlsOptionsActivity::toggleCurrentSetting() {
   }
 }
 
+// Switches, choices and numbers step with 3/4 (previous / next value, a press wraps), as in Settings.
+bool ControlsOptionsActivity::currentSettingStepsInPlace() const {
+  if (selectedIndex < 0 || selectedIndex >= settingsCount) return false;
+  const auto& setting = (*currentSettings)[selectedIndex];
+  if (setting.valuePtr == nullptr || isPageGestureSettingDisabled(setting)) return false;
+  return setting.type == SettingType::TOGGLE || setting.type == SettingType::ENUM || setting.type == SettingType::VALUE;
+}
+
+void ControlsOptionsActivity::stepCurrentSetting(const int direction) {
+  if (!currentSettingStepsInPlace()) return;
+  const auto& setting = (*currentSettings)[selectedIndex];
+  uint8_t& value = SETTINGS.*(setting.valuePtr);
+  if (setting.type == SettingType::TOGGLE) {
+    value = static_cast<uint8_t>(stepSettingValue(value != 0, direction, 0, 1));
+  } else if (setting.type == SettingType::ENUM) {
+    const int count = static_cast<int>(settingEnumOptionCount(setting));
+    if (count == 0) return;
+    const int next = stepSettingValue(enumDisplayIndexForRawValue(setting, value), direction, 0, count - 1);
+    value = enumRawValueForDisplayIndex(setting, static_cast<uint8_t>(next));
+    if (isTwoFingerSwipeSetting(setting.valuePtr)) {
+      CrossPointSettings::normalizeTwoFingerSwipeActions(SETTINGS, setting.valuePtr);
+    }
+    QuickActions::settingChanged(SETTINGS, setting.valuePtr);
+  } else {
+    value = static_cast<uint8_t>(stepSettingValue(static_cast<int8_t>(value), direction, setting.valueRange.min,
+                                                  setting.valueRange.max, setting.valueRange.step));
+  }
+  SETTINGS.saveToFile();
+  requestUpdate();
+}
+
 void ControlsOptionsActivity::loop() {
   if (optionPopup.handleInput(mappedInput, [this] { requestUpdate(); })) return;
   if (TouchHeaderBackButton::wasTapped(mappedInput, renderer)) {
@@ -338,6 +370,11 @@ void ControlsOptionsActivity::loop() {
     moveSelection(false);
     requestUpdate();
   });
+
+  if (const int direction = settingValueDirection(mappedInput)) {
+    stepCurrentSetting(direction);
+    return;
+  }
 
   if (mappedInput.wasReleased(MappedInputManager::Button::Confirm)) {
     toggleCurrentSetting();
@@ -481,8 +518,10 @@ void ControlsOptionsActivity::render(RenderLock&&) {
                                ((*currentSettings)[selectedIndex].type == SettingType::ACTION ||
                                 (*currentSettings)[selectedIndex].type == SettingType::SUBMENU ||
                                 currentSettingUsesOptionMenu((*currentSettings)[selectedIndex]));
-  const auto labels = mappedInput.mapLabels(mappedInput.withBackArrow(tr(STR_BACK)),
-                                            currentIsAction ? tr(STR_SELECT) : tr(STR_TOGGLE), nullptr, nullptr);
+  const bool stepsInPlace = currentSettingStepsInPlace();
+  const auto labels = mappedInput.mapLabels(
+      mappedInput.withBackArrow(tr(STR_BACK)), currentIsAction ? tr(STR_SELECT) : tr(STR_TOGGLE),
+      stepsInPlace ? tr(STR_PREVIOUS_VALUE) : nullptr, stepsInPlace ? tr(STR_NEXT_VALUE) : nullptr);
   GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4, true);
 
   renderer.displayBuffer();

@@ -1963,7 +1963,7 @@ void SettingsActivity::render(RenderLock&&) {
       thirdLabel = tr(STR_PREVIOUS_VALUE);
       fourthLabel = tr(STR_NEXT_VALUE);
     } else if (row.action == SettingAction::PrepareBooksCharging && !APP_STATE.chargePreparationFolder.empty()) {
-      fourthLabel = tr(STR_OFF);  // the row's one other action: turn it off
+      fourthLabel = tr(STR_TURN_OFF);  // the row's one other action, named as an action
     }
   }
   const auto labels =

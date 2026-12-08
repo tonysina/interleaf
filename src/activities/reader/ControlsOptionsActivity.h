@@ -49,6 +49,8 @@ class ControlsOptionsActivity final : public Activity {
   bool currentSettingUsesOptionMenu(const SettingInfo& setting) const;
   void openEnumOptionPicker(const SettingInfo& setting);
   void toggleCurrentSetting();
+  bool currentSettingStepsInPlace() const;
+  void stepCurrentSetting(int direction);
   static void optionsScreen(UiApp::ScreenType& screen, void* user);
   static void onRowEvent(const freeink::ui::ActionEvent& event, void* user);
   void buildOptionsScreen(UiApp::ScreenType& screen);

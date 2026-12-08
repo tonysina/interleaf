@@ -119,11 +119,6 @@ void EpubReaderBookmarkListActivity::loop() {
     finish();
     return;
   }
-  if (!bookmarks.empty() && mappedInput.isPressed(MappedInputManager::Button::Confirm) &&
-      mappedInput.getHeldTime() >= ReaderUtils::DELETE_HOLD_MS) {
-    showBookmarkDeletePopup();
-    return;
-  }
   if (uiReady) {
     MappedInputManager::SwipeDir direction = MappedInputManager::SwipeDir::None;
     int sx = 0, sy = 0, ex = 0, ey = 0;
@@ -144,8 +139,14 @@ void EpubReaderBookmarkListActivity::loop() {
       if (event) return;
     }
   }
-  if (mappedInput.wasReleased(MappedInputManager::Button::Confirm)) {
+  // A long hold of 2 does nothing (button 4 deletes, with its confirm).
+  if (mappedInput.wasReleased(MappedInputManager::Button::Confirm) &&
+      mappedInput.getHeldTime() < ReaderUtils::DELETE_HOLD_MS) {
     selectBookmark();
+    return;
+  }
+  if (!bookmarks.empty() && mappedInput.wasReleased(MappedInputManager::Button::Right)) {
+    showBookmarkDeletePopup();
     return;
   }
   const int total = static_cast<int>(bookmarks.size());
@@ -240,8 +241,9 @@ void EpubReaderBookmarkListActivity::render(RenderLock&&) {
   renderUiApp(app, uiTarget);
   uiReady = true;
   if (confirmPopup.processRender(renderer, mappedInput)) return;
-  const auto labels = mappedInput.mapLabels(mappedInput.withBackArrow(tr(STR_BACK)),
-                                            bookmarks.empty() ? "" : tr(STR_SELECT), nullptr, nullptr);
+  const auto labels =
+      mappedInput.mapLabels(mappedInput.withBackArrow(tr(STR_BACK)), bookmarks.empty() ? "" : tr(STR_SELECT), nullptr,
+                            bookmarks.empty() ? nullptr : tr(STR_DELETE));
   GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4, true);
   renderer.displayBuffer();
 }

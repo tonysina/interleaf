@@ -203,13 +203,6 @@ void LookedUpWordsActivity::loop() {
     return;
   }
 
-  // Long press Confirm: open the delete confirmation at the hold threshold.
-  if (mappedInput.isPressed(MappedInputManager::Button::Confirm) &&
-      mappedInput.getHeldTime() >= Dictionary::LONG_PRESS_MS) {
-    showDeleteConfirmation(true);
-    return;
-  }
-
   if (uiReady) {
     const fui::InputSnapshot snap = touchSnapshotFrom(mappedInput);
     if (snap.touchPressed || snap.touchReleased) {
@@ -254,8 +247,15 @@ void LookedUpWordsActivity::loop() {
     requestUpdate();
   });
 
-  if (mappedInput.wasReleased(MappedInputManager::Button::Confirm)) {
+  // A long hold of 2 does nothing (button 4 deletes, with its confirm).
+  if (mappedInput.wasReleased(MappedInputManager::Button::Confirm) &&
+      mappedInput.getHeldTime() < Dictionary::LONG_PRESS_MS) {
     controller.startLookup(entries[selectedIndex].word);
+    return;
+  }
+
+  if (mappedInput.wasReleased(MappedInputManager::Button::Right)) {
+    showDeleteConfirmation(false);
     return;
   }
 
@@ -295,7 +295,7 @@ void LookedUpWordsActivity::render(RenderLock&&) {
   uiReady = true;
 
   const auto buttonLabels =
-      mappedInput.mapLabels(mappedInput.withBackArrow(tr(STR_BACK)), tr(STR_SELECT), nullptr, nullptr);
+      mappedInput.mapLabels(mappedInput.withBackArrow(tr(STR_BACK)), tr(STR_SELECT), nullptr, tr(STR_DELETE));
   GUI.drawButtonHints(renderer, buttonLabels.btn1, buttonLabels.btn2, buttonLabels.btn3, buttonLabels.btn4);
 
   renderer.displayBuffer(HalDisplay::FAST_REFRESH);

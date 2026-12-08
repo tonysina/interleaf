@@ -8,7 +8,15 @@
 class ButtonNavigator final {
   using Callback = std::function<void()>;
   using ListCallback = std::function<void(bool repeat)>;
-  using Buttons = std::array<MappedInputManager::Button, 2>;
+  // One button fills both slots: a plain std::array would value-initialise the second slot to Button::Back.
+  struct Buttons : std::array<MappedInputManager::Button, 2> {
+    // Implicit so callers can write {Button::Left}.
+    // cppcheck-suppress noExplicitConstructor
+    constexpr Buttons(const MappedInputManager::Button button)  // NOLINT(google-explicit-constructor)
+        : std::array<MappedInputManager::Button, 2>{button, button} {}
+    constexpr Buttons(const MappedInputManager::Button first, const MappedInputManager::Button second)
+        : std::array<MappedInputManager::Button, 2>{first, second} {}
+  };
 
   const uint16_t continuousStartMs;
   const uint16_t continuousIntervalMs;
