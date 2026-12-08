@@ -3,11 +3,11 @@ title: User Guide
 nav_order: 1.5
 ---
 
-# CrossInk User Guide
+# InterLeaf User Guide
 
 This guide covers day-to-day device use. Your books, settings, and reading progress are stored on the SD card, the small memory card inside the device. For focused reference material, see [Reader Features](./reader-features.md), [Controls](./controls.md), [SD Card Fonts](./sd-card-fonts.md), [File Transfer](./webserver.md), and [Troubleshooting](./troubleshooting.md).
 
-- [CrossInk User Guide](#crossink-user-guide)
+- [InterLeaf User Guide](#interleaf-user-guide)
   - [1. Hardware Overview](#1-hardware-overview)
     - [Button Layout](#button-layout)
     - [Taking a Screenshot](#taking-a-screenshot)
@@ -105,7 +105,7 @@ If the device freezes, or after a firmware update, restart it: press and release
 Upon turning the device on for the first time, you will be placed on the **[Home](#31-home-screen)** screen.
 
 > [!NOTE]
-> On subsequent restarts, CrossInk will automatically reopen the last book you were reading.
+> On subsequent restarts, InterLeaf will automatically reopen the last book you were reading.
 
 ---
 
@@ -182,13 +182,13 @@ Clippings** upload only that data. The last two appear when that data is turned
 on under **What to Sync**. See [Reading Stats Sync](./reading-stats-sync.md#ways-to-sync).
 
 Below it, the **Nearby Device** section has **Receive File**, which receives a supported
-book or image directly from another nearby CrossInk reader without joining a
+book or image directly from another nearby InterLeaf reader without joining a
 Wi-Fi network. See [Nearby File Transfer](./nearby-file-transfer.md) for the
 complete sender and receiver workflow.
 
 ### 3.5.1 Calibre Wireless Transfers
 
-CrossInk supports sending books from Calibre using the CrossPoint Reader device plugin.
+InterLeaf supports sending books from Calibre using the CrossPoint Reader device plugin.
 
 1. Download the current `crosspoint_reader` plugin ZIP from the
    [CrossPoint Reader plugin releases](https://github.com/crosspoint-reader/calibre-plugins/releases).
@@ -354,7 +354,7 @@ The X3 has settings for the front, side, and power buttons, menu navigation, and
 
 - **Device**: Opens a submenu with **Device Name**, **Time to Sleep**, **Custom Boot Screen**, **Language**, **Keyboard layouts**, and, on devices with a scalable-font reader, **UI Fallback Font**. Devices with a real-time clock also show **Clock Format**, **Clock UTC Offset**, **Date Format**, **Date Separator**, and **Sync Date/Time**.
   - **Time to Sleep**: How long the device stays idle before it goes to sleep on its own, in minutes, or **Never**.
-  - **Custom Boot Screen**: On by default. When it is off, CrossInk shows the standard logo at startup and keeps the current sleep screen visible when you wake it with the Power button, even if a custom image or boot-screen folder is set up. Turning it off does not delete your image or folders; turn it back on to use them again. See [Boot Screen](#38-boot-screen).
+  - **Custom Boot Screen**: On by default. When it is off, InterLeaf shows the standard logo at startup and keeps the current sleep screen visible when you wake it with the Power button, even if a custom image or boot-screen folder is set up. Turning it off does not delete your image or folders; turn it back on to use them again. See [Boot Screen](#38-boot-screen).
 
 - **Files & Cache**: **Show Hidden Files**, **Hide File Extension**, **File Browser Display** (1 or 2 lines per file), **Clear Finished Books from History**, **Move Finished Books to Read Folder**, and **Clear Reading Cache** (frees space and fixes books that look wrong; your progress and bookmarks are kept).
 
@@ -372,7 +372,7 @@ The X3 has settings for the front, side, and power buttons, menu navigation, and
 
 #### 3.6.5 OPDS Servers (Multiple Libraries)
 
-CrossInk supports saving multiple OPDS servers and switching between them when browsing catalogs.
+InterLeaf supports saving multiple OPDS servers and switching between them when browsing catalogs.
 
 1. Open **Settings > System > OPDS Servers**.
 
@@ -431,7 +431,7 @@ Behavior notes:
 
 #### 3.6.7 Sync Server Quick Setup
 
-CrossInk can sync your reading progress between devices using a sync server. It also works with KOReader apps and devices that use the same server and account.
+InterLeaf can sync your reading progress between devices using a sync server. It also works with KOReader apps and devices that use the same server and account.
 
 Use the same server and account on every device you want to sync.
 
@@ -479,8 +479,8 @@ to remove it; saved values are hidden.
 
 Once any of the options above is set up, press **Confirm** while reading to open the Reader Menu and select **Sync Book** (on button devices it is in the **Bookmarks** tab). You can also set **Settings > Controls > Front Buttons > Long-press Menu** to **Sync Book** (or assign **Sync Book** to a Power button action) and hold **Confirm** to start a sync directly.
 
-- With **Sync Behavior** set to **Ask on conflicts**, CrossInk asks only when the server's position differs from yours: choose **Apply Remote** to jump to remote progress or **Upload Local** to push current progress. With no remote position it uploads without asking, and matching positions show **Already synced**.
-- With **Sync Behavior** set to **Smart sync**, CrossInk auto-resolves simple cases: upload when no remote progress exists, confirm and leave both unchanged when local and remote progress are already synchronized, upload when local progress is further ahead, or apply remote when remote progress is further ahead.
+- With **Sync Behavior** set to **Ask on conflicts**, InterLeaf asks only when the server's position differs from yours: choose **Apply Remote** to jump to remote progress or **Upload Local** to push current progress. With no remote position it uploads without asking, and matching positions show **Already synced**.
+- With **Sync Behavior** set to **Smart sync**, InterLeaf auto-resolves simple cases: upload when no remote progress exists, confirm and leave both unchanged when local and remote progress are already synchronized, upload when local progress is further ahead, or apply remote when remote progress is further ahead.
 
 ### 3.7 Sleep Screen
 
@@ -489,8 +489,8 @@ The sleep screen is what the display shows while the device sleeps. To change it
 | Mode               | Behavior                                                                                                                                               |
 | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | **None**           | A blank screen.                                                                                                                                        |
-| **Dark** (default) | The CrossInk logo on a dark background.                                                                                                                |
-| **Light**          | The CrossInk logo on a white background.                                                                                                               |
+| **Dark** (default) | The InterLeaf logo on a dark background.                                                                                                                |
+| **Light**          | The InterLeaf logo on a white background.                                                                                                               |
 | **Custom**         | A custom image from the SD card (see below). Falls back to **Dark** if no custom image is found.                                                       |
 | **Cover**          | The cover of the currently open book. Falls back to **Dark** if no book is open.                                                                       |
 | **Cover + Custom** | The cover of the currently open book, shown only while actively reading. Falls back to **Custom** behavior when not reading.                           |
@@ -534,12 +534,12 @@ In **Page Overlay** mode, white BMP pixels and transparent PNG pixels let the cu
 ### 3.8 Boot Screen
 
 The **Custom Boot Screen** toggle is in **Settings > System > Device** and is enabled by
-default. When it is on, you can replace the default CrossInk logo shown during
+default. When it is on, you can replace the default InterLeaf logo shown during
 a cold boot with BMP images stored on the SD card. A configured custom boot
 screen is also shown after a power-button wake. This is separate from the
 sleep screen.
 
-CrossInk supports two ways to choose a custom boot screen:
+InterLeaf supports two ways to choose a custom boot screen:
 
 - **One fixed image:** In **[Browse Files](#33-browse-files-screen)**, open a
   BMP image from any folder, open its context menu, and choose **Set Boot
@@ -547,7 +547,7 @@ CrossInk supports two ways to choose a custom boot screen:
   folder. To stop using it, open the same image and choose **Clear Boot Screen**.
 
 - **Rotating images:** Create a `/.bootscreen` folder in the root of the SD card
-  and place BMP files directly inside it. CrossInk randomly selects an image
+  and place BMP files directly inside it. InterLeaf randomly selects an image
   each time it starts and avoids recently used images where possible. A
   `/bootscreen` folder is also supported. Folder names are case-insensitive; if
   both folders exist, `/.bootscreen` takes priority.
@@ -555,7 +555,7 @@ CrossInk supports two ways to choose a custom boot screen:
 If you keep both boot-screen folders, `/.bootscreen` takes priority even when
 it is empty. Remove or rename it to use `/bootscreen` instead.
 
-If an image cannot be opened, CrossInk uses another available boot image or its
+If an image cannot be opened, InterLeaf uses another available boot image or its
 standard logo. With no custom image or boot-screen folder, waking normally
 keeps the sleep screen visible.
 
@@ -569,7 +569,7 @@ If new images are not being picked, upload them through **File Transfer** or
 
 ### 3.9 Custom Fonts (SD Card)
 
-CrossInk can load extra fonts from the SD card, beyond the built-in Lexend Deca and Bitter families. Custom fonts can cover more scripts, including CJK (Chinese, Japanese, Korean).
+InterLeaf can load extra fonts from the SD card, beyond the built-in Lexend Deca and Bitter families. Custom fonts can cover more scripts, including CJK (Chinese, Japanese, Korean).
 
 There are three ways to install fonts:
 
@@ -623,7 +623,7 @@ the slider track rounds the selected value to the nearest multiple of five.
 When reading an EPUB that contains footnotes, tap a reference or choose
 **Footnotes** from the Reader Menu's **More** tab (or an assigned shortcut).
 If there is one footnote, it opens directly. With several visible references,
-CrossInk highlights them on the reading page: use the direction buttons to
+InterLeaf highlights them on the reading page: use the direction buttons to
 choose one and **Confirm** to open it, or tap the reference. Links without a
 visible target use a list instead. Press **Back** to return to your original
 reading position.
@@ -705,7 +705,7 @@ Dictionary lookup supports word selection, recent per-book history, chained look
 
 ## 6. Current Limitations & Roadmap
 
-CrossInk is in active development. These are the current limits:
+InterLeaf is in active development. These are the current limits:
 
 - **Cover images:** Large cover images embedded in an EPUB can take several
   seconds to convert for the sleep screen and Home-screen thumbnail. If a book

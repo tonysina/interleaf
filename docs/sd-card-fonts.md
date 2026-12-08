@@ -5,7 +5,7 @@ nav_order: 4
 
 # SD Card Fonts
 
-CrossInk can load extra fonts from the SD card, including fonts that cover other
+InterLeaf can load extra fonts from the SD card, including fonts that cover other
 writing systems (Chinese/Japanese/Korean, Cyrillic, Greek, and more).
 
 Use `.cpfont` font packs with one file per size.
@@ -36,7 +36,7 @@ also already request these marks.
 
 Select a font for the script used in your book. The local SD font builder has Noto Sans and Noto Serif presets for Devanagari, Bengali/Assamese, Gurmukhi, Gujarati, Odia, Tamil, Telugu, Kannada, Malayalam and Sinhala. For example, use `--intervals devanagari,latin-ext,punctuation` with `fontconvert_sdcard.py` to embed Devanagari shaping data. Use `--no-shaping` to omit it. Older packs can be regenerated from the original fonts.
 
-With shaping data, conjuncts and vowel signs follow the font's OpenType rules. Without the tables, CrossInk reorders supported vowel signs. EPUB selection and clippings retain the original text.
+With shaping data, conjuncts and vowel signs follow the font's OpenType rules. Without the tables, InterLeaf reorders supported vowel signs. EPUB selection and clippings retain the original text.
 
 ## Installing Fonts
 
@@ -70,7 +70,7 @@ There are three ways to install fonts:
                 ├── Merriweather_12.cpfont
                 └── ...
 
-3.  Insert the SD card and power on your CrossInk device. If it was already on,
+3.  Insert the SD card and power on your InterLeaf device. If it was already on,
     restart it so the new fonts are found.
 
 ### Option 2: Download from device
@@ -98,7 +98,7 @@ This option downloads pre-built `.cpfont` packs straight to the reader.
 EPUB books can use a different installed SD-card family for dictionary definitions.
 Set it for all books in **Settings > Reader > Font Options > Dictionary Font**, or for
 one book from the reader menu's font options. If a saved point size is no longer
-available, CrossInk chooses the closest size from the dictionary family. When the
+available, InterLeaf chooses the closest size from the dictionary family. When the
 reader is low on memory, the dictionary may show in your reader font instead. This
 is normal. See [Dictionary](./dictionary.md) for more.
 

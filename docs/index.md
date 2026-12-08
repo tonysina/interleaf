@@ -3,9 +3,9 @@ title: Home
 nav_order: 1
 ---
 
-# CrossInk
+# InterLeaf
 
-Welcome to CrossInk, a personal fork of CrossPoint Reader.
+Welcome to InterLeaf, a fork of CrossInk (itself a fork of CrossPoint Reader) for the Xteink X3.
 
 [View on GitHub](https://github.com/uxjulia/CrossInk)
 

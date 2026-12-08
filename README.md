@@ -1,4 +1,5 @@
-> **InterLeaf** is a hard fork of CrossInk for the Xteink X3 only. Plan and decisions: `PLAN.md`. The text below is CrossInk's README.
+> **InterLeaf** is a hard fork of CrossInk for the Xteink X3 only. Plan and decisions: `PLAN.md`. The text below comes from CrossInk's README; its links to releases,
+> discussions, Inky and crossink.dev are CrossInk's (upstream), not InterLeaf's.
 
 > **This is a personal fork of [CrossPoint Reader](https://github.com/crosspoint-reader/crosspoint-reader)** with a focus on improved fonts and minimal reading stats.
 
@@ -46,8 +47,8 @@ My goal with this fork was to maintain the core Crosspoint firmware while integr
 - Added ability to move finished books to "Read" folder.
 - In-book menu to quickly adjust reader options without having to exit the book.
 - Reading stats: total books read, total reading time, number of sessions, pages turned, average session time, pages turned per minute. You can also set your reading stats as your sleep screen.
-- All-time reading stats [syncing](./docs/reading-stats-sync.md) between two CrossInk devices.
-- Reading [progress sync](./docs/nearby-position-sync.md) between two CrossInk devices.
+- All-time reading stats [syncing](./docs/reading-stats-sync.md) between two InterLeaf devices.
+- Reading [progress sync](./docs/nearby-position-sync.md) between two InterLeaf devices.
 - Added customizable Auto Page Turn Interval (anything between 5-120 seconds).
 - A Library screen that lists every book on the SD card, with search, sorting, and a list or cover grid view for recently opened books.
 - To view a more detailed list for each version, visit the [releases](https://github.com/uxjulia/CrossInk/releases) page to read release notes.
@@ -83,7 +84,7 @@ Reader Options, Focus Reading, Guide Dots, Force Paragraph Indents, reading stat
 
 ### Custom button actions
 
-CrossInk adds configurable button shortcuts.
+InterLeaf adds configurable button shortcuts.
 
 See [Controls](./docs/controls.md) for the full action list and defaults.
 
@@ -91,7 +92,7 @@ See [Controls](./docs/controls.md) for the full action list and defaults.
 
 ## Tips for the best reading experience
 
-CrossInk runs on a small, low-power chip with limited memory, so very large folders or complex EPUBs can be slower than they would be on a phone, tablet, or computer.
+InterLeaf runs on a small, low-power chip with limited memory, so very large folders or complex EPUBs can be slower than they would be on a phone, tablet, or computer.
 
 - Keep folders under about 200 files. For the smoothest browsing, aim for 50-100 files per folder.
 - Having 1000+ books on the SD card is fine if they are split into smaller folders, such as by author, series, genre, or read/unread status.
@@ -99,7 +100,7 @@ CrossInk runs on a small, low-power chip with limited memory, so very large fold
 - Text-first EPUBs are the best fit. Large image-heavy EPUBs, scanned books, comics, and omnibus files with thousands of sections may load slowly or fail under memory pressure.
 - As a rough target, EPUBs under 20 MB tend to work the best. Files over 50 MB may still work, but they are more likely to be slow or memory-sensitive, especially if they contain many large images.
 - If an EPUB is unusually slow, try [optimizing](./docs/webserver.md#epub-optimization) it with the built-in web optimizer (via File Transfer) before copying it to the SD card: remove unused high-resolution images, split very large omnibus files, and avoid embedding multiple full font families when possible.
-- Use a reliable SD card and leave some free space. CrossInk stores settings, reading progress, cache files, stats, and generated book data on the card.
+- Use a reliable SD card and leave some free space. InterLeaf stores settings, reading progress, cache files, stats, and generated book data on the card.
 
 ---
 
@@ -122,7 +123,7 @@ Start with the [User Guide](./docs/user-guide.md).
 
 ## Development quick start
 
-CrossInk uses PlatformIO for building and flashing firmware. See [Getting Started](./docs/development/getting-started.md) for prerequisites, clone setup, and validation commands.
+InterLeaf uses PlatformIO for building and flashing firmware. See [Getting Started](./docs/development/getting-started.md) for prerequisites, clone setup, and validation commands.
 
 ### Nix/NixOS
 

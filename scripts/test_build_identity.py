@@ -26,7 +26,8 @@ class Env(dict):
 class BuildIdentityTest(unittest.TestCase):
     def test_asset_download_channel_overrides_version(self):
         versions = ("", "RC", "1.6.1", "1.6.1-dev+main", "1.6.1-abc1234-RC",
-                    "2.0.0-local-development+abc1234", "2.0.0-RC-local-development+abc1234")
+                    "2.0.0-local-development+abc1234", "2.0.0-RC-local-development+abc1234",
+                    "2026.12.0", "2026.12.0+c3729c5", "2026.12.0-c3729-RC")
         for channel in (None, "rc", "stable"):
             with self.subTest(channel=channel):
                 source = '#include "AssetDownloadService.h"\n'

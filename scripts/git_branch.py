@@ -1,14 +1,13 @@
 """
 PlatformIO pre-build script: inject git info into version defines.
 
-  default:       1.1.0-dev+<branch>  (local development builds)
-  production:    1.1.0               (when $CROSSINK_RELEASE_VERSION is set)
-  RC:            1.1.0-<hash>-RC      (when $CROSSINK_RC_HASH is set)
-  test & debug:          1.2.6-<branch>+<5-char-hash>
-  gh_release_rc: 1.1.0-<hash>-RC       (hash from $CROSSINK_RC_HASH in CI,
-                                        or from git locally)
+InterLeaf uses calendar versions YYYY.MM.N (N counts releases within the month, from 0).
 
-Simulator environments set CROSSINK_VERSION directly in platformio.ini.
+  default, debug, test, simulator-*: 2026.12.0+<git short hash>  (development builds)
+  production:    2026.12.0            (when $CROSSINK_RELEASE_VERSION is set)
+  RC:            2026.12.0-<hash>-RC  (when $CROSSINK_RC_HASH is set)
+  gh_release_rc: 2026.12.0-<hash>-RC  (hash from $CROSSINK_RC_HASH in CI,
+                                       or from git locally)
 """
 
 import configparser
@@ -62,16 +61,6 @@ def run_git_value(project_dir, args, label):
             f'{label} suffix will be "unknown"'
         )
         return 'unknown'
-
-
-def get_git_branch(project_dir):
-    branch = run_git_value(
-        project_dir, ['rev-parse', '--abbrev-ref', 'HEAD'], 'branch'
-    )
-    # Detached HEAD has no branch name.
-    if branch == 'HEAD':
-        return 'detached'
-    return sanitize_version_component(branch)
 
 
 def sanitize_version_component(value):
@@ -145,9 +134,11 @@ def get_hardware_version(project_dir):
         return get_release_candidate_version(project_dir)
     if os.environ.get('CROSSINK_RELEASE_VERSION'):
         return get_production_version(project_dir)
-    base_version = get_crossink_version(project_dir)
-    branch = get_git_branch(project_dir)
-    return f'{base_version}-dev+{branch}'
+    return get_dev_version(project_dir)
+
+
+def get_dev_version(project_dir):
+    return f'{get_crossink_version(project_dir)}+{sanitize_version_component(get_git_short_sha(project_dir))}'
 
 
 def inject_download_endpoints(env):
@@ -193,38 +184,32 @@ def inject_version(env):
     if pioenv == 'default':
         version_string = get_hardware_version(project_dir)
         if os.environ.get('CROSSINK_RC_HASH'):
-            print(f'CrossInk RC build version: {version_string}')
+            print(f'InterLeaf RC build version: {version_string}')
         elif os.environ.get('CROSSINK_RELEASE_VERSION'):
-            print(f'CrossInk production build version: {version_string}')
+            print(f'InterLeaf production build version: {version_string}')
         else:
-            print(f'CrossInk build version: {version_string}')
+            print(f'InterLeaf build version: {version_string}')
         scoped.append(('CROSSINK_VERSION', f'\\"{version_string}\\"'))
 
     elif pioenv == 'debug':
-        branch = get_git_branch(project_dir)
-        short_hash = get_git_short_hash(project_dir)
-        ci_version = get_crossink_version(project_dir)
-        suffix = f'-{branch}+{short_hash}'
-        scoped.append(('CROSSINK_VERSION', f'\\"{ci_version}{suffix}\\"'))
+        version_string = get_dev_version(project_dir)
+        scoped.append(('CROSSINK_VERSION', f'\\"{version_string}\\"'))
         env.Append(CPPDEFINES=[
             ('CROSSINK_BUILD_ENV', '\\"debug\\"'),
             'CROSSINK_SHOW_SLEEP_BUILD_INFO',
         ])
-        print(f'CrossInk test build version: {ci_version}{suffix}')
+        print(f'InterLeaf debug build version: {version_string}')
 
-    elif pioenv == 'test':
-        branch = get_git_branch(project_dir)
-        short_hash = get_git_short_hash(project_dir)
-        ci_version = get_crossink_version(project_dir)
-        suffix = f'-{branch}+{short_hash}'
-        scoped.append(('CROSSINK_VERSION', f'\\"{ci_version}{suffix}\\"'))
-        print(f'CrossInk test build version: {ci_version}{suffix}')
+    elif pioenv == 'test' or pioenv.startswith('simulator'):
+        version_string = get_dev_version(project_dir)
+        scoped.append(('CROSSINK_VERSION', f'\\"{version_string}\\"'))
+        print(f'InterLeaf {pioenv} build version: {version_string}')
 
     elif pioenv == 'gh_release_rc':
         # CI passes CROSSINK_RC_HASH as an env var; locally we derive it from git.
         version_string = get_release_candidate_version(project_dir)
         scoped.append(('CROSSINK_VERSION', f'\\"{version_string}\\"'))
-        print(f'CrossInk RC build version: {version_string}')
+        print(f'InterLeaf RC build version: {version_string}')
 
     # Keep changing source identity out of unrelated compile commands.
     if hasattr(env, 'AddBuildMiddleware'):

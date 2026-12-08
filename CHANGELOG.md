@@ -24,6 +24,8 @@
 
 ### Changed
 
+- The firmware is now called **InterLeaf**: boot and sleep screens (new iL leaf logo), Settings footer, About, error messages, the web portal (title, header, footer, new logo and tab icon) and the default device name (**InterLeaf X3**). The **CrossInk Default** render mode is now called **Default**. SD-card folders and files keep their names (`/.crosspoint/`, `/.crossink/`, `crossink-support.json`).
+- Versions are now calendar versions, `YEAR.MONTH.N` (N counts releases in that month, from 0), starting at **2026.12.0**; development builds add the git hash (`2026.12.0+c3729c5`).
 - Library's Sort, Search and Settings moved to a Sort row above the first book. Delete is in More... and always asks first.
 - Notes has no tabs: a Keyboard row at the top of the notes list shows the connected keyboard (or "Not connected"); button 2 opens the keyboard page (pair, connect, forget) and Back returns to the list. The keyboard's Left/Right arrow keys now press front buttons 3/4.
 - One button rule on every screen: the side buttons move, button 1 is Back, button 2 opens or does the row's main thing. On a setting, buttons 3 and 4 change the value in place. On any other row button 3 is blank, and button 4 is the row's other action when there is one (Library and Browse Files book: More..., with Reading Stats inside; Library Sort row: More... with Search, Settings and Refresh Library; Notes note: More... with Rename first; ticked notes: Delete; paired keyboard: Forget, still asking first; OPDS catalog: Search; dictionary: Switch; clipping: Delete; saved Wi-Fi network: More... with Forget and Retry). On the carousel and cover-grid Home, the side buttons move through the covers and then the menu; buttons 3 and 4 do nothing. The Frontlight time picker's buttons 3 and 4 now read Previous / Next (they pick the field), and hints that named buttons with no job (Reading Stats Back / More, the image viewer's < / >, the Settings file list's Up / Down) are gone.
@@ -63,6 +65,10 @@
 ### Removed
 
 - Remove SD-card plugins and the Plugin Hub.
+
+## Before the fork (CrossInk)
+
+InterLeaf forked from CrossInk `development` at `b49c55faf` on 2026-11-28. The sections below are CrossInk's releases.
 
 ## [v2.0.0] - 2026-11-24
 

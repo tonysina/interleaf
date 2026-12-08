@@ -259,7 +259,7 @@ uint8_t migrateTiltDirectionValue(const uint8_t direction) {
 
 }  // namespace
 
-const char* CrossPointSettings::getDefaultDeviceName() { return "CrossInk X3"; }
+const char* CrossPointSettings::getDefaultDeviceName() { return "InterLeaf X3"; }
 
 const char* CrossPointSettings::getEffectiveDeviceName() const {
   return isValidDeviceName(deviceName) ? deviceName : getDefaultDeviceName();

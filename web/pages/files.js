@@ -3,7 +3,7 @@ const currentPath = decodeURIComponent(new URLSearchParams(window.location.searc
 
 if (currentPath !== "/") {
   const leaf = currentPath.split("/").filter(Boolean).pop();
-  if (leaf) document.title = leaf + " - Files - CrossInk Reader";
+  if (leaf) document.title = leaf + " - Files - InterLeaf";
 }
 
 // Network status monitoring
@@ -107,7 +107,7 @@ const MODAL_CANCEL_FNS = {
 const MODAL_OUTSIDE_CLICK_FNS = { ...MODAL_CANCEL_FNS, uploadModal: closeUploadModal };
 
 async function hydrate() {
-  // Fetch CrossInk version
+  // Fetch InterLeaf version
   fetchVersion();
 
   // Dismiss only clicks that also began on the backdrop (CrossPoint #3931).
@@ -1697,7 +1697,7 @@ const logSection = document.getElementById("log-section");
 const logContainer = document.getElementById("log-container");
 const exportLogCheckbox = document.getElementById("export-log-checkbox");
 
-// CrossInk version (fetched from API)
+// InterLeaf version (fetched from API)
 let crosspointVersion = "Unknown";
 
 // Fetch version from API
@@ -2104,7 +2104,7 @@ function exportLogToFile(filename = null, isBatch = false) {
   }
   // Extract text from log entries
   const entries = logContainer.querySelectorAll(".log-entry");
-  let logText = `CrossInk Reader ${crosspointVersion} - EPUB Conversion Log\n`;
+  let logText = `InterLeaf ${crosspointVersion} - EPUB Conversion Log\n`;
   logText += `Generated: ${new Date().toLocaleString()}\n`;
   logText += `${"=".repeat(60)}\n\n`;
 

@@ -5,7 +5,7 @@ nav_order: 11
 
 # Languages
 
-CrossInk includes English. You can download other menu languages on the reader
+InterLeaf includes English. You can download other menu languages on the reader
 or install them from your SD card. You can also edit a translation or create your
 own.
 
@@ -78,7 +78,7 @@ Catalan words containing a middle dot (`l·l`) do not use pattern hyphenation.
 The matching language ZIP includes the same packs for SD installation.
 
 A book uses the pack for its own language, regardless of your menu language.
-If a downloadable pack is missing, CrossInk offers once per reading session to open
+If a downloadable pack is missing, InterLeaf offers once per reading session to open
 **Hyphenation Packs**. You can cancel and keep reading.
 
 ### Download and install
@@ -119,7 +119,7 @@ Latin or Cyrillic character ranges already supported by the reader's
 hyphenation engine. A pack does not add a font or support for a new script.
 
 Copying the file does not install it. Open **Hyphenation Packs** and select
-**Install**; CrossInk checks the filename and pack header when listing a
+**Install**; InterLeaf checks the filename and pack header when listing a
 file, then verifies the full pack before installing it. The list shows up
 to 16 local-only entries and keeps installed packs visible even if their SD
 files are missing. You can install up to 10 packs, depending on their combined
@@ -160,7 +160,7 @@ The generator reads `\patterns{...}` blocks; it does not import separate
 TeX exception lists. It writes `tries/xx.bin`, where `xx` is your language
 code. Its test can report that files were outdated after rewriting them;
 rerun it to check that the output is current.
-Use [CrossInk's SD pack script](../scripts/package_hyphenation_sd.py) to wrap
+Use [InterLeaf's SD pack script](../scripts/package_hyphenation_sd.py) to wrap
 that trie as CPHY v1. From a CrossInk checkout, run:
 
 ```sh
@@ -216,7 +216,7 @@ SD. Keep this file on the card. You do not need to erase the reader to use langu
 
 The original YAML and hyphenation source files can be removed after installation,
 but a replacement SD card needs its own installed packs. If installed packs stop
-loading, CrossInk falls back to English and built-in hyphenation.
+loading, InterLeaf falls back to English and built-in hyphenation.
 
 To recover a damaged installed-pack cache, remove only
 `/.crosspoint/asset-cache.bin`, then reinstall your language and hyphenation packs.
