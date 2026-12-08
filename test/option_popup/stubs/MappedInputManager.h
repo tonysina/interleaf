@@ -67,6 +67,7 @@ class MappedInputManager {
     return true;
   }
   bool wasReleased(const Button button) const {
+    if (hasButtonRelease && releasedButton == button) return true;
     if (button != Button::Power || !powerReleased) return false;
     if (powerReleaseSuppressed) {
       return false;
@@ -101,6 +102,11 @@ class MappedInputManager {
 
   void injectSwipe(const SwipeDir direction) { swipe = direction; }
 
+  void injectButtonRelease(const Button button) {
+    releasedButton = button;
+    hasButtonRelease = true;
+  }
+
   void injectPowerConfirmPress() {
     confirmPressed = true;
     powerPressed = true;
@@ -112,6 +118,7 @@ class MappedInputManager {
   }
 
   void advanceInputFrame() {
+    hasButtonRelease = false;
     powerReleased = false;
     if (!powerPressed) powerReleaseSuppressed = false;
   }
@@ -127,6 +134,8 @@ class MappedInputManager {
   mutable bool powerPressed = false;
   mutable bool powerReleased = false;
   mutable bool powerReleaseSuppressed = false;
+  Button releasedButton = Button::Back;
+  bool hasButtonRelease = false;
   mutable SwipeDir swipe = SwipeDir::None;
   mutable int touchX = 0;
   mutable int touchY = 0;

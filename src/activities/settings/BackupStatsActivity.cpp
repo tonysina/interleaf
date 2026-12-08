@@ -10,6 +10,7 @@
 #include "MappedInputManager.h"
 #include "activities/reader/GlobalReadingStats.h"
 #include "activities/reader/StatsBackup.h"
+#include "components/OptionPopup.h"
 #include "components/TouchActionButtons.h"
 #include "components/TouchHeaderBackButton.h"
 #include "components/UITheme.h"
@@ -21,9 +22,10 @@ TouchActionButtons::Layout backupActions(const GfxRenderer& renderer, const Them
   constexpr int totalHeight =
       TouchActionButtons::kDefaultHeight * buttonCount + TouchActionButtons::kDefaultGap * (buttonCount - 1);
   const Rect screen = UITheme::getInstance().getScreenSafeArea(renderer, true, false);
-  const Rect container{screen.x + metrics.contentSidePadding,
-                       screen.y + screen.height - metrics.verticalSpacing - totalHeight,
-                       std::max(1, screen.width - metrics.contentSidePadding * 2), totalHeight};
+  const Rect container{
+      screen.x + metrics.contentSidePadding,
+      screen.y + screen.height - metrics.verticalSpacing - totalHeight - UITheme::getButtonHintsReserve(renderer),
+      std::max(1, screen.width - metrics.contentSidePadding * 2), totalHeight};
   return TouchActionButtons::vertical(container, buttonCount);
 }
 }  // namespace
@@ -31,6 +33,7 @@ TouchActionButtons::Layout backupActions(const GfxRenderer& renderer, const Them
 void BackupStatsActivity::onEnter() {
   Activity::onEnter();
   state = WARNING;
+  confirmSelected = true;
   backupFileName[0] = '\0';
   GlobalReadingStats::load();
   recovering = GlobalReadingStats::recoveryRequired();
@@ -58,13 +61,10 @@ void BackupStatsActivity::render(RenderLock&&) {
     renderer.drawCenteredText(UI_10_FONT_ID, pageHeight / 2 - 20,
                               recovering ? backupFileName : tr(STR_BACKUP_STATS_CONFIRM), true);
 
-    if (mappedInput.hasTouchHardware()) {
-      const auto actions = backupActions(renderer, metrics);
-      const char* actionLabels[] = {tr(STR_CONFIRM), tr(STR_CANCEL)};
-      TouchActionButtons::draw(renderer, actions, actionLabels, 0, -1, UI_10_FONT_ID);
-    }
-
-    const auto labels = mappedInput.mapLabels(tr(STR_CANCEL), tr(STR_CONFIRM), "", "");
+    const auto actions = backupActions(renderer, metrics);
+    const char* actionLabels[] = {tr(STR_CONFIRM), tr(STR_CANCEL)};
+    TouchActionButtons::draw(renderer, actions, actionLabels, 0, confirmSelected ? 0 : 1, UI_10_FONT_ID);
+    const auto labels = mappedInput.mapLabels(tr(STR_CANCEL), tr(STR_SELECT), nullptr, nullptr);
     GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
     renderer.displayBuffer();
     return;
@@ -125,8 +125,17 @@ void BackupStatsActivity::loop() {
       }
     }
 
+    if (OptionPopup::confirmationMoveReleased(mappedInput)) {
+      confirmSelected = !confirmSelected;
+      requestUpdate();
+      return;
+    }
     if (mappedInput.wasReleased(MappedInputManager::Button::Confirm)) {
-      runBackup();
+      if (confirmSelected)
+        runBackup();
+      else
+        goBack();
+      return;
     }
 
     if (mappedInput.wasPressed(MappedInputManager::Button::Back)) {

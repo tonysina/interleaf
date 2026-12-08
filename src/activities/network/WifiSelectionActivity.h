@@ -105,7 +105,7 @@ class WifiSelectionActivity final : public Activity {
   // Save/forget prompt selection (0 = Yes, 1 = No)
   int savePromptSelection = 0;
   int forgetPromptSelection = 0;
-  // Button 4 on a saved network: More... (Forget, Rescan).
+  // Button 4 on a saved network: More... (Retry, Forget).
   OptionPopup morePopup;
   void startForgetPrompt();
 

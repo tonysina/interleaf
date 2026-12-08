@@ -244,17 +244,16 @@ void NotesActivity::setSelecting(const bool on) {
   setFocus(note >= 0 ? newNoteRow() + 2 + note : 1);
 }
 
-// More... for one note: Rename, Delete, Select notes, Cancel.
+// More... for one note: Rename, Delete, Select notes.
 void NotesActivity::showNoteMenu(const int idx, const bool fromHold) {
   if (idx < 0 || idx >= noteCount) return;
   char title[64];
   note::filenameToTitle(notes[idx].filename, title, sizeof(title));
   std::vector<FileBrowserActionActivity::MenuItem> items;
-  items.reserve(4);
+  items.reserve(3);
   items.push_back({FileBrowserAction::Rename, StrId::STR_RENAME});
   items.push_back({FileBrowserAction::Delete, StrId::STR_DELETE});
   items.push_back({FileBrowserAction::NoteSelect, StrId::STR_SELECT_NOTES});
-  items.push_back({FileBrowserAction::NoteCancel, StrId::STR_CANCEL});
   auto menu = makeUniqueNoThrow<FileBrowserActionActivity>(renderer, mappedInput, title, std::move(items), fromHold);
   if (!menu) {
     LOG_ERR("NOTES", "Cannot open the note menu (out of memory)");

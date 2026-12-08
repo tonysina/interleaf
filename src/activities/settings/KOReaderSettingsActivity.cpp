@@ -21,6 +21,7 @@
 #include "sync/SyncPending.h"
 #include "sync/SyncState.h"
 #include "util/InputReleaseGuard.h"
+#include "util/SettingValue.h"
 
 namespace fui = freeink::ui;
 
@@ -55,6 +56,27 @@ constexpr fui::ActionId ACTION_ROW = 1;
 bool serverLacksExtensions() { return KOREADER_STORE.getServerSupport() == SyncServerSupport::UNSUPPORTED; }
 
 bool isExtensionRow(const int row) { return row == ROW_INCLUDE_STATS || row == ROW_INCLUDE_CLIPPINGS; }
+enum class ValueRow { None, Toggle, Choice };
+
+ValueRow valueRow(const int row) {
+  switch (row) {
+    case ROW_SERVER_TYPE:
+    case ROW_SYNC_BEHAVIOR:
+      return ValueRow::Choice;
+    case ROW_INCLUDE_STATS:
+    case ROW_INCLUDE_CLIPPINGS:
+      return serverLacksExtensions() ? ValueRow::None : ValueRow::Toggle;
+    case ROW_INCLUDE_BOOKMARKS:
+      return KOREADER_STORE.hasCredentials() && KOREADER_STORE.getServerType() != KOReaderServerType::KOSYNC
+                 ? ValueRow::Toggle
+                 : ValueRow::None;
+    case ROW_SEND_METADATA:
+      return ValueRow::Toggle;
+    default:
+      return ValueRow::None;
+  }
+}
+
 }  // namespace
 
 KOReaderSettingsActivity::KOReaderSettingsActivity(GfxRenderer& renderer, MappedInputManager& mappedInput)
@@ -153,15 +175,25 @@ void KOReaderSettingsActivity::loop() {
     return;
   }
 
-  buttonNavigator.onNext([this] { moveSelection((selectedIndex + 1) % ROW_COUNT); });
-  buttonNavigator.onPrevious([this] { moveSelection((selectedIndex + ROW_COUNT - 1) % ROW_COUNT); });
+  if (const int direction = settingValueDirection(mappedInput)) {
+    if (valueRow(static_cast<int>(selectedIndex)) != ValueRow::None) handleSelection(direction);
+    return;
+  }
+
+  buttonNavigator.onNext(
+      [this](const bool repeat) { moveSelection(ButtonNavigator::nextIndex(selectedIndex, ROW_COUNT, repeat)); });
+  buttonNavigator.onPrevious(
+      [this](const bool repeat) { moveSelection(ButtonNavigator::previousIndex(selectedIndex, ROW_COUNT, repeat)); });
 }
 
-void KOReaderSettingsActivity::handleSelection() {
+void KOReaderSettingsActivity::handleSelection(const int direction) {
   if (optionPopup.isActive()) return;
   // Stats and clippings need the CrossPoint extension API.
   if (isExtensionRow(static_cast<int>(selectedIndex)) && serverLacksExtensions()) return;
 
+  const auto stepToggle = [direction](const bool current) {
+    return direction == 0 ? !current : stepSettingValue(current, direction, 0, 1) != 0;
+  };
   switch (selectedIndex) {
     case ROW_USERNAME:
       startActivityForResult(std::make_unique<KeyboardEntryActivity>(renderer, mappedInput, tr(STR_KOREADER_USERNAME),
@@ -202,15 +234,25 @@ void KOReaderSettingsActivity::handleSelection() {
                              });
       break;
     }
-    case ROW_SERVER_TYPE:
-      optionPopup.show(StrId::STR_SERVER_TYPE, SERVER_TYPES, 3, static_cast<int>(KOREADER_STORE.getServerType()),
-                       [this](int selected) {
-                         if (selected == static_cast<int>(KOREADER_STORE.getServerType())) return;
-                         KOREADER_STORE.setServerType(static_cast<KOReaderServerType>(selected));
-                         KOREADER_STORE.saveToFile();
-                       });
-      requestUpdate();
+    case ROW_SERVER_TYPE: {
+      const int current = static_cast<int>(KOREADER_STORE.getServerType());
+      const auto apply = [this](const int next) {
+        KOREADER_STORE.setServerType(static_cast<KOReaderServerType>(next));
+        KOREADER_STORE.saveToFile();
+        requestUpdate();
+      };
+      if (direction) {
+        const int next = stepSettingValue(current, direction, 0, std::size(SERVER_TYPES) - 1);
+        if (next != current) apply(next);
+      } else {
+        optionPopup.show(StrId::STR_SERVER_TYPE, SERVER_TYPES, std::size(SERVER_TYPES), current,
+                         [current, apply](const int next) {
+                           if (next != current) apply(next);
+                         });
+        requestUpdate();
+      }
       break;
+    }
     case ROW_CUSTOM_HEADER_1:
     case ROW_CUSTOM_HEADER_2: {
       headerErrorRow = -1;
@@ -249,7 +291,9 @@ void KOReaderSettingsActivity::handleSelection() {
     case ROW_INCLUDE_CLIPPINGS: {
       // Flipping the shown value records an explicit choice over the server default.
       const bool stats = selectedIndex == ROW_INCLUDE_STATS;
-      const bool enabled = !(stats ? KOREADER_STORE.getSyncStats() : KOREADER_STORE.getSyncClippings());
+      const bool current = stats ? KOREADER_STORE.getSyncStats() : KOREADER_STORE.getSyncClippings();
+      const bool enabled = stepToggle(current);
+      if (enabled == current) return;
       if (stats)
         KOREADER_STORE.setSyncStats(enabled);
       else
@@ -264,12 +308,16 @@ void KOReaderSettingsActivity::handleSelection() {
       requestUpdate();
       break;
     }
-    case ROW_INCLUDE_BOOKMARKS:
-      if (!KOREADER_STORE.hasCredentials() || KOREADER_STORE.getServerType() == KOReaderServerType::KOSYNC) return;
-      KOREADER_STORE.setSyncBookmarks(!KOREADER_STORE.getSyncBookmarks());
+    case ROW_INCLUDE_BOOKMARKS: {
+      if (valueRow(ROW_INCLUDE_BOOKMARKS) == ValueRow::None) return;
+      const bool current = KOREADER_STORE.getSyncBookmarks();
+      const bool next = stepToggle(current);
+      if (next == current) return;
+      KOREADER_STORE.setSyncBookmarks(next);
       if (!KOREADER_STORE.saveToFile()) LOG_ERR("KOSync", "Cannot save bookmark sync setting");
       requestUpdate();
       break;
+    }
     case ROW_SYNC_ON_SLEEP: {
       if (!KOREADER_STORE.hasCredentials()) return;
       const auto save = [this](bool enabled) {
@@ -294,10 +342,10 @@ void KOReaderSettingsActivity::handleSelection() {
       break;
     }
     case ROW_SYNC_BEHAVIOR: {
-      const auto current = KOREADER_STORE.getSyncBehavior();
-      KOREADER_STORE.setSyncBehavior(current == KOReaderSyncBehavior::ASK_EVERY_TIME
-                                         ? KOReaderSyncBehavior::SMART
-                                         : KOReaderSyncBehavior::ASK_EVERY_TIME);
+      const int current = static_cast<int>(KOREADER_STORE.getSyncBehavior());
+      const int next = direction == 0 ? 1 - current : stepSettingValue(current, direction, 0, 1);
+      if (next == current) return;
+      KOREADER_STORE.setSyncBehavior(static_cast<KOReaderSyncBehavior>(next));
       KOREADER_STORE.saveToFile();
       requestUpdate();
       break;
@@ -319,11 +367,15 @@ void KOReaderSettingsActivity::handleSelection() {
       });
       break;
     }
-    case ROW_SEND_METADATA:
-      KOREADER_STORE.setSendMetadata(!KOREADER_STORE.getSendMetadata());
+    case ROW_SEND_METADATA: {
+      const bool current = KOREADER_STORE.getSendMetadata();
+      const bool next = stepToggle(current);
+      if (next == current) return;
+      KOREADER_STORE.setSendMetadata(next);
       KOREADER_STORE.saveToFile();
       requestUpdate();
       break;
+    }
     default:
       break;
   }
@@ -470,7 +522,14 @@ void KOReaderSettingsActivity::render(RenderLock&&) {
   }
   uiReady = true;
 
-  const auto labels = mappedInput.mapLabels(mappedInput.withBackArrow(tr(STR_BACK)), tr(STR_SELECT), nullptr, nullptr);
+  const auto value = valueRow(static_cast<int>(selectedIndex));
+  const auto labels = mappedInput.mapLabels(mappedInput.withBackArrow(tr(STR_BACK)), tr(STR_SELECT),
+                                            value == ValueRow::Choice   ? tr(STR_PREVIOUS_VALUE)
+                                            : value == ValueRow::Toggle ? tr(STR_OFF)
+                                                                        : nullptr,
+                                            value == ValueRow::Choice   ? tr(STR_NEXT_VALUE)
+                                            : value == ValueRow::Toggle ? tr(STR_ON)
+                                                                        : nullptr);
   GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
 
   if (optionPopup.processRender(renderer, mappedInput)) return;

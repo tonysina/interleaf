@@ -143,6 +143,7 @@ void HyphenationManagerActivity::select() {
         }
       },
       OptionPopup::Note(tr(STR_HYPHENATION_APPLY_HINT), ""));
+  if (!canUpdate) popup_.setConfirmationActionIndex(0);
   popup_.setCancelCallback([this] { pending_ = Pending::List; });
   requestUpdate();
 }

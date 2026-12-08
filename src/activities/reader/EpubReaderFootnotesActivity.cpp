@@ -103,8 +103,10 @@ void EpubReaderFootnotesActivity::loop() {
     topIndex = followListSelection(selectedIndex, topIndex, visibleRows, count);
     requestUpdate();
   };
-  buttonNavigator.onNext([this, count, &move] { move(ButtonNavigator::nextIndex(selectedIndex, count)); });
-  buttonNavigator.onPrevious([this, count, &move] { move(ButtonNavigator::previousIndex(selectedIndex, count)); });
+  buttonNavigator.onNext(
+      [this, count, &move](const bool repeat) { move(ButtonNavigator::nextIndex(selectedIndex, count, repeat)); });
+  buttonNavigator.onPrevious(
+      [this, count, &move](const bool repeat) { move(ButtonNavigator::previousIndex(selectedIndex, count, repeat)); });
 }
 
 void EpubReaderFootnotesActivity::listScreen(UiApp::ScreenType& screen, void* user) {

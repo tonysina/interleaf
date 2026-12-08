@@ -98,9 +98,9 @@ void UiListActivity::loop() {
 }
 
 void UiListActivity::navigateButtons() {
-  buttonNavigator.onNextPress(
+  buttonNavigator.onNextRelease(
       [this] { moveSelectionTo(ButtonNavigator::nextIndex(activeNav().selected, listCount())); });
-  buttonNavigator.onPreviousPress(
+  buttonNavigator.onPreviousRelease(
       [this] { moveSelectionTo(ButtonNavigator::previousIndex(activeNav().selected, listCount())); });
   // Page by the rows the last build actually drew (pageRows), not the
   // fixed-height visibleRows estimate: with wrapped labels the estimate

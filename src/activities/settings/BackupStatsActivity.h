@@ -20,6 +20,7 @@ class BackupStatsActivity final : public Activity {
   enum State { WARNING, SUCCESS, FAILED };
 
   State state = WARNING;
+  bool confirmSelected = true;
   char backupFileName[64] = {};
   bool recovering = false;
 

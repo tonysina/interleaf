@@ -7094,7 +7094,18 @@ class SimulatorSmokeTest {
         if (!picker) fail("Receive folder picker missing");
         if ((receiveFolderPass == 18 && picker->simulatorFolderPath() == "/receive") ||
             (receiveFolderPass == 19 && picker->simulatorFolderPath() == "/receive/empty")) {
-          addTap(receiveFolderPass == 18 ? MappedInputManager::Button::Confirm : MappedInputManager::Button::Back);
+          if (receiveFolderPass == 18) {
+            addTap(MappedInputManager::Button::Up);  // Tap wraps from Select Folder to the sole child.
+            const auto down = MappedInputManager::Button::Down;
+            inputScript.push_back(press(down));
+            inputScript.push_back({ScriptActionType::WaitForNavigationHold, down, nullptr, 0, 0, 0});
+            inputScript.push_back(release(down));       // Hold at the last row must leave the child selected.
+            addTap(MappedInputManager::Button::Right);  // The child folder must stay selected.
+            addTap(MappedInputManager::Button::Confirm);
+          } else {
+            addTap(MappedInputManager::Button::Back);
+            addTap(MappedInputManager::Button::Up);
+          }
           inputScript.push_back(render("Receive folder navigation", 4));
           receiveFolderPhase = 1;
           break;
@@ -7105,9 +7116,8 @@ class SimulatorSmokeTest {
         }
         if (receiveFolderPass == 16) {
           addTap(MappedInputManager::Button::Back);
-        } else if (receiveFolderPass == 17 || !mappedInputManager.hasTouchHardware()) {
-          addTap(MappedInputManager::Button::Right);
         } else {
+          addTap(MappedInputManager::Button::Confirm);
         }
         inputScript.push_back(render("Receive folder picker returned", 4));
         break;
@@ -7648,8 +7658,8 @@ class SimulatorSmokeTest {
     inputScript.push_back(render("Support scope confirmation", 4));
     inputScript.push_back(assertActivity("Confirmation"));
   }
-  void supportConfirmWrite() {
-    addTap(MappedInputManager::Button::Down);
+  void supportConfirmWrite(const MappedInputManager::Button move) {
+    addTap(move);
     addTap(MappedInputManager::Button::Confirm);
     inputScript.push_back(render("Support export result", 4));
     inputScript.push_back(assertActivity("About"));
@@ -7845,7 +7855,7 @@ class SimulatorSmokeTest {
         supportSelectScope(1);
         break;
       case 8:
-        supportConfirmWrite();
+        supportConfirmWrite(MappedInputManager::Button::Right);
         break;
       case 9: {
         RenderLock lock;
@@ -7862,7 +7872,7 @@ class SimulatorSmokeTest {
         supportSelectScope(1);
         break;
       case 11:
-        supportConfirmWrite();
+        supportConfirmWrite(MappedInputManager::Button::Left);
         break;
       case 12: {
         RenderLock lock;
@@ -7881,7 +7891,7 @@ class SimulatorSmokeTest {
         supportSelectScope(2);
         break;
       case 14:
-        supportConfirmWrite();
+        supportConfirmWrite(MappedInputManager::Button::Down);
         break;
       case 15:
         checkSupportExport(true);
@@ -8282,13 +8292,35 @@ class SimulatorSmokeTest {
             break;
           }
           if (std::getenv("CROSSINK_READING_TEST_MENU")) {
+            using Action = FileBrowserAction;
+            constexpr Action order[] = {Action::ToggleCompleted,
+                                        Action::ReadingStats,
+                                        Action::SyncProgress,
+                                        Action::SendNearby,
+                                        Action::RemoveFromRecents,
+                                        Action::PinFavorite,
+                                        Action::ToggleBookStatsTracking,
+                                        Action::EpubRenderMode,
+                                        Action::ResetReaderSettings,
+                                        Action::DeleteStats,
+                                        Action::DeleteCache,
+                                        Action::Delete};
             for (const auto* path : {"/read/first.epub", "/read/notes.txt", "/read/book.xtc"}) {
-              const auto actions = BookActions::buildBookActionItems(path, true);
-              const auto count = std::count_if(actions.begin(), actions.end(), [](const auto& item) {
-                return item.action == FileBrowserAction::SyncProgress;
-              });
-              if (count != (std::string(path) == "/read/notes.txt" ? 0 : 1))
-                fail("Book menu sync availability mismatch");
+              const auto actions = BookActions::buildBookActionItems(
+                  path, true, FileBrowserActionActivity::MenuItem{Action::PinFavorite, StrId::STR_PIN_AS_FAVORITE});
+              const bool text = std::strcmp(path, "/read/notes.txt") == 0;
+              const auto count = std::count_if(actions.begin(), actions.end(),
+                                               [](const auto& item) { return item.action == Action::SyncProgress; });
+              if (count != (text ? 0 : 1)) fail("Book menu sync availability mismatch");
+              if (actions.back().action != Action::Delete || actions.back().labelId != StrId::STR_DELETE_BOOK ||
+                  (!text && actions.front().action != Action::ToggleCompleted))
+                fail("Book menu first or last action mismatch");
+              const auto* previous = std::begin(order);
+              for (const auto& item : actions) {
+                previous = std::find(previous, std::end(order), item.action);
+                if (previous == std::end(order)) fail("Book menu action order mismatch");
+                ++previous;
+              }
             }
             if (!WIFI_STORE.addCredential("reading-smoke", "")) fail("Cannot save test Wi-Fi");
             WIFI_STORE.setLastConnectedSsid("reading-smoke");

@@ -119,10 +119,12 @@ void OpdsServerListActivity::loop() {
       topIndex = followListSelection(selectedIndex, topIndex, visibleRows, itemCount);
       requestUpdate();
     };
-    buttonNavigator.onNext(
-        [this, itemCount, &moveSelection] { moveSelection(ButtonNavigator::nextIndex(selectedIndex, itemCount)); });
-    buttonNavigator.onPrevious(
-        [this, itemCount, &moveSelection] { moveSelection(ButtonNavigator::previousIndex(selectedIndex, itemCount)); });
+    buttonNavigator.onNext([this, itemCount, &moveSelection](const bool repeat) {
+      moveSelection(ButtonNavigator::nextIndex(selectedIndex, itemCount, repeat));
+    });
+    buttonNavigator.onPrevious([this, itemCount, &moveSelection](const bool repeat) {
+      moveSelection(ButtonNavigator::previousIndex(selectedIndex, itemCount, repeat));
+    });
   }
 }
 

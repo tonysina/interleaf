@@ -1,6 +1,7 @@
 #pragma once
 
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -14,8 +15,9 @@ class Activity;
 
 namespace BookActions {
 
-std::vector<FileBrowserActionActivity::MenuItem> buildBookActionItems(const std::string& fullPath,
-                                                                      bool includeRemoveFromRecents);
+std::vector<FileBrowserActionActivity::MenuItem> buildBookActionItems(
+    const std::string& fullPath, bool includeRemoveFromRecents,
+    std::optional<FileBrowserActionActivity::MenuItem> sleepImageAction = std::nullopt);
 // EPUB: reboot into progress sync for this book. XTC: send its stats in place.
 void syncProgress(GfxRenderer& renderer, MappedInputManager& mappedInput, const std::string& fullPath,
                   PendingOverlayResume returnResume);

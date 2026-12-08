@@ -119,6 +119,7 @@ class FileBrowserActivity final : public Activity {
   // with its associated navigation state.
   void loadFilesLocked();
   bool loadFilesIntoVector(size_t cap, bool& overflow);
+  bool hasDirectorySelectRow() const;
   size_t entryCount() const;
   const char* entryNameAt(size_t row);
   void toggleHiddenFiles();

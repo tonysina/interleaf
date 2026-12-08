@@ -8,6 +8,7 @@
 #include <algorithm>
 
 #include "MappedInputManager.h"
+#include "components/OptionPopup.h"
 #include "components/TouchActionButtons.h"
 #include "components/TouchHeaderBackButton.h"
 #include "components/UITheme.h"
@@ -22,9 +23,10 @@ TouchActionButtons::Layout touchActionLayout(const GfxRenderer& renderer) {
   const Rect screen = theme.getScreenSafeArea(renderer, true, false);
   constexpr int buttonCount = 2;
   const int totalHeight = TouchActionButtons::kDefaultHeight * buttonCount + TouchActionButtons::kDefaultGap;
-  const Rect container{screen.x + metrics.contentSidePadding,
-                       screen.y + screen.height - metrics.verticalSpacing - totalHeight,
-                       std::max(1, screen.width - metrics.contentSidePadding * 2), totalHeight};
+  const Rect container{
+      screen.x + metrics.contentSidePadding,
+      screen.y + screen.height - metrics.verticalSpacing - totalHeight - UITheme::getButtonHintsReserve(renderer),
+      std::max(1, screen.width - metrics.contentSidePadding * 2), totalHeight};
   return TouchActionButtons::vertical(container, buttonCount);
 }
 
@@ -34,6 +36,7 @@ void ClearCacheActivity::onEnter() {
   Activity::onEnter();
 
   state = WARNING;
+  confirmSelected = false;
   requestUpdate();
 }
 
@@ -60,14 +63,11 @@ void ClearCacheActivity::render(RenderLock&&) {
     renderer.drawCenteredText(UI_10_FONT_ID, pageHeight / 2 + 10, tr(STR_CLEAR_CACHE_WARNING_3), true);
     renderer.drawCenteredText(UI_10_FONT_ID, pageHeight / 2 + 30, tr(STR_CLEAR_CACHE_WARNING_4), true);
 
-    if (mappedInput.hasTouch()) {
-      const auto actions = touchActionLayout(renderer);
-      const char* labels[] = {tr(STR_CLEAR_BUTTON), tr(STR_CANCEL)};
-      TouchActionButtons::draw(renderer, actions, labels, 0, -1, UI_10_FONT_ID);
-    } else {
-      const auto labels = mappedInput.mapLabels(tr(STR_CANCEL), tr(STR_CLEAR_BUTTON), "", "");
-      GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
-    }
+    const auto actions = touchActionLayout(renderer);
+    const char* choices[] = {tr(STR_CLEAR_BUTTON), tr(STR_CANCEL)};
+    TouchActionButtons::draw(renderer, actions, choices, 0, confirmSelected ? 0 : 1, UI_10_FONT_ID);
+    const auto labels = mappedInput.mapLabels(tr(STR_CANCEL), tr(STR_SELECT), nullptr, nullptr);
+    GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
     renderer.displayBuffer();
     return;
   }
@@ -189,8 +189,16 @@ void ClearCacheActivity::loop() {
       }
     }
 
+    if (OptionPopup::confirmationMoveReleased(mappedInput)) {
+      confirmSelected = !confirmSelected;
+      requestUpdate();
+      return;
+    }
     if (mappedInput.wasReleased(MappedInputManager::Button::Confirm)) {
-      startClearing();
+      if (confirmSelected)
+        startClearing();
+      else
+        goBack();
       return;
     }
 

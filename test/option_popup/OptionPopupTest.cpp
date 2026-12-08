@@ -6,6 +6,29 @@
 
 namespace {
 
+TEST(OptionPopup, OnlyConfirmationsMoveWithAllFourButtons) {
+  GfxRenderer renderer;
+  HalGPIO gpio;
+  MappedInputManager input(gpio, renderer);
+  OptionPopup popup;
+  const char* options[] = {"Cancel", "Delete"};
+  popup.show("Delete?", options, 2, 0, [](int) {});
+  using B = MappedInputManager::Button;
+  input.injectButtonRelease(B::Right);
+  popup.handleInput(input, [] {});
+  EXPECT_EQ(popup.selectedOption(), 0);
+  popup.setConfirmationActionIndex(1);
+  for (const auto button : {B::Up, B::Down, B::Left, B::Right}) {
+    const int before = popup.selectedOption();
+    input.injectButtonRelease(button);
+    popup.handleInput(input, [] {});
+    EXPECT_EQ(popup.selectedOption(), 1 - before);
+  }
+  input.injectButtonRelease(B::Back);
+  popup.handleInput(input, [] {});
+  EXPECT_FALSE(popup.isActive());
+}
+
 class PopupTouchHarness {
  public:
   explicit PopupTouchHarness(MappedInputManager& input) : input(input) {}

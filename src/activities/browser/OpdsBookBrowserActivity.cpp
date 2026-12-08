@@ -230,8 +230,8 @@ void OpdsBookBrowserActivity::loop() {
       scrollDescription(1);
     else if (swipe == MappedInputManager::SwipeDir::Down)
       scrollDescription(-1);
-    buttonNavigator.onNext([this] { scrollDescription(1); });
-    buttonNavigator.onPrevious([this] { scrollDescription(-1); });
+    buttonNavigator.onPressAndContinuous(ButtonNavigator::getNextButtons(), [this] { scrollDescription(1); });
+    buttonNavigator.onPressAndContinuous(ButtonNavigator::getPreviousButtons(), [this] { scrollDescription(-1); });
     return;
   }
 

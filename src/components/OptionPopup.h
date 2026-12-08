@@ -19,7 +19,7 @@
 class OptionPopup {
  public:
 #ifdef SIMULATOR
-  int simulatorSelectedIndex() const { return selectedIndex; }
+  int simulatorSelectedIndex() const { return selectedOption(); }
   Rect simulatorOptionRect(const int index) const {
     const int visibleIndex = index - layout.firstOptionIndex;
     if (visibleIndex < 0 || visibleIndex >= static_cast<int>(layout.options.size())) return Rect{};
@@ -28,6 +28,14 @@ class OptionPopup {
   bool simulatorOptionDisabled(const int index) const { return isDisabled(index); }
   const char* simulatorOptionLabel(const int index) const { return labels()[index]; }
 #endif
+
+  int selectedOption() const { return selectedIndex; }
+
+  static bool confirmationMoveReleased(const MappedInputManager& input) {
+    using B = MappedInputManager::Button;
+    return input.wasReleased(B::Up) || input.wasReleased(B::Down) || input.wasReleased(B::Left) ||
+           input.wasReleased(B::Right);
+  }
 
   struct Note {
     constexpr Note(const char* label = nullptr, const char* body = nullptr, const char* secondLabel = nullptr,
@@ -125,9 +133,8 @@ class OptionPopup {
     layoutValid = false;
   }
 
-  // Confirmation-style option lists can mark one option as the primary action
-  // without changing the appearance of ordinary option selectors.
-  void setPrimaryOptionIndex(const int index) {
+  // A two-choice confirmation gives all four move buttons the same action.
+  void setConfirmationActionIndex(const int index) {
     primaryOptionIndex = index;
     layoutValid = false;
   }
@@ -274,12 +281,12 @@ class OptionPopup {
       if (confirmationMode && footerFocused) {
         footerFocused = false;
         selectedIndex = count - 1;
-      } else if (confirmationMode && selectedIndex == 0) {
+      } else if (confirmationMode && selectedIndex == 0 && !page) {
         footerFocused = true;
       } else {
         const int next = page ? ButtonNavigator::previousPageIndex(selectedIndex, count, visibleCount)
                               : ButtonNavigator::previousIndex(selectedIndex, count);
-        selectedIndex = firstEnabledIndex(next, -1);
+        selectedIndex = firstEnabledIndex(next, -1, page);
       }
       followSelection(visibleCount, count);
       layoutValid = false;
@@ -287,23 +294,28 @@ class OptionPopup {
     };
     const auto moveNext = [&](const bool page) {
       if (confirmationMode && footerFocused) {
+        if (page) return;
         footerFocused = false;
         selectedIndex = 0;
-      } else if (confirmationMode && selectedIndex == count - 1) {
+      } else if (confirmationMode && selectedIndex == count - 1 && !page) {
         footerFocused = true;
       } else {
         const int next = page ? ButtonNavigator::nextPageIndex(selectedIndex, count, visibleCount)
                               : ButtonNavigator::nextIndex(selectedIndex, count);
-        selectedIndex = firstEnabledIndex(next, 1);
+        selectedIndex = firstEnabledIndex(next, 1, page);
       }
       followSelection(visibleCount, count);
       layoutValid = false;
       requestUpdate();
     };
-    buttonNavigator.onPreviousRelease([&movePrevious] { movePrevious(false); });
-    buttonNavigator.onNextRelease([&moveNext] { moveNext(false); });
-    buttonNavigator.onPreviousContinuous([&movePrevious] { movePrevious(true); });
-    buttonNavigator.onNextContinuous([&moveNext] { moveNext(true); });
+    if (primaryOptionIndex >= 0 && count == 2) {
+      if (confirmationMoveReleased(input)) moveNext(false);
+    } else {
+      buttonNavigator.onPreviousRelease([&movePrevious] { movePrevious(false); });
+      buttonNavigator.onNextRelease([&moveNext] { moveNext(false); });
+      buttonNavigator.onPreviousContinuous([&movePrevious] { movePrevious(true); });
+      buttonNavigator.onNextContinuous([&moveNext] { moveNext(true); });
+    }
 
     if (input.wasPressed(MappedInputManager::Button::Confirm)) {
       if (confirmationMode && !footerFocused) {
@@ -323,11 +335,12 @@ class OptionPopup {
     return true;
   }
 
-  bool processRender(GfxRenderer& renderer, const MappedInputManager& input) const {
+  bool processRender(GfxRenderer& renderer, const MappedInputManager& input, const char* previousValue = nullptr,
+                     const char* nextValue = nullptr) const {
     if (!active) return false;
     const auto popupLabels = input.mapLabels(
         confirmationMode ? MappedInputManager::Label(tr(STR_CANCEL)) : input.withBackArrow(tr(STR_BACK)),
-        confirmationMode && footerFocused ? tr(STR_SAVE) : tr(STR_SELECT), nullptr, nullptr);
+        confirmationMode && footerFocused ? tr(STR_SAVE) : tr(STR_SELECT), previousValue, nextValue);
     GUI.drawButtonHints(renderer, popupLabels.btn1, popupLabels.btn2, popupLabels.btn3, popupLabels.btn4, true);
     render(renderer);
     renderer.displayBuffer();
@@ -632,15 +645,18 @@ class OptionPopup {
     return index >= 0 && index < static_cast<int>(labels().size()) && labels().isDisabled(index);
   }
 
-  int firstEnabledIndex(const int start, const int direction) const {
+  int firstEnabledIndex(const int start, const int direction, const bool repeat = false) const {
     if (labels().empty()) return 0;
     const int count = static_cast<int>(labels().size());
     int index = std::clamp(start, 0, count - 1);
     for (int attempts = 0; attempts < count; ++attempts) {
       if (!isDisabled(index)) return index;
-      index = (index + (direction < 0 ? count - 1 : 1)) % count;
+      const int next = direction < 0 ? ButtonNavigator::previousIndex(index, count, repeat)
+                                     : ButtonNavigator::nextIndex(index, count, repeat);
+      if (next == index) break;
+      index = next;
     }
-    return std::clamp(start, 0, count - 1);
+    return repeat ? selectedIndex : std::clamp(start, 0, count - 1);
   }
 
   void followSelection(const int visibleCount, const int count) {

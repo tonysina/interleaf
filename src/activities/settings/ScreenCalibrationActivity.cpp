@@ -159,7 +159,7 @@ void ScreenCalibrationActivity::activate() {
   requestUpdate();
 }
 
-void ScreenCalibrationActivity::navigate(const int delta) {
+void ScreenCalibrationActivity::navigate(const int delta, const bool repeat) {
   if (editing && selected < CONTROL_COUNT) {
     if (selected < EDGE_COUNT)
       draft.adjust(static_cast<unsigned>(selected), delta);
@@ -167,7 +167,8 @@ void ScreenCalibrationActivity::navigate(const int delta) {
       draft.adjustCorner(static_cast<unsigned>(selected - EDGE_COUNT), delta);
     saveFailed = false;
   } else {
-    selected = (selected + delta + ROW_COUNT) % ROW_COUNT;
+    selected = delta > 0 ? ButtonNavigator::nextIndex(selected, ROW_COUNT, repeat)
+                         : ButtonNavigator::previousIndex(selected, ROW_COUNT, repeat);
   }
   requestUpdate();
 }
@@ -213,8 +214,8 @@ void ScreenCalibrationActivity::loop() {
   }
   navigator.onNextRelease([this] { navigate(1); });
   navigator.onPreviousRelease([this] { navigate(-1); });
-  navigator.onNextContinuous([this] { navigate(1); });
-  navigator.onPreviousContinuous([this] { navigate(-1); });
+  navigator.onNextContinuous([this] { navigate(1, true); });
+  navigator.onPreviousContinuous([this] { navigate(-1, true); });
   if (editing) {  // 3/4 change the value (labelled -/+); they never move the row selection
     using B = MappedInputManager::Button;
     navigator.onRelease({B::Right, B::Right}, [this] { navigate(1); });

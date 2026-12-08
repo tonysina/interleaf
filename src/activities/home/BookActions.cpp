@@ -56,38 +56,36 @@ std::string bookStatsCachePath(const std::string& path) {
 
 }  // namespace
 
-std::vector<FileBrowserActionActivity::MenuItem> buildBookActionItems(const std::string& fullPath,
-                                                                      const bool includeRemoveFromRecents) {
+std::vector<FileBrowserActionActivity::MenuItem> buildBookActionItems(
+    const std::string& fullPath, const bool includeRemoveFromRecents,
+    const std::optional<FileBrowserActionActivity::MenuItem> sleepImageAction) {
   std::vector<FileBrowserActionActivity::MenuItem> items;
-  items.reserve(includeRemoveFromRecents ? 10 : 9);
-  items.push_back({FileBrowserAction::Delete, StrId::STR_DELETE});
-  if (hasClearableBookCache(fullPath)) {
-    items.push_back({FileBrowserAction::DeleteCache, StrId::STR_DELETE_CACHE});
+  items.reserve(11);
+  const bool hasStats = hasReadingStats(fullPath);
+  const bool tracksStats = hasStats && SETTINGS.shouldTrackReadingStats();
+  const bool bookStatsEnabled = tracksStats && isBookStatsTrackingEnabled(fullPath);
+  if (hasStats) {
+    items.push_back({FileBrowserAction::ToggleCompleted,
+                     isBookCompleted(fullPath) ? StrId::STR_MARK_UNFINISHED : StrId::STR_MARK_FINISHED});
   }
-  // XTC books have no KOReader position, but their reading stats still sync.
-  if (FsHelpers::hasEpubExtension(fullPath) || FsHelpers::hasXtcExtension(fullPath)) {
-    items.push_back({FileBrowserAction::SyncProgress, StrId::STR_SYNC_BOOK});
+  if (bookStatsEnabled) items.push_back({FileBrowserAction::ReadingStats, StrId::STR_READING_STATS});
+  if (hasStats) items.push_back({FileBrowserAction::SyncProgress, StrId::STR_SYNC_BOOK});
+  if (canSendNearby(fullPath)) items.push_back({FileBrowserAction::SendNearby, StrId::STR_SEND_NEARBY_BOOK});
+  if (includeRemoveFromRecents) {
+    items.push_back({FileBrowserAction::RemoveFromRecents, StrId::STR_REMOVE_FROM_RECENTS_ACTION});
+  }
+  if (sleepImageAction) items.push_back(*sleepImageAction);
+  if (tracksStats) {
+    items.push_back({FileBrowserAction::ToggleBookStatsTracking, StrId::STR_TRACK_READING_STATS,
+                     bookStatsEnabled ? StrId::STR_ON : StrId::STR_OFF});
   }
   if (FsHelpers::hasEpubExtension(fullPath)) {
     items.push_back({FileBrowserAction::EpubRenderMode, StrId::STR_EPUB_RENDER_MODE});
     items.push_back({FileBrowserAction::ResetReaderSettings, StrId::STR_RESET_BOOK_READER_SETTINGS});
   }
-  if (hasReadingStats(fullPath)) {
-    if (SETTINGS.shouldTrackReadingStats()) {
-      const bool bookEnabled = isBookStatsTrackingEnabled(fullPath);
-      items.push_back({FileBrowserAction::ToggleBookStatsTracking, StrId::STR_TRACK_READING_STATS,
-                       bookEnabled ? StrId::STR_ON : StrId::STR_OFF});
-      if (bookEnabled) {
-        items.push_back({FileBrowserAction::ReadingStats, StrId::STR_READING_STATS});
-        items.push_back({FileBrowserAction::DeleteStats, StrId::STR_DELETE_BOOK_STATS});
-      }
-    }
-    items.push_back({FileBrowserAction::ToggleCompleted,
-                     isBookCompleted(fullPath) ? StrId::STR_MARK_UNFINISHED : StrId::STR_MARK_FINISHED});
-  }
-  if (includeRemoveFromRecents) {
-    items.push_back({FileBrowserAction::RemoveFromRecents, StrId::STR_REMOVE_FROM_RECENTS_ACTION});
-  }
+  if (bookStatsEnabled) items.push_back({FileBrowserAction::DeleteStats, StrId::STR_DELETE_BOOK_STATS});
+  if (hasClearableBookCache(fullPath)) items.push_back({FileBrowserAction::DeleteCache, StrId::STR_DELETE_CACHE});
+  items.push_back({FileBrowserAction::Delete, isBookFile(fullPath) ? StrId::STR_DELETE_BOOK : StrId::STR_DELETE});
   return items;
 }
 

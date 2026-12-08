@@ -82,7 +82,7 @@ class DictionarySelectActivity final : public Activity {
   std::string effectiveFolderForIndex(int index) const;
 
   bool rowIsDisabled(int index) const;
-  int firstSelectableIndexFrom(int start) const;
+  int firstSelectableIndexFrom(int start, bool forward = true, bool repeat = false) const;
 
   // Returns the display name for a given list index.
   const char* nameForIndex(int index) const;

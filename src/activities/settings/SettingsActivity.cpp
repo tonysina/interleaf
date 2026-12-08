@@ -58,6 +58,7 @@
 #include "fontIds.h"
 #include "util/DictionaryRegistry.h"
 #include "util/FrontlightSchedule.h"
+#include "util/SettingValue.h"
 
 namespace fui = freeink::ui;
 
@@ -1133,6 +1134,7 @@ void SettingsActivity::loop() {
         },
         languageRestartRequired ? OptionPopup::Note(tr(STR_ASSET_USE), tr(STR_HYPHENATION_APPLY_HINT))
                                 : OptionPopup::Note(tr(STR_LANGUAGE_INSTALL_FAILED), I18N.get(error)));
+    if (languageRestartRequired) optionPopup.setConfirmationActionIndex(1);
     requestUpdate();
     return;
   }
@@ -1217,41 +1219,33 @@ void SettingsActivity::loop() {
     return;
   }
 
-  // Rows wrap and skip section headers. File list: every direction button moves. Elsewhere (option C): the side
-  // buttons move, front buttons 3/4 step the selected value.
-  const auto navigateRows = [this](const bool forward) {
-    if (settingsCount <= 0) return;
-    int index = selectedSettingIndex;
-    for (int tries = 0; tries < settingsCount; ++tries) {
-      index = forward ? (index >= settingsCount ? 1 : index + 1) : (index <= 1 ? settingsCount : index - 1);
-      if ((*currentSettings)[index - 1].type != SettingType::SECTION_HEADER) break;
+  const auto navigateRows = [this, atRoot](const bool forward, const bool repeat) {
+    const auto step = forward ? ButtonNavigator::nextIndex : ButtonNavigator::previousIndex;
+    if (atRoot) {
+      selectedCategoryIndex = step(selectedCategoryIndex, categoryCount, repeat);
+      requestUpdate();
+      return;
     }
-    selectedSettingIndex = index;
+    if (settingsCount <= 0) return;
+    int index = forward ? selectedSettingIndex - 1 : std::max(0, selectedSettingIndex - 1);
+    for (int tries = 0; tries < settingsCount; ++tries) {
+      const int next = step(index, settingsCount, repeat);
+      if ((*currentSettings)[next].type != SettingType::SECTION_HEADER) {
+        selectedSettingIndex = next + 1;
+        break;
+      }
+      if (index == next) break;
+      index = next;
+    }
     showSettingSelection = true;
     topIndex = followListSelection(selectedSettingIndex - 1, topIndex, visibleRows, settingsCount);
     requestUpdate();
   };
-  if (isFileBrowserView()) {
-    buttonNavigator.onRelease(ButtonNavigator::getNextButtons(), [&] { navigateRows(true); });
-    buttonNavigator.onRelease(ButtonNavigator::getPreviousButtons(), [&] { navigateRows(false); });
-    return;
-  }
-  const bool up = mappedInput.wasReleased(B::Up);
-  const bool down = !up && mappedInput.wasReleased(B::Down);
-  if (atRoot) {
-    if (up || down) {
-      selectedCategoryIndex = down ? ButtonNavigator::nextIndex(selectedCategoryIndex, categoryCount)
-                                   : ButtonNavigator::previousIndex(selectedCategoryIndex, categoryCount);
-      requestUpdate();
-    }
-    return;
-  }
-  if (up || down) {
-    navigateRows(down);
-  } else if (mappedInput.wasReleased(B::Left)) {
-    stepCurrentSetting(-1);
-  } else if (mappedInput.wasReleased(B::Right)) {
-    stepCurrentSetting(1);
+  buttonNavigator.onNext([&](const bool repeat) { navigateRows(true, repeat); });
+  buttonNavigator.onPrevious([&](const bool repeat) { navigateRows(false, repeat); });
+
+  if (!atRoot && !isFileBrowserView()) {
+    if (const int direction = settingValueDirection(mappedInput)) stepCurrentSetting(direction);
   }
 }
 
@@ -1594,7 +1588,7 @@ void SettingsActivity::stepCurrentSetting(const int direction) {
   if (!settingStepsInPlace(setting)) return;
   switch (setting.type) {
     case SettingType::TOGGLE: {
-      const uint8_t wanted = direction > 0 ? 1 : 0;
+      const uint8_t wanted = stepSettingValue(!!(SETTINGS.*(setting.valuePtr)), direction, 0, 1);
       if (SETTINGS.*(setting.valuePtr) == wanted) return;
       SETTINGS.*(setting.valuePtr) = wanted;
       break;
@@ -1604,8 +1598,8 @@ void SettingsActivity::stepCurrentSetting(const int direction) {
       const int current = setting.valuePtr != nullptr
                               ? enumDisplayIndexForRawValue(setting, SETTINGS.*(setting.valuePtr))
                               : setting.valueGetter();
-      const int next = current + direction;
-      if (next < 0 || next >= count) return;
+      const int next = stepSettingValue(current, direction, 0, count - 1);
+      if (next == current) return;
       if (setting.valuePtr != nullptr) {
         SETTINGS.*(setting.valuePtr) = enumRawValueForDisplayIndex(setting, static_cast<uint8_t>(next));
       } else {
@@ -1614,8 +1608,10 @@ void SettingsActivity::stepCurrentSetting(const int direction) {
       break;
     }
     case SettingType::VALUE: {
-      const int next = static_cast<int8_t>(SETTINGS.*(setting.valuePtr)) + direction * setting.valueRange.step;
-      if (next < setting.valueRange.min || next > setting.valueRange.max) return;
+      const int current = static_cast<int8_t>(SETTINGS.*(setting.valuePtr));
+      const int next =
+          stepSettingValue(current, direction, setting.valueRange.min, setting.valueRange.max, setting.valueRange.step);
+      if (next == current) return;
       SETTINGS.*(setting.valuePtr) = static_cast<uint8_t>(next);
       break;
     }

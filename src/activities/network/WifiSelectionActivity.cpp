@@ -987,16 +987,9 @@ void WifiSelectionActivity::loop() {
       }
     }
 
-    if (mappedInput.wasPressed(MappedInputManager::Button::Up)) {
-      if (savePromptSelection > 0) {
-        savePromptSelection--;
-        requestUpdate();
-      }
-    } else if (mappedInput.wasPressed(MappedInputManager::Button::Down)) {
-      if (savePromptSelection < 1) {
-        savePromptSelection++;
-        requestUpdate();
-      }
+    if (OptionPopup::confirmationMoveReleased(mappedInput)) {
+      savePromptSelection = 1 - savePromptSelection;
+      requestUpdate();
     } else if (mappedInput.wasReleased(MappedInputManager::Button::Confirm)) {
       if (savePromptSelection == 0) {
         // User chose "Yes" - save the password
@@ -1048,16 +1041,9 @@ void WifiSelectionActivity::loop() {
       }
     }
 
-    if (mappedInput.wasPressed(MappedInputManager::Button::Up)) {
-      if (forgetPromptSelection == 0) {
-        forgetPromptSelection = 1;
-        requestUpdate();
-      }
-    } else if (mappedInput.wasPressed(MappedInputManager::Button::Down)) {
-      if (forgetPromptSelection == 1) {
-        forgetPromptSelection = 0;
-        requestUpdate();
-      }
+    if (OptionPopup::confirmationMoveReleased(mappedInput)) {
+      forgetPromptSelection = 1 - forgetPromptSelection;
+      requestUpdate();
     } else if (mappedInput.wasReleased(MappedInputManager::Button::Confirm)) {
       if (forgetPromptSelection == 1) {
         RenderLock lock(*this);
@@ -1137,13 +1123,13 @@ void WifiSelectionActivity::loop() {
       return;
     }
 
-    // Button 3 is blank; 4 = Rescan, or More... (Forget, Rescan) on a saved network.
+    // Button 3 is blank; 4 = Rescan, or More... (Retry, Forget) on a saved network.
     if (mappedInput.wasPressed(MappedInputManager::Button::Right)) {
       if (!networks.empty() && networks[selectedNetworkIndex].hasSavedPassword) {
-        static constexpr StrId choices[] = {StrId::STR_FORGET_BUTTON, StrId::STR_RETRY};
+        static constexpr StrId choices[] = {StrId::STR_RETRY, StrId::STR_FORGET_BUTTON};
         morePopup.show(StrId::STR_MENU, choices, 2, 0, [this](const int selected) {
-          if (selected == 0) startForgetPrompt();
-          if (selected == 1) startWifiScan();
+          if (selected == 0) startWifiScan();
+          if (selected == 1) startForgetPrompt();
         });
         requestUpdate();
       } else {
@@ -1184,10 +1170,11 @@ void WifiSelectionActivity::loop() {
                                      static_cast<int>(networks.size()));
       requestUpdate();
     };
-    buttonNavigator.onNext(
-        [this, &moveSelection] { moveSelection(ButtonNavigator::nextIndex(selectedNetworkIndex, networks.size())); });
-    buttonNavigator.onPrevious([this, &moveSelection] {
-      moveSelection(ButtonNavigator::previousIndex(selectedNetworkIndex, networks.size()));
+    buttonNavigator.onNext([this, &moveSelection](const bool repeat) {
+      moveSelection(ButtonNavigator::nextIndex(selectedNetworkIndex, networks.size(), repeat));
+    });
+    buttonNavigator.onPrevious([this, &moveSelection](const bool repeat) {
+      moveSelection(ButtonNavigator::previousIndex(selectedNetworkIndex, networks.size(), repeat));
     });
   }
 }

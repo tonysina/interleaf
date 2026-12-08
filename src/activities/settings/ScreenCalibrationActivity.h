@@ -35,7 +35,7 @@ class ScreenCalibrationActivity final : public Activity {
   bool uiReady = false;
 
   void activate();
-  void navigate(int delta);
+  void navigate(int delta, bool repeat = false);
   static void calibrationScreen(UiApp::ScreenType& screen, void* user);
   static void onControl(const freeink::ui::ActionEvent& event, void* user);
 };

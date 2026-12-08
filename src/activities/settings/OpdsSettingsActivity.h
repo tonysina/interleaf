@@ -57,7 +57,7 @@ class OpdsSettingsActivity final : public Activity {
   void buildListScreen(UiApp::ScreenType& screen);
 
   int getMenuItemCount() const;
-  void handleSelection();
+  void handleSelection(int direction = 0);
   bool saveServer();
   void editDownloadFolder();
   void setDownloadFolder(std::string folder);

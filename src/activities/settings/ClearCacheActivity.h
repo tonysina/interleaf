@@ -19,6 +19,7 @@ class ClearCacheActivity final : public Activity {
   enum State { WARNING, CLEARING, SUCCESS, FAILED };
 
   State state = WARNING;
+  bool confirmSelected = false;
 
   void goBack() { finish(); }
 

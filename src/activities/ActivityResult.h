@@ -76,6 +76,11 @@ struct FileBrowserActionResult {
   int action = -1;
 };
 
+struct NoteEditorMenuResult {
+  int row;
+  int direction;  // Zero for Select; +/-1 for an in-place step.
+};
+
 struct FilePathResult {
   std::string path;
 };
@@ -142,11 +147,11 @@ struct ClippingJumpResult {
   bool settingsChanged = false;
 };
 
-using ResultVariant =
-    std::variant<std::monostate, WifiResult, KeyboardResult, MenuResult, ChapterResult, PercentResult, IntervalResult,
-                 OptionSelectionResult, PageResult, NetworkModeResult, FootnoteResult, BookmarkResult,
-                 FileBrowserActionResult, FilePathResult, WordResult, ReadingStatsResult, ProgressSyncResult,
-                 ClippingResult, DictionaryClippingRequest, ClippingJumpResult, FrontlightPanelResult>;
+using ResultVariant = std::variant<std::monostate, WifiResult, KeyboardResult, MenuResult, ChapterResult, PercentResult,
+                                   IntervalResult, OptionSelectionResult, PageResult, NetworkModeResult, FootnoteResult,
+                                   BookmarkResult, FileBrowserActionResult, NoteEditorMenuResult, FilePathResult,
+                                   WordResult, ReadingStatsResult, ProgressSyncResult, ClippingResult,
+                                   DictionaryClippingRequest, ClippingJumpResult, FrontlightPanelResult>;
 
 struct ActivityResult {
   bool isCancelled = false;

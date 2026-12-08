@@ -30,6 +30,7 @@
 #include "components/UITheme.h"
 #include "fontIds.h"
 #include "notes/NoteFiles.h"
+#include "util/SettingValue.h"
 
 namespace {
 // MicroSlate's autosave rules (its config.h): save after 10 s of no keystrokes,
@@ -68,7 +69,7 @@ const NoteShortcutsActivity::Row kShortcutRows[] = {
     {nullptr, StrId::STR_SC_MOVE, StrId::STR_SC_ARROWS},
 };
 
-enum MenuRow : int { RowWritingMode = 0, RowFocus, RowFontSize, RowWordCount, RowLayout, RowShortcuts, RowRename };
+using enum NoteEditorMenuActivity::Row;
 constexpr StrId kModeNames[] = {StrId::STR_NOTE_MODE_NORMAL, StrId::STR_NOTE_MODE_TYPEWRITER,
                                 StrId::STR_NOTE_MODE_PAGINATION};
 
@@ -205,11 +206,22 @@ void NoteEditorActivity::applyFont() {
           static_cast<unsigned>(writingMode()), static_cast<unsigned>(SETTINGS.noteFocusMode));
 }
 
-void NoteEditorActivity::stepFontSize() {
-  SETTINGS.noteFontSize = static_cast<uint8_t>((fontSizeSetting() + 1) % kFontCount);
+void NoteEditorActivity::stepFontSize(const int direction) {
+  const int current = fontSizeSetting();
+  const int next =
+      direction == 0 ? (current + 1) % kFontCount : stepSettingValue(current, direction, 0, kFontCount - 1);
+  if (next == current) return;
+  SETTINGS.noteFontSize = static_cast<uint8_t>(next);
   if (!SETTINGS.saveToFile()) LOG_ERR("NOTES", "Could not save the editor font size");
   applyFont();
   requestUpdate();
+}
+
+void NoteEditorActivity::stepWritingMode(const int direction) {
+  const int current = writingMode();
+  const int count = std::size(kModeNames);
+  const int next = direction == 0 ? (current + 1) % count : stepSettingValue(current, direction, 0, count - 1);
+  if (next != current) setWritingMode(static_cast<uint8_t>(next));
 }
 
 void NoteEditorActivity::setWritingMode(const uint8_t mode) {
@@ -321,10 +333,11 @@ bool NoteEditorActivity::loadLayout(const char* fileName) {
   return true;
 }
 
-// US -> each /notes/layouts/*.txt in name order -> US. One directory pass, no list kept.
-void NoteEditorActivity::nextLayout() {
+// US then each /notes/layouts/*.txt in name order. Select and Ctrl+K cycle; value steps stop at either end.
+void NoteEditorActivity::stepLayout(const int direction) {
   EditLock lock;  // layout_ is replaced; the render reads its tag
   const char* current = SETTINGS.noteKeyboardLayout;
+  if (direction < 0 && !*current) return;
   char next[sizeof(SETTINGS.noteKeyboardLayout)] = {0};
   HalFile dir = Storage.open(kLayoutDir, O_RDONLY);
   if (dir && dir.isDirectory()) {
@@ -338,12 +351,16 @@ void NoteEditorActivity::nextLayout() {
       if (directory || name[0] == '.' || len < 5 || len >= sizeof(next) || strcasecmp(name + len - 4, ".txt") != 0) {
         continue;
       }
-      if (std::strcmp(name, current) > 0 && (next[0] == '\0' || std::strcmp(name, next) < 0)) {
-        std::snprintf(next, sizeof(next), "%s", name);
-      }
+      const int relative = std::strcmp(name, current);
+      const int candidateOrder = std::strcmp(name, next);
+      const bool closer =
+          direction < 0 ? relative < 0 && candidateOrder > 0 : relative > 0 && (!*next || candidateOrder < 0);
+      if (closer) std::snprintf(next, sizeof(next), "%s", name);
     }
   }
   if (dir) dir.close();
+  if (direction > 0 && !*next) return;
+  if (std::strcmp(current, next) == 0) return;
   message_[0] = '\0';
   if (!loadLayout(next)) next[0] = '\0';
   std::snprintf(SETTINGS.noteKeyboardLayout, sizeof(SETTINGS.noteKeyboardLayout), "%s", next);
@@ -390,26 +407,29 @@ void NoteEditorActivity::openMenuAt(const int row) {
   startActivityForResult(std::move(menu), [this](const ActivityResult& res) {
     keyboardbridge::setEditorOwnsKeys(true);
     if (res.isCancelled) return;
-    const auto* choice = std::get_if<FileBrowserActionResult>(&res.data);
+    const auto* choice = std::get_if<NoteEditorMenuResult>(&res.data);
     if (!choice) return;
-    switch (choice->action) {
+    switch (choice->row) {
       case RowWritingMode:
-        stepWritingMode();
+        stepWritingMode(choice->direction);
         openMenuAt(RowWritingMode);
         break;
       case RowFocus:
-        toggleFocus();
+        if (choice->direction == 0 ||
+            stepSettingValue(!!SETTINGS.noteFocusMode, choice->direction, 0, 1) != !!SETTINGS.noteFocusMode) {
+          toggleFocus();
+        }
         openMenuAt(RowFocus);
         break;
       case RowFontSize:
-        stepFontSize();
+        stepFontSize(choice->direction);
         openMenuAt(RowFontSize);  // Settings-style: Select steps the value, the menu stays
         break;
       case RowWordCount:
         showCounts();
         break;
       case RowLayout:
-        nextLayout();
+        stepLayout(choice->direction);
         openMenuAt(RowLayout);
         break;
       case RowShortcuts:

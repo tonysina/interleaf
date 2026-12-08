@@ -375,19 +375,17 @@ void BmpViewerActivity::promptDeleteImage() {
 }
 
 void BmpViewerActivity::showContextMenu() {
-  std::vector<FileBrowserActionActivity::MenuItem> items = BookActions::buildBookActionItems(filePath, false);
-  if (BookActions::canSendNearby(filePath)) {
-    items.push_back({FileBrowserAction::SendNearby, StrId::STR_SEND_NEARBY_BOOK});
-  }
-
   const bool isPinned = APP_STATE.favoriteSleepImagePath == filePath;
-  items.push_back({isPinned ? FileBrowserAction::UnpinFavorite : FileBrowserAction::PinFavorite,
-                   isPinned ? StrId::STR_UNPIN_AS_FAVORITE : StrId::STR_PIN_AS_FAVORITE});
+  const FileBrowserActionActivity::MenuItem sleepImageAction{
+      isPinned ? FileBrowserAction::UnpinFavorite : FileBrowserAction::PinFavorite,
+      isPinned ? StrId::STR_UNPIN_AS_FAVORITE : StrId::STR_PIN_AS_FAVORITE};
+  auto items = BookActions::buildBookActionItems(filePath, false, sleepImageAction);
 
   if (FsHelpers::hasBmpExtension(filePath)) {
     const bool isBootPinned = APP_STATE.favoriteBootImagePath == filePath;
-    items.push_back({isBootPinned ? FileBrowserAction::UnpinBootFavorite : FileBrowserAction::PinBootFavorite,
-                     isBootPinned ? StrId::STR_CLEAR_BOOT_SCREEN : StrId::STR_SET_AS_BOOT_SCREEN});
+    items.insert(items.end() - 1,
+                 {isBootPinned ? FileBrowserAction::UnpinBootFavorite : FileBrowserAction::PinBootFavorite,
+                  isBootPinned ? StrId::STR_CLEAR_BOOT_SCREEN : StrId::STR_SET_AS_BOOT_SCREEN});
   }
 
   needsImageRedraw.store(true, std::memory_order_release);  // the menu draws over the image

@@ -5,6 +5,7 @@
 #include <I18n.h>
 
 #include <algorithm>
+#include <array>
 #include <iterator>
 #include <string>
 #include <vector>
@@ -15,6 +16,7 @@
 #include "components/UITheme.h"
 #include "components/UiAppHelpers.h"
 #include "fontIds.h"
+#include "util/SettingValue.h"
 
 namespace fui = freeink::ui;
 
@@ -123,6 +125,12 @@ const char* thicknessLabel(const uint8_t thickness) {
   }
 }
 
+constexpr StrId xtcModeNames[] = {StrId::STR_HIDE, StrId::STR_BOTTOM, StrId::STR_TOP, StrId::STR_STATUS_BAR_BOTH};
+constexpr StrId progressModeNames[] = {StrId::STR_HIDE, StrId::STR_BOOK, StrId::STR_CHAPTER};
+constexpr uint8_t progressModeValues[] = {CrossPointSettings::HIDE_PROGRESS, CrossPointSettings::BOOK_PROGRESS,
+                                          CrossPointSettings::CHAPTER_PROGRESS};
+constexpr StrId thicknessNames[] = {StrId::STR_PROGRESS_BAR_THIN, StrId::STR_PROGRESS_BAR_MEDIUM,
+                                    StrId::STR_PROGRESS_BAR_THICK};
 constexpr StrId textSizeNames[] = {StrId::STR_SMALL, StrId::STR_MEDIUM, StrId::STR_LARGE};
 constexpr StrId rootLabels[] = {StrId::STR_TOP_STATUS_BAR, StrId::STR_BOTTOM_STATUS_BAR, StrId::STR_XTC_STATUS_BAR,
                                 StrId::STR_STATUS_BAR_TEXT_SIZE};
@@ -243,26 +251,19 @@ void StatusBarSettingsActivity::loop() {
     requestUpdate();
     return;
   }
-  buttonNavigator.onNextRelease([this] {
-    selectedIndex = ButtonNavigator::nextIndex(selectedIndex, visibleItemCount);
+  if (const int direction = settingValueDirection(mappedInput); direction && hasValueRow()) {
+    openOptionPicker(direction);
+    return;
+  }
+  const auto move = [this](const int next) {
+    selectedIndex = next;
     topIndex = followListSelection(selectedIndex, topIndex, visibleRows, visibleItemCount);
     requestUpdate();
-  });
-  buttonNavigator.onPreviousRelease([this] {
-    selectedIndex = ButtonNavigator::previousIndex(selectedIndex, visibleItemCount);
-    topIndex = followListSelection(selectedIndex, topIndex, visibleRows, visibleItemCount);
-    requestUpdate();
-  });
-  buttonNavigator.onNextContinuous([this] {
-    selectedIndex = ButtonNavigator::nextIndex(selectedIndex, visibleItemCount);
-    topIndex = followListSelection(selectedIndex, topIndex, visibleRows, visibleItemCount);
-    requestUpdate();
-  });
-  buttonNavigator.onPreviousContinuous([this] {
-    selectedIndex = ButtonNavigator::previousIndex(selectedIndex, visibleItemCount);
-    topIndex = followListSelection(selectedIndex, topIndex, visibleRows, visibleItemCount);
-    requestUpdate();
-  });
+  };
+  buttonNavigator.onNext(
+      [&](const bool repeat) { move(ButtonNavigator::nextIndex(selectedIndex, visibleItemCount, repeat)); });
+  buttonNavigator.onPrevious(
+      [&](const bool repeat) { move(ButtonNavigator::previousIndex(selectedIndex, visibleItemCount, repeat)); });
 }
 
 void StatusBarSettingsActivity::handleSelection() {
@@ -278,158 +279,169 @@ void StatusBarSettingsActivity::handleSelection() {
   openOptionPicker();
 }
 
-void StatusBarSettingsActivity::openOptionPicker() {
-  if ((displayContext && selectedIndex == DISPLAY_TEXT_SIZE_ROW) ||
-      (!displayContext && view == View::Root && selectedIndex == ROOT_TEXT_SIZE_ROW)) {
-    optionPopup.show(StrId::STR_STATUS_BAR_TEXT_SIZE, textSizeNames, 3,
-                     displayContext ? SETTINGS.displayStatusBarTextSize : SETTINGS.statusBarTextSize,
-                     [this](const int selected) {
-                       if (displayContext)
-                         SETTINGS.displayStatusBarTextSize = static_cast<uint8_t>(selected);
-                       else
-                         SETTINGS.statusBarTextSize = static_cast<uint8_t>(selected);
-                       SETTINGS.saveToFile();
-                       listNav.requestSelection(selectedIndex);
-                       requestUpdate();
-                     });
-    requestUpdate();
-    return;
-  }
-  if (view == View::Root) {
-    const std::vector<std::string> options = {tr(STR_HIDE), tr(STR_BOTTOM), tr(STR_TOP), tr(STR_STATUS_BAR_BOTH)};
-    optionPopup.show(StrId::STR_XTC_STATUS_BAR, options, SETTINGS.xtcStatusBarMode, [this](const int selected) {
-      if (SETTINGS.xtcStatusBarMode != selected) SETTINGS.legacyXtcTopUsesBottom = 0;
-      SETTINGS.xtcStatusBarMode = static_cast<uint8_t>(selected);
-      SETTINGS.saveToFile();
-      requestUpdate();
-    });
-    requestUpdate();
-    return;
-  }
+bool StatusBarSettingsActivity::hasValueRow() const {
+  return displayContext || view != View::Root || selectedIndex >= 2;
+}
 
+bool StatusBarSettingsActivity::hasToggleRow() const {
+  return !displayContext && view != View::Root && (selectedIndex == HIDE_BAR || selectedIndex == CENTER_ITEMS);
+}
+
+void StatusBarSettingsActivity::openOptionPicker(const int direction) {
+  const auto choose = [this, direction](const StrId title, const StrId* names, const int count, const int current,
+                                        const auto& apply) {
+    if (direction) {
+      const int next = stepSettingValue(current, direction, 0, count - 1);
+      if (next != current) apply(next);
+    } else {
+      optionPopup.show(title, names, count, current, apply);
+      requestUpdate();
+    }
+  };
   const auto position = selectedPosition();
   const int item = selectedIndex;
   const auto config = SETTINGS.readerStatusBar(position);
-  if (displayContext ? item == DISPLAY_BATTERY_ROW : item == BATTERY_STYLE) {
-    const auto current = displayContext ? SETTINGS.displayStatusBar.batteryStyle : config.batteryStyle;
-    optionPopup.show(StrId::STR_BATTERY, batteryStyleNames, static_cast<int>(std::size(batteryStyleNames)),
-                     static_cast<int>(current), [this, position](const int selected) {
-                       if (selected < 0 || selected >= static_cast<int>(ReaderStatusBarBatteryStyle::Count)) return;
-                       const auto style = static_cast<ReaderStatusBarBatteryStyle>(selected);
-                       if (displayContext) {
-                         SETTINGS.displayStatusBar.batteryStyle = style;
-                       } else {
-                         auto updated = SETTINGS.readerStatusBar(position);
-                         updated.batteryStyle = style;
-                         SETTINGS.setReaderStatusBar(position, updated);
-                       }
-                       SETTINGS.saveToFile();
-                       listNav.requestSelection(selectedIndex);
-                       requestUpdate();
-                     });
-    requestUpdate();
-    return;
-  }
-  // Toggle rows flip in place, like the main Settings toggles.
-  if (!displayContext && (item == HIDE_BAR || item == CENTER_ITEMS)) {
-    auto updated = config;
-    if (item == HIDE_BAR)
-      updated.hidden = !updated.hidden;
-    else
-      updated.centered = !updated.centered;
-    SETTINGS.setReaderStatusBar(position, updated);
-    SETTINGS.saveToFile();
-    if (item == CENTER_ITEMS) refreshItemCount();  // The Separator row only exists while centered.
-    listNav.requestSelection(selectedIndex);
-    requestUpdate();
-    return;
-  }
-  if (!displayContext && item == SEPARATOR) {
-    std::vector<std::string> glyphs;
-    glyphs.reserve(static_cast<size_t>(ReaderStatusBarSeparator::Count));
-    for (uint8_t i = 0; i < static_cast<uint8_t>(ReaderStatusBarSeparator::Count); ++i) {
-      glyphs.emplace_back(readerStatusBarSeparatorGlyph(static_cast<ReaderStatusBarSeparator>(i)));
-    }
-    optionPopup.show(StrId::STR_SEPARATOR, glyphs, static_cast<int>(config.separator),
-                     [this, position](const int selected) {
-                       if (selected < 0 || selected >= static_cast<int>(ReaderStatusBarSeparator::Count)) return;
-                       auto updated = SETTINGS.readerStatusBar(position);
-                       updated.separator = static_cast<ReaderStatusBarSeparator>(selected);
-                       SETTINGS.setReaderStatusBar(position, updated);
-                       SETTINGS.saveToFile();
-                       listNav.requestSelection(selectedIndex);
-                       requestUpdate();
-                     });
-    requestUpdate();
-    return;
-  }
-  const auto currentItem = displayContext ? SETTINGS.displayStatusBar.slots[item]
-                                          : config.slots[std::min(item, static_cast<int>(SLOT_RIGHT_3))];
-  std::vector<std::string> options;
-  std::vector<uint8_t> rawValues;
-  StrId titleId = displayContext      ? StrId::STR_STATUS_BAR
-                  : view == View::Top ? StrId::STR_TOP_STATUS_BAR
-                                      : StrId::STR_BOTTOM_STATUS_BAR;
-  int currentIndex = 0;
-  if (item <= SLOT_RIGHT_3) {
-    for (const auto choice : pickerItems) {
-      if (displayContext && !validDisplayStatusBarItemValue(static_cast<int>(choice), halClock.isAvailable())) continue;
-      if ((choice == ReaderStatusBarItem::Clock || choice == ReaderStatusBarItem::Date) && !halClock.isAvailable())
-        continue;
-      if (currentItem == choice) currentIndex = static_cast<int>(options.size());
-      options.push_back(itemLabel(choice));
-      rawValues.push_back(static_cast<uint8_t>(choice));
-    }
-  } else if (item == PERCENTAGE_FORMAT) {
-    titleId = StrId::STR_PERCENTAGE_FORMAT;
-    for (uint8_t i = 0; i < CrossPointSettings::BOOK_PERCENTAGE_FORMAT_COUNT; ++i) {
-      options.emplace_back(I18N.get(percentageFormatNames[i]));
-      rawValues.push_back(i);
-    }
-    currentIndex = config.percentageFormat;
-  } else if (item == PROGRESS_BAR) {
-    titleId = StrId::STR_PROGRESS_BAR;
-    options = {tr(STR_HIDE), tr(STR_BOOK), tr(STR_CHAPTER)};
-    rawValues = {CrossPointSettings::HIDE_PROGRESS, CrossPointSettings::BOOK_PROGRESS,
-                 CrossPointSettings::CHAPTER_PROGRESS};
-    for (unsigned i = 0; i < rawValues.size(); ++i) {
-      if (rawValues[i] == config.progressBar) currentIndex = static_cast<int>(i);
-    }
-  } else {
-    titleId = StrId::STR_PROGRESS_BAR_THICKNESS;
-    options = {tr(STR_PROGRESS_BAR_THIN), tr(STR_PROGRESS_BAR_MEDIUM), tr(STR_PROGRESS_BAR_THICK)};
-    rawValues = {0, 1, 2};
-    currentIndex = config.progressBarThickness;
-  }
-  optionPopup.show(titleId, options, currentIndex, [this, position, item, rawValues](const int selected) {
-    if (selected < 0 || static_cast<size_t>(selected) >= rawValues.size()) return;
-    if (displayContext) {
-      SETTINGS.displayStatusBar.slots[item] = static_cast<ReaderStatusBarItem>(rawValues[selected]);
-      SETTINGS.saveToFile();
-      requestUpdate();
-      return;
-    }
-    auto updated = SETTINGS.readerStatusBar(position);
-    const uint8_t value = rawValues[selected];
-    if (item <= SLOT_RIGHT_3) {
-      // A slot changing that the user did not pick was reported twice (2026-12-01): log what was written where.
-      LOG_DBG("SBS", "%s slot %d = item %u", position == ReaderStatusBarPosition::Top ? "Top" : "Bottom", item,
-              static_cast<unsigned>(value));
-      updated.slots[item] = static_cast<ReaderStatusBarItem>(value);
-    } else if (item == PERCENTAGE_FORMAT) {
-      updated.percentageFormat = value;
-    } else if (item == PROGRESS_BAR) {
-      updated.progressBar = value;
-    } else {
-      updated.progressBarThickness = value;
-    }
-    SETTINGS.setReaderStatusBar(position, updated);
+  const auto refresh = [this] {
     SETTINGS.saveToFile();
     refreshItemCount();
     listNav.requestSelection(selectedIndex);
     requestUpdate();
-  });
-  requestUpdate();
+  };
+  if ((displayContext && item == DISPLAY_TEXT_SIZE_ROW) ||
+      (!displayContext && view == View::Root && item == ROOT_TEXT_SIZE_ROW)) {
+    auto* size = displayContext ? &SETTINGS.displayStatusBarTextSize : &SETTINGS.statusBarTextSize;
+    choose(StrId::STR_STATUS_BAR_TEXT_SIZE, textSizeNames, std::size(textSizeNames), *size,
+           [size, refresh](const int next) {
+             *size = static_cast<uint8_t>(next);
+             refresh();
+           });
+    return;
+  }
+  if (view == View::Root) {
+    choose(StrId::STR_XTC_STATUS_BAR, xtcModeNames, std::size(xtcModeNames), SETTINGS.xtcStatusBarMode,
+           [refresh](const int next) {
+             if (SETTINGS.xtcStatusBarMode != next) SETTINGS.legacyXtcTopUsesBottom = 0;
+             SETTINGS.xtcStatusBarMode = static_cast<uint8_t>(next);
+             refresh();
+           });
+    return;
+  }
+  if (displayContext ? item == DISPLAY_BATTERY_ROW : item == BATTERY_STYLE) {
+    const auto current = displayContext ? SETTINGS.displayStatusBar.batteryStyle : config.batteryStyle;
+    choose(StrId::STR_BATTERY, batteryStyleNames, std::size(batteryStyleNames), static_cast<int>(current),
+           [this, position, refresh](const int next) {
+             const auto style = static_cast<ReaderStatusBarBatteryStyle>(next);
+             if (displayContext) {
+               SETTINGS.displayStatusBar.batteryStyle = style;
+             } else {
+               auto updated = SETTINGS.readerStatusBar(position);
+               updated.batteryStyle = style;
+               SETTINGS.setReaderStatusBar(position, updated);
+             }
+             refresh();
+           });
+    return;
+  }
+  if (hasToggleRow()) {
+    auto updated = config;
+    auto& value = item == HIDE_BAR ? updated.hidden : updated.centered;
+    const bool next = direction ? stepSettingValue(value, direction, 0, 1) != 0 : !value;
+    if (next == value) return;
+    value = next;
+    SETTINGS.setReaderStatusBar(position, updated);
+    refresh();
+    return;
+  }
+  if (!displayContext && item == SEPARATOR) {
+    const int current = static_cast<int>(config.separator);
+    const int count = static_cast<int>(ReaderStatusBarSeparator::Count);
+    const auto apply = [position, refresh](const int next) {
+      auto updated = SETTINGS.readerStatusBar(position);
+      updated.separator = static_cast<ReaderStatusBarSeparator>(next);
+      SETTINGS.setReaderStatusBar(position, updated);
+      refresh();
+    };
+    if (direction) {
+      const int next = stepSettingValue(current, direction, 0, count - 1);
+      if (next != current) apply(next);
+    } else {
+      std::vector<std::string> glyphs;
+      glyphs.reserve(count);
+      for (int i = 0; i < count; ++i) {
+        glyphs.emplace_back(readerStatusBarSeparatorGlyph(static_cast<ReaderStatusBarSeparator>(i)));
+      }
+      optionPopup.show(StrId::STR_SEPARATOR, glyphs, current, apply);
+      requestUpdate();
+    }
+    return;
+  }
+  if (item <= SLOT_RIGHT_3) {
+    const auto current = displayContext ? SETTINGS.displayStatusBar.slots[item] : config.slots[item];
+    std::array<ReaderStatusBarItem, std::size(pickerItems)> choices{};
+    int count = 0;
+    int currentIndex = 0;
+    for (const auto choice : pickerItems) {
+      if (displayContext && !validDisplayStatusBarItemValue(static_cast<int>(choice), halClock.isAvailable())) continue;
+      if ((choice == ReaderStatusBarItem::Clock || choice == ReaderStatusBarItem::Date) && !halClock.isAvailable())
+        continue;
+      if (current == choice) currentIndex = count;
+      choices[count++] = choice;
+    }
+    const auto apply = [this, position, item, refresh](const ReaderStatusBarItem next) {
+      if (displayContext) {
+        SETTINGS.displayStatusBar.slots[item] = next;
+      } else {
+        auto updated = SETTINGS.readerStatusBar(position);
+        LOG_DBG("SBS", "%s slot %d = item %u", position == ReaderStatusBarPosition::Top ? "Top" : "Bottom", item,
+                static_cast<unsigned>(next));
+        updated.slots[item] = next;
+        SETTINGS.setReaderStatusBar(position, updated);
+      }
+      refresh();
+    };
+    if (direction) {
+      const int next = stepSettingValue(currentIndex, direction, 0, count - 1);
+      if (next != currentIndex) apply(choices[next]);
+    } else {
+      std::vector<std::string> options;
+      options.reserve(count);
+      for (int i = 0; i < count; ++i) options.push_back(itemLabel(choices[i]));
+      const StrId title = displayContext      ? StrId::STR_STATUS_BAR
+                          : view == View::Top ? StrId::STR_TOP_STATUS_BAR
+                                              : StrId::STR_BOTTOM_STATUS_BAR;
+      optionPopup.show(title, options, currentIndex, [choices, apply](const int next) { apply(choices[next]); });
+      requestUpdate();
+    }
+    return;
+  }
+
+  if (item == PERCENTAGE_FORMAT) {
+    choose(StrId::STR_PERCENTAGE_FORMAT, percentageFormatNames, std::size(percentageFormatNames),
+           config.percentageFormat, [position, refresh](const int next) {
+             auto updated = SETTINGS.readerStatusBar(position);
+             updated.percentageFormat = static_cast<uint8_t>(next);
+             SETTINGS.setReaderStatusBar(position, updated);
+             refresh();
+           });
+  } else if (item == PROGRESS_BAR) {
+    const auto found = std::find(std::begin(progressModeValues), std::end(progressModeValues), config.progressBar);
+    const int current = found == std::end(progressModeValues) ? 0 : found - std::begin(progressModeValues);
+    choose(StrId::STR_PROGRESS_BAR, progressModeNames, std::size(progressModeNames), current,
+           [position, refresh](const int next) {
+             auto updated = SETTINGS.readerStatusBar(position);
+             updated.progressBar = progressModeValues[next];
+             SETTINGS.setReaderStatusBar(position, updated);
+             refresh();
+           });
+  } else {
+    choose(StrId::STR_PROGRESS_BAR_THICKNESS, thicknessNames, std::size(thicknessNames), config.progressBarThickness,
+           [position, refresh](const int next) {
+             auto updated = SETTINGS.readerStatusBar(position);
+             updated.progressBarThickness = static_cast<uint8_t>(next);
+             SETTINGS.setReaderStatusBar(position, updated);
+             refresh();
+           });
+  }
 }
 
 void StatusBarSettingsActivity::settingsScreen(UiApp::ScreenType& screen, void* user) {
@@ -568,7 +580,11 @@ void StatusBarSettingsActivity::render(RenderLock&&) {
                             : view == View::Root ? tr(STR_STATUS_BARS)
                             : view == View::Top  ? tr(STR_TOP_STATUS_BAR)
                                                  : tr(STR_BOTTOM_STATUS_BAR);
-  const auto labels = mappedInput.mapLabels(mappedInput.withBackArrow(tr(STR_BACK)), tr(STR_SELECT), nullptr, nullptr);
+  const bool value = hasValueRow();
+  const bool toggle = hasToggleRow();
+  const auto labels = mappedInput.mapLabels(mappedInput.withBackArrow(tr(STR_BACK)), tr(STR_SELECT),
+                                            value ? (toggle ? tr(STR_OFF) : tr(STR_PREVIOUS_VALUE)) : nullptr,
+                                            value ? (toggle ? tr(STR_ON) : tr(STR_NEXT_VALUE)) : nullptr);
   const Rect header = settingsHeaderRect();
   const bool showHeaderStatus = view == View::Root;
   uiReady = false;

@@ -1374,12 +1374,12 @@ void HomeActivity::loop() {
 
     // Side buttons step through the covers, then the four menu tabs; front 3/4 do nothing.
     const int count = getMenuItemCount();
-    buttonNavigator.onNext([this, count] {
-      selectorIndex = ButtonNavigator::nextIndex(selectorIndex, count);
+    buttonNavigator.onNext([this, count](const bool repeat) {
+      selectorIndex = ButtonNavigator::nextIndex(selectorIndex, count, repeat);
       requestUpdate();
     });
-    buttonNavigator.onPrevious([this, count] {
-      selectorIndex = ButtonNavigator::previousIndex(selectorIndex, count);
+    buttonNavigator.onPrevious([this, count](const bool repeat) {
+      selectorIndex = ButtonNavigator::previousIndex(selectorIndex, count, repeat);
       requestUpdate();
     });
     return;
@@ -1853,8 +1853,10 @@ void HomeActivity::loop() {
         if (to < bookCount) lastCarouselBookIndex = to;
         requestUpdate();
       };
-      buttonNavigator.onNext([&] { step(ButtonNavigator::nextIndex(selectorIndex, stops)); });
-      buttonNavigator.onPrevious([&] { step(ButtonNavigator::previousIndex(selectorIndex, stops)); });
+      buttonNavigator.onNext(
+          [&](const bool repeat) { step(ButtonNavigator::nextIndex(selectorIndex, stops, repeat)); });
+      buttonNavigator.onPrevious(
+          [&](const bool repeat) { step(ButtonNavigator::previousIndex(selectorIndex, stops, repeat)); });
     }
   } else {
     const auto& metrics = UITheme::getInstance().getMetrics();
@@ -1897,12 +1899,12 @@ void HomeActivity::loop() {
     }
 
     const int menuCount = getMenuItemCount();
-    buttonNavigator.onNext([this, menuCount] {
-      selectorIndex = ButtonNavigator::nextIndex(selectorIndex, menuCount);
+    buttonNavigator.onNext([this, menuCount](const bool repeat) {
+      selectorIndex = ButtonNavigator::nextIndex(selectorIndex, menuCount, repeat);
       requestUpdate();
     });
-    buttonNavigator.onPrevious([this, menuCount] {
-      selectorIndex = ButtonNavigator::previousIndex(selectorIndex, menuCount);
+    buttonNavigator.onPrevious([this, menuCount](const bool repeat) {
+      selectorIndex = ButtonNavigator::previousIndex(selectorIndex, menuCount, repeat);
       requestUpdate();
     });
   }

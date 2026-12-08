@@ -7,6 +7,7 @@
 
 class ButtonNavigator final {
   using Callback = std::function<void()>;
+  using ListCallback = std::function<void(bool repeat)>;
   using Buttons = std::array<MappedInputManager::Button, 2>;
 
   const uint16_t continuousStartMs;
@@ -14,9 +15,12 @@ class ButtonNavigator final {
   uint32_t lastPressTime = 0;
   uint32_t lastContinuousNavTime = 0;
   bool hasRepeated = false;
+  bool nextPressed = false;
+  bool previousPressed = false;
   static const MappedInputManager* mappedInput;
 
   [[nodiscard]] bool shouldNavigateContinuously() const;
+  void onListNavigation(const Buttons& buttons, const ListCallback& callback, bool& pressed);
 
  public:
   explicit ButtonNavigator(const uint16_t continuousIntervalMs = 500, const uint16_t continuousStartMs = 500)
@@ -24,8 +28,8 @@ class ButtonNavigator final {
 
   static void setMappedInputManager(const MappedInputManager& mappedInputManager) { mappedInput = &mappedInputManager; }
 
-  void onNext(const Callback& callback);
-  void onPrevious(const Callback& callback);
+  void onNext(const ListCallback& callback);
+  void onPrevious(const ListCallback& callback);
   void onPressAndContinuous(const Buttons& buttons, const Callback& callback);
 
   void onNextPress(const Callback& callback);
@@ -40,8 +44,8 @@ class ButtonNavigator final {
   void onPreviousContinuous(const Callback& callback);
   void onContinuous(const Buttons& buttons, const Callback& callback);
 
-  [[nodiscard]] static int nextIndex(int currentIndex, int totalItems);
-  [[nodiscard]] static int previousIndex(int currentIndex, int totalItems);
+  [[nodiscard]] static int nextIndex(int currentIndex, int totalItems, bool repeat = false);
+  [[nodiscard]] static int previousIndex(int currentIndex, int totalItems, bool repeat = false);
 
   [[nodiscard]] static int nextPageIndex(int currentIndex, int totalItems, int itemsPerPage);
   [[nodiscard]] static int previousPageIndex(int currentIndex, int totalItems, int itemsPerPage);

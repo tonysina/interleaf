@@ -334,8 +334,12 @@ void FileBrowserActivity::loadFilesLocked() {
   FsHelpers::sortFileList(files);
 }
 
+bool FileBrowserActivity::hasDirectorySelectRow() const {
+  return mode == Mode::PickDirectory && !mappedInput.hasTouchHardware();
+}
+
 size_t FileBrowserActivity::entryCount() const {
-  return usingIndex && fileIndex ? fileIndex->totalCount() : files.size();
+  return (usingIndex && fileIndex ? fileIndex->totalCount() : files.size()) + hasDirectorySelectRow();
 }
 
 void FileBrowserActivity::clearIndexNameCache() {
@@ -346,6 +350,10 @@ void FileBrowserActivity::clearIndexNameCache() {
 }
 
 const char* FileBrowserActivity::entryNameAt(size_t row) {
+  if (hasDirectorySelectRow()) {
+    if (row == 0) return "";
+    --row;
+  }
   if (!usingIndex) {
     return files[row].c_str();
   }
@@ -739,25 +747,21 @@ bool FileBrowserActivity::isPinnedBootFavorite(const std::string& fullPath) cons
 
 void FileBrowserActivity::showFileActionMenu(const std::string& entry, bool ignoreInitialConfirmRelease) {
   const std::string fullPath = buildFullPath(basepath, entry);
-  std::vector<FileBrowserActionActivity::MenuItem> items = BookActions::buildBookActionItems(fullPath, false);
-  items.insert(items.begin(), {FileBrowserAction::Rename, StrId::STR_RENAME});
-
-  if (BookActions::canSendNearby(fullPath)) {
-    items.push_back({FileBrowserAction::SendNearby, StrId::STR_SEND_NEARBY_BOOK});
+  std::optional<FileBrowserActionActivity::MenuItem> sleepImageAction;
+  if (isSleepImageFile(entry)) {
+    const bool pinned = isPinnedSleepFavorite(fullPath);
+    sleepImageAction =
+        FileBrowserActionActivity::MenuItem{pinned ? FileBrowserAction::UnpinFavorite : FileBrowserAction::PinFavorite,
+                                            pinned ? StrId::STR_UNPIN_AS_FAVORITE : StrId::STR_PIN_AS_FAVORITE};
   }
+  auto items = BookActions::buildBookActionItems(fullPath, false, sleepImageAction);
+  items.insert(BookActions::isBookFile(fullPath) ? items.end() - 1 : items.begin(),
+               {FileBrowserAction::Rename, StrId::STR_RENAME});
 
-  const bool canPinFavorite = isSleepImageFile(entry);
-  if (canPinFavorite) {
-    items.push_back(
-        {isPinnedSleepFavorite(fullPath) ? FileBrowserAction::UnpinFavorite : FileBrowserAction::PinFavorite,
-         isPinnedSleepFavorite(fullPath) ? StrId::STR_UNPIN_AS_FAVORITE : StrId::STR_PIN_AS_FAVORITE});
-  }
-
-  const bool canPinBootFavorite = isBootImageFile(entry);
-  if (canPinBootFavorite) {
-    items.push_back(
-        {isPinnedBootFavorite(fullPath) ? FileBrowserAction::UnpinBootFavorite : FileBrowserAction::PinBootFavorite,
-         isPinnedBootFavorite(fullPath) ? StrId::STR_CLEAR_BOOT_SCREEN : StrId::STR_SET_AS_BOOT_SCREEN});
+  if (isBootImageFile(entry)) {
+    const bool pinned = isPinnedBootFavorite(fullPath);
+    items.insert(items.end() - 1, {pinned ? FileBrowserAction::UnpinBootFavorite : FileBrowserAction::PinBootFavorite,
+                                   pinned ? StrId::STR_CLEAR_BOOT_SCREEN : StrId::STR_SET_AS_BOOT_SCREEN});
   }
 
   startActivityForResult(
@@ -1124,6 +1128,10 @@ void FileBrowserActivity::activateSelected() {
     return;
   }
   if (entryCount() == 0) return;
+  if (hasDirectorySelectRow() && selectorIndex == 0) {
+    selectDirectory();
+    return;
+  }
 
   const std::string entry = entryNameAt(selectorIndex);
   const bool isDirectory = (entry.back() == '/');
@@ -1190,13 +1198,6 @@ void FileBrowserActivity::loop() {
     }
   }
 
-  // In directory-picker mode the fourth front button selects the folder shown
-  // in the path band; Confirm continues to descend into the highlighted child.
-  if (mode == Mode::PickDirectory && mappedInput.wasReleased(MappedInputManager::Button::Right)) {
-    selectDirectory();
-    return;
-  }
-
   // Long press BACK (1s+) toggles hidden files (Books mode only).
   // In firmware-pick mode we keep navigation simple: short Back = up dir / cancel.
   if (mode == Mode::Books && !longPressBackHandled && mappedInput.isPressed(MappedInputManager::Button::Back) &&
@@ -1212,10 +1213,10 @@ void FileBrowserActivity::loop() {
   }
 
   const int listSize = static_cast<int>(entryCount());
-  if (entryCount() > 0) {
+  if (listSize > 0 && mode == Mode::Books) {
     const std::string entry = entryNameAt(selectorIndex);
     const bool isDirectory = (entry.back() == '/');
-    if (mode == Mode::Books && !longPressConfirmHandled && mappedInput.isPressed(MappedInputManager::Button::Confirm) &&
+    if (!longPressConfirmHandled && mappedInput.isPressed(MappedInputManager::Button::Confirm) &&
         mappedInput.getHeldTime() >= GO_HOME_MS) {
       longPressConfirmHandled = true;
       if (isDirectory) {
@@ -1226,7 +1227,7 @@ void FileBrowserActivity::loop() {
       return;
     }
     // On a book file 4 = More... (Reading Stats is inside); 3 is blank, as on folders and other files.
-    if (mode == Mode::Books && mappedInput.wasReleased(MappedInputManager::Button::Right)) {
+    if (mappedInput.wasReleased(MappedInputManager::Button::Right)) {
       if (!isDirectory && BookActions::isBookFile(buildFullPath(basepath, entry))) {
         showFileSelection = true;
         showFileActionMenu(entry);
@@ -1548,6 +1549,13 @@ void FileBrowserActivity::buildListScreen(UiApp::ScreenType& screen) {
   items.reserve(drawCount);
   for (size_t i = 0; i < drawCount; i++) {
     const size_t entryIndex = static_cast<size_t>(topIndex) + i;
+    fui::ListItem item;
+    item.actionValue = static_cast<int16_t>(usesVirtualList ? entryIndex : i);
+    if (hasDirectorySelectRow() && entryIndex == 0) {
+      item.label = tr(STR_USE_THIS_FOLDER);
+      items.push_back(item);
+      continue;
+    }
     const std::string entry = entryNameAt(entryIndex);
     names[i] = getFileName(entry);
     if (SETTINGS.hideFileExtension == 0) values[i] = getFileExtension(entry);
@@ -1558,12 +1566,10 @@ void FileBrowserActivity::buildListScreen(UiApp::ScreenType& screen) {
     if ((entry.back() == '/' && isPreferredSleepFolder(fullPath)) || isPinnedSleepFavorite(fullPath)) {
       values[i] = values[i].empty() ? "*" : "* " + values[i];
     }
-    fui::ListItem item;
     item.label = names[i].c_str();
     if (!values[i].empty()) item.value = values[i].c_str();
     const UIIcon icon = isFinishedBook(entry, fullPath) ? UIIcon::BookCheck : UITheme::getFileIcon(entry);
     item.icon = listIconFor(icon, twoLineRows ? 32 : 24);
-    item.actionValue = static_cast<int16_t>(usesVirtualList ? entryIndex : i);
     items.push_back(item);
   }
 
@@ -1648,13 +1654,13 @@ void FileBrowserActivity::render(RenderLock&&) {
   // STR_SELECT instead. Directories in the same picker still descend, so keep STR_OPEN there.
   const bool selectingFirmwareFile =
       mode == Mode::PickFirmware && visibleEntries > 0 && std::string(entryNameAt(selectorIndex)).back() != '/';
-  const char* confirmLabel = visibleEntries == 0 ? "" : (selectingFirmwareFile ? tr(STR_SELECT) : tr(STR_OPEN));
+  const bool selectingDirectory = hasDirectorySelectRow() && selectorIndex == 0;
+  const char* confirmLabel =
+      visibleEntries == 0 ? "" : (selectingDirectory || selectingFirmwareFile ? tr(STR_SELECT) : tr(STR_OPEN));
   const char* selectedEntry = visibleEntries == 0 ? "" : entryNameAt(selectorIndex);
   const bool onBook = mode == Mode::Books && *selectedEntry && selectedEntry[strlen(selectedEntry) - 1] != '/' &&
                       BookActions::isBookFile(selectedEntry);
-  const auto labels =
-      mappedInput.mapLabels(backLabel, confirmLabel, nullptr,
-                            mode == Mode::PickDirectory ? tr(STR_SELECT) : (onBook ? tr(STR_MORE_MENU) : nullptr));
+  const auto labels = mappedInput.mapLabels(backLabel, confirmLabel, nullptr, onBook ? tr(STR_MORE_MENU) : nullptr);
   GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
 
   if (!mappedInput.hasTouch() && mode == Mode::Books && basepath == "/") {
@@ -1683,10 +1689,10 @@ size_t FileBrowserActivity::findEntry(const std::string& name) {
     std::string raw = name;
     if (!raw.empty() && raw.back() == '/') raw.pop_back();
     const size_t row = fileIndex->findRowByName(raw.c_str());
-    return row == SIZE_MAX ? 0 : row;
+    return row == SIZE_MAX ? 0 : row + hasDirectorySelectRow();
   }
 
   for (size_t i = 0; i < files.size(); i++)
-    if (files[i] == name) return i;
+    if (files[i] == name) return i + hasDirectorySelectRow();
   return 0;
 }

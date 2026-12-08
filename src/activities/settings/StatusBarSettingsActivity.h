@@ -61,7 +61,9 @@ class StatusBarSettingsActivity final : public Activity {
 #endif
 
   void handleSelection();
-  void openOptionPicker();
+  void openOptionPicker(int direction = 0);
+  bool hasValueRow() const;
+  bool hasToggleRow() const;
   void goBack();
   ReaderStatusBarPosition selectedPosition() const;
   void refreshItemCount();

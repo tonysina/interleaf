@@ -129,7 +129,7 @@ int main(int argc, char** argv) {
     if (frame.pressed) ++presses;
     if (frame.released) ++releases;
     if (strcmp(scenario, "slow-render") == 0) fakeNow += 350;
-    home.onNext([&] { ++homeMoves; });
+    home.onNext([&](bool) { ++homeMoves; });
     settings.onNextRelease([&] { ++settingMoves; });
     settings.onNextContinuous([&] { ++settingMoves; });
     if (longSide && shortcuts.tryUnlockSide(frame.timestamp, false, false, false, false,
@@ -156,7 +156,7 @@ int main(int argc, char** argv) {
   } else if (startupHeld) {
     assert(presses == 0 && releases == 1 && homeMoves == 0);
   } else if (longSide) {
-    assert(presses == 1 && releases == 1 && homeMoves == 2 && settingMoves == 1 && unlocked);
+    assert(presses == 1 && releases == 1 && homeMoves == 1 && settingMoves == 1 && unlocked);
   } else if (power) {
     assert(presses == 1 && releases == 1 && sawHeldPower);
   } else {

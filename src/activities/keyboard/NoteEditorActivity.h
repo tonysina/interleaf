@@ -60,7 +60,8 @@ class NoteEditorActivity final : public Activity {
   static int32_t advanceOf(void* ctx, uint32_t codepoint);
   // Keyboard layout: "" = US. False (and US) when the file cannot be read.
   bool loadLayout(const char* fileName);
-  void nextLayout();
+  void nextLayout() { stepLayout(0); }
+  void stepLayout(int direction);
   void showCounts();
 
   // Shortcut and menu actions.
@@ -69,9 +70,9 @@ class NoteEditorActivity final : public Activity {
   void openMenu() { openMenuAt(0); }
   void openMenuAt(int row);
   void openShortcuts();
-  void stepFontSize();
+  void stepFontSize(int direction);
   void setWritingMode(uint8_t mode);
-  void stepWritingMode() { setWritingMode(static_cast<uint8_t>((writingMode() + 1) % 3)); }
+  void stepWritingMode(int direction);
   void toggleTypewriter() { setWritingMode(writingMode() == 1 ? 0 : 1); }
   void togglePagination() { setWritingMode(writingMode() == 2 ? 0 : 2); }
   void toggleFocus();

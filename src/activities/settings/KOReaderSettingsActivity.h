@@ -51,5 +51,5 @@ class KOReaderSettingsActivity final : public Activity {
   void moveSelection(size_t next);
   void buildListScreen(UiApp::ScreenType& screen);
 
-  void handleSelection();
+  void handleSelection(int direction = 0);
 };

@@ -180,10 +180,10 @@ void NetworkModeSelectionActivity::loop() {
   }
 
   // Handle navigation
-  buttonNavigator.onNext([this] {
+  buttonNavigator.onNext([this](const bool repeat) {
     {
       RenderLock lock(*this);
-      selectedIndex = ButtonNavigator::nextIndex(selectedIndex, menuCount);
+      selectedIndex = ButtonNavigator::nextIndex(selectedIndex, menuCount, repeat);
       buttonSelectionActive = true;
       listNav.selected = listIndexForMenuIndex(selectedIndex);
       listNav.top = topIndex;
@@ -194,10 +194,10 @@ void NetworkModeSelectionActivity::loop() {
     requestUpdate();
   });
 
-  buttonNavigator.onPrevious([this] {
+  buttonNavigator.onPrevious([this](const bool repeat) {
     {
       RenderLock lock(*this);
-      selectedIndex = ButtonNavigator::previousIndex(selectedIndex, menuCount);
+      selectedIndex = ButtonNavigator::previousIndex(selectedIndex, menuCount, repeat);
       buttonSelectionActive = true;
       listNav.selected = listIndexForMenuIndex(selectedIndex);
       listNav.top = topIndex;

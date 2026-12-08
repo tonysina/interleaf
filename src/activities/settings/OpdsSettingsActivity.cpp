@@ -18,6 +18,7 @@
 #include "components/UiAppHelpers.h"
 #include "fontIds.h"
 #include "util/OpdsDownloadFolder.h"
+#include "util/SettingValue.h"
 
 namespace fui = freeink::ui;
 
@@ -108,6 +109,11 @@ void OpdsSettingsActivity::loop() {
     return;
   }
 
+  if (const int direction = settingValueDirection(mappedInput)) {
+    if (selectedIndex == 4 || selectedIndex == 5) handleSelection(direction);
+    return;
+  }
+
   const int menuItems = getMenuItemCount();
   const auto swipe = mappedInput.wasSwipe();
   if (swipe == MappedInputManager::SwipeDir::Up || swipe == MappedInputManager::SwipeDir::Down) {
@@ -116,14 +122,14 @@ void OpdsSettingsActivity::loop() {
     requestUpdate();
     return;
   }
-  buttonNavigator.onNext([this, menuItems] {
-    selectedIndex = (selectedIndex + 1) % menuItems;
+  buttonNavigator.onNext([this, menuItems](const bool repeat) {
+    selectedIndex = ButtonNavigator::nextIndex(selectedIndex, menuItems, repeat);
     topIndex = followListSelection(selectedIndex, topIndex, visibleRows, menuItems);
     requestUpdate();
   });
 
-  buttonNavigator.onPrevious([this, menuItems] {
-    selectedIndex = (selectedIndex + menuItems - 1) % menuItems;
+  buttonNavigator.onPrevious([this, menuItems](const bool repeat) {
+    selectedIndex = ButtonNavigator::previousIndex(selectedIndex, menuItems, repeat);
     topIndex = followListSelection(selectedIndex, topIndex, visibleRows, menuItems);
     requestUpdate();
   });
@@ -159,7 +165,7 @@ bool OpdsSettingsActivity::saveServer() {
   return success;
 }
 
-void OpdsSettingsActivity::handleSelection() {
+void OpdsSettingsActivity::handleSelection(const int direction) {
   // Each field edit is saved immediately so partially configured servers
   // survive navigation and power-loss scenarios.
   if (selectedIndex == 0) {
@@ -217,13 +223,18 @@ void OpdsSettingsActivity::handleSelection() {
                            handler);
   } else if (selectedIndex == 4) {
     const auto previous = editServer.filenameFormat;
-    editServer.filenameFormat = previous == OpdsFilenameFormat::AUTHOR_TITLE ? OpdsFilenameFormat::TITLE_AUTHOR
-                                                                             : OpdsFilenameFormat::AUTHOR_TITLE;
+    const int current = static_cast<int>(previous);
+    const int next = direction == 0 ? 1 - current : stepSettingValue(current, direction, 0, 1);
+    if (next == current) return;
+    editServer.filenameFormat = static_cast<OpdsFilenameFormat>(next);
     if (!saveServer()) editServer.filenameFormat = previous;
     requestUpdate();
   } else if (selectedIndex == 5) {
-    editServer.useServerFilename = !editServer.useServerFilename;
-    if (!saveServer()) editServer.useServerFilename = !editServer.useServerFilename;
+    const bool previous = editServer.useServerFilename;
+    const bool next = direction == 0 ? !previous : stepSettingValue(previous, direction, 0, 1) != 0;
+    if (next == previous) return;
+    editServer.useServerFilename = next;
+    if (!saveServer()) editServer.useServerFilename = previous;
     requestUpdate();
   } else if (selectedIndex == 6) {
     editDownloadFolder();
@@ -386,7 +397,13 @@ void OpdsSettingsActivity::render(RenderLock&&) {
   renderUiApp(app, uiTarget);
   uiReady = true;
 
-  const auto labels = mappedInput.mapLabels(mappedInput.withBackArrow(tr(STR_BACK)), tr(STR_SELECT), nullptr, nullptr);
+  const auto labels = mappedInput.mapLabels(mappedInput.withBackArrow(tr(STR_BACK)), tr(STR_SELECT),
+                                            selectedIndex == 4   ? tr(STR_PREVIOUS_VALUE)
+                                            : selectedIndex == 5 ? tr(STR_OFF)
+                                                                 : nullptr,
+                                            selectedIndex == 4   ? tr(STR_NEXT_VALUE)
+                                            : selectedIndex == 5 ? tr(STR_ON)
+                                                                 : nullptr);
   GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
 
   if (showFolderError) {

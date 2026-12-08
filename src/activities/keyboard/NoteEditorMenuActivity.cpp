@@ -7,19 +7,31 @@
 #include "components/TouchHeaderBackButton.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
+#include "util/SettingValue.h"
 
 void NoteEditorMenuActivity::onEnter() {
   Activity::onEnter();
   popup_.setDismissOnOutsideTouchDown(true);
-  popup_.show(tr(STR_MENU), labels_, selected_, [this](const int index) {
-    chosen_ = true;
-    setResult(FileBrowserActionResult{index});
-    finish();
-  });
+  popup_.show(tr(STR_MENU), labels_, selected_, [this](const int index) { choose(index, 0); });
   requestUpdate();
 }
 
+void NoteEditorMenuActivity::choose(const int index, const int direction) {
+  chosen_ = true;
+  setResult(NoteEditorMenuResult{index, direction});
+  finish();
+}
+
+bool NoteEditorMenuActivity::isValueRow() const {
+  const int row = popup_.selectedOption();
+  return row == RowWritingMode || row == RowFocus || row == RowFontSize || row == RowLayout;
+}
+
 void NoteEditorMenuActivity::loop() {
+  if (const int direction = settingValueDirection(mappedInput); direction && isValueRow()) {
+    choose(popup_.selectedOption(), direction);
+    return;
+  }
   popup_.handleInput(mappedInput, [this] { requestUpdate(); });
   if (!popup_.isActive() && !chosen_) {
     ActivityResult result;
@@ -29,7 +41,12 @@ void NoteEditorMenuActivity::loop() {
   }
 }
 
-void NoteEditorMenuActivity::render(RenderLock&&) { popup_.processRender(renderer, mappedInput); }
+void NoteEditorMenuActivity::render(RenderLock&&) {
+  const bool value = isValueRow();
+  const bool toggle = popup_.selectedOption() == RowFocus;
+  popup_.processRender(renderer, mappedInput, value ? (toggle ? tr(STR_OFF) : tr(STR_PREVIOUS_VALUE)) : nullptr,
+                       value ? (toggle ? tr(STR_ON) : tr(STR_NEXT_VALUE)) : nullptr);
+}
 
 void NoteShortcutsActivity::onEnter() {
   Activity::onEnter();

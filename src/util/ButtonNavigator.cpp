@@ -2,14 +2,26 @@
 
 const MappedInputManager* ButtonNavigator::mappedInput = nullptr;
 
-void ButtonNavigator::onNext(const Callback& callback) {
-  onNextPress(callback);
-  onNextContinuous(callback);
+void ButtonNavigator::onNext(const ListCallback& callback) {
+  onListNavigation(getNextButtons(), callback, nextPressed);
 }
 
-void ButtonNavigator::onPrevious(const Callback& callback) {
-  onPreviousPress(callback);
-  onPreviousContinuous(callback);
+void ButtonNavigator::onPrevious(const ListCallback& callback) {
+  onListNavigation(getPreviousButtons(), callback, previousPressed);
+}
+
+void ButtonNavigator::onListNavigation(const Buttons& buttons, const ListCallback& callback, bool& pressed) {
+  if (!mappedInput) return;
+  const auto button = buttons.front();
+  if (mappedInput->wasPressed(button)) pressed = true;
+  // A side button already held when a screen starts has no tap to complete.
+  if (!pressed) return;
+  if (mappedInput->wasReleased(button)) {
+    pressed = false;
+    onRelease(buttons, [&] { callback(false); });
+    return;
+  }
+  onContinuous(buttons, [&] { callback(true); });
 }
 
 void ButtonNavigator::onPressAndContinuous(const Buttons& buttons, const Callback& callback) {
@@ -87,17 +99,17 @@ bool ButtonNavigator::shouldNavigateContinuously() const {
   return buttonHeldLongEnough && navigationIntervalElapsed;
 }
 
-int ButtonNavigator::nextIndex(const int currentIndex, const int totalItems) {
+int ButtonNavigator::nextIndex(const int currentIndex, const int totalItems, const bool repeat) {
   if (totalItems <= 0) return 0;
 
-  // Calculate the next index with wrap-around
+  if (repeat) return std::min(currentIndex + 1, totalItems - 1);
   return (currentIndex + 1) % totalItems;
 }
 
-int ButtonNavigator::previousIndex(const int currentIndex, const int totalItems) {
+int ButtonNavigator::previousIndex(const int currentIndex, const int totalItems, const bool repeat) {
   if (totalItems <= 0) return 0;
 
-  // Calculate the previous index with wrap-around
+  if (repeat) return std::max(currentIndex - 1, 0);
   return (currentIndex + totalItems - 1) % totalItems;
 }
 
@@ -106,7 +118,7 @@ int ButtonNavigator::nextPageIndex(const int currentIndex, const int totalItems,
 
   // When items fit on one page, use index navigation instead
   if (totalItems <= itemsPerPage) {
-    return nextIndex(currentIndex, totalItems);
+    return nextIndex(currentIndex, totalItems, true);
   }
 
   const int lastPageIndex = (totalItems - 1) / itemsPerPage;
@@ -116,7 +128,7 @@ int ButtonNavigator::nextPageIndex(const int currentIndex, const int totalItems,
     return (currentPageIndex + 1) * itemsPerPage;
   }
 
-  return 0;
+  return totalItems - 1;
 }
 
 int ButtonNavigator::previousPageIndex(const int currentIndex, const int totalItems, const int itemsPerPage) {
@@ -124,15 +136,14 @@ int ButtonNavigator::previousPageIndex(const int currentIndex, const int totalIt
 
   // When items fit on one page, use index navigation instead
   if (totalItems <= itemsPerPage) {
-    return previousIndex(currentIndex, totalItems);
+    return previousIndex(currentIndex, totalItems, true);
   }
 
-  const int lastPageIndex = (totalItems - 1) / itemsPerPage;
   const int currentPageIndex = currentIndex / itemsPerPage;
 
   if (currentPageIndex > 0) {
     return (currentPageIndex - 1) * itemsPerPage;
   }
 
-  return lastPageIndex * itemsPerPage;
+  return 0;
 }

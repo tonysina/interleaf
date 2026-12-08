@@ -186,6 +186,7 @@ void AssetDownloadActivity::showError(StrId error, Pending next) {
           ? OptionPopup::Note(tr(STR_ASSET_USE), tr(STR_HYPHENATION_APPLY_HINT))
           : OptionPopup::Note(error == StrId::STR_ASSET_CURRENT ? tr(STR_INSTALLED) : tr(STR_DOWNLOAD),
                               I18N.get(error)));
+  if (decision) popup_.setConfirmationActionIndex(1);
   popup_.setCancelCallback([this, next, decision, cancelledNext] { pending_ = decision ? cancelledNext : next; });
   requestUpdate();
 }
@@ -311,6 +312,7 @@ void AssetDownloadActivity::confirmOverwrite() {
         pending_ = index == 1 ? Pending::Download : Pending::Exit;
       },
       OptionPopup::Note(tr(STR_DOWNLOAD), tr(STR_ASSET_OVERWRITE_HINT)));
+  popup_.setConfirmationActionIndex(1);
   popup_.setCancelCallback([this] { pending_ = Pending::Exit; });
   requestUpdate();
 }

@@ -35,7 +35,6 @@ enum class FileBrowserAction : int {
   SyncProgress = 22,
   // 23-26 were the Notes Keyboard tab menu (now front buttons 2/3).
   NoteSelect = 27,  // Notes tab note menu: enter selection mode (Delete reuses the value above)
-  NoteCancel = 28,
 };
 
 class FileBrowserActionActivity final : public Activity {

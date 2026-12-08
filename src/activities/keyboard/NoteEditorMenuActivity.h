@@ -9,12 +9,14 @@
 #include "components/OptionPopup.h"
 
 // The notes editor's menu: the house option popup over the editor, rows with their current value
-// ("Font Size: Medium"). Select returns the row index (FileBrowserActionResult::action); Back (or Esc on the
+// ("Font Size: Medium"). Select returns the row index; Back (or Esc on the
 // Bluetooth keyboard, through keyboardbridge) cancels. A value row is stepped by the editor, which then opens
 // the menu again on the same row: requiresFreshBackdrop() makes the editor redraw first, so the popup sits on
 // the text in its new font.
 class NoteEditorMenuActivity final : public Activity {
  public:
+  enum Row { RowWritingMode, RowFocus, RowFontSize, RowWordCount, RowLayout, RowShortcuts, RowRename };
+
   NoteEditorMenuActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, std::vector<std::string> labels,
                          int selected)
       : Activity("NoteEditorMenu", renderer, mappedInput), labels_(std::move(labels)), selected_(selected) {}
@@ -29,6 +31,8 @@ class NoteEditorMenuActivity final : public Activity {
   int selected_;
   OptionPopup popup_;
   bool chosen_ = false;
+  bool isValueRow() const;
+  void choose(int index, int direction);
 };
 
 // Read-only list of the editor's keys. Back (or Esc) closes it.

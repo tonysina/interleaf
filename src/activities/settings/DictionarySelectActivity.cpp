@@ -183,13 +183,17 @@ bool DictionarySelectActivity::rowIsDisabled(int index) const {
   return effectiveFolderForIndex(index) == currentEffectiveDictPath;
 }
 
-int DictionarySelectActivity::firstSelectableIndexFrom(int start) const {
+int DictionarySelectActivity::firstSelectableIndexFrom(int start, const bool forward, const bool repeat) const {
   if (totalItems <= 0) return 0;
-  for (int offset = 0; offset < totalItems; offset++) {
-    const int idx = (start + offset) % totalItems;
-    if (!rowIsDisabled(idx)) return idx;
+  int index = start;
+  for (int checked = 0; checked < totalItems; ++checked) {
+    if (!rowIsDisabled(index)) return index;
+    const int next = forward ? ButtonNavigator::nextIndex(index, totalItems, repeat)
+                             : ButtonNavigator::previousIndex(index, totalItems, repeat);
+    if (next == index) break;
+    index = next;
   }
-  return start;
+  return repeat ? selectedIndex : start;
 }
 
 const char* DictionarySelectActivity::nameForIndex(int index) const {
@@ -305,30 +309,19 @@ void DictionarySelectActivity::loop() {
     return;
   }
 
-  const auto moveForward = [this](const int next) {
-    selectedIndex = firstSelectableIndexFrom(next);
-    topIndex = followListSelection(selectedIndex, topIndex, visibleRows, totalItems);
-    requestUpdate();
-  };
-  const auto moveBackward = [this](int next) {
-    if (totalItems > 0) {
-      for (int offset = 0; offset < totalItems && rowIsDisabled(next); offset++) {
-        next = ButtonNavigator::previousIndex(next, totalItems);
-      }
-    }
-    selectedIndex = next;
+  const auto move = [this](const int next, const bool forward, const bool repeat) {
+    selectedIndex = firstSelectableIndexFrom(next, forward, repeat);
     topIndex = followListSelection(selectedIndex, topIndex, visibleRows, totalItems);
     requestUpdate();
   };
   buttonNavigator.onNextRelease(
-      [this, &moveForward] { moveForward(ButtonNavigator::nextIndex(selectedIndex, totalItems)); });
+      [this, &move] { move(ButtonNavigator::nextIndex(selectedIndex, totalItems), true, false); });
   buttonNavigator.onPreviousRelease(
-      [this, &moveBackward] { moveBackward(ButtonNavigator::previousIndex(selectedIndex, totalItems)); });
+      [this, &move] { move(ButtonNavigator::previousIndex(selectedIndex, totalItems), false, false); });
   buttonNavigator.onNextContinuous(
-      [this, &moveForward] { moveForward(ButtonNavigator::nextPageIndex(selectedIndex, totalItems, visibleRows)); });
-  buttonNavigator.onPreviousContinuous([this, &moveBackward] {
-    moveBackward(ButtonNavigator::previousPageIndex(selectedIndex, totalItems, visibleRows));
-  });
+      [this, &move] { move(ButtonNavigator::nextPageIndex(selectedIndex, totalItems, visibleRows), true, true); });
+  buttonNavigator.onPreviousContinuous(
+      [this, &move] { move(ButtonNavigator::previousPageIndex(selectedIndex, totalItems, visibleRows), false, true); });
 }
 
 // ---------------------------------------------------------------------------

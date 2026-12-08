@@ -151,14 +151,14 @@ void XtcReaderMenuActivity::loop() {
     return;
   }
 
-  buttonNavigator.onNext([this] {
-    selectedIndex = ButtonNavigator::nextIndex(selectedIndex, static_cast<int>(items.size()));
+  buttonNavigator.onNext([this](const bool repeat) {
+    selectedIndex = ButtonNavigator::nextIndex(selectedIndex, static_cast<int>(items.size()), repeat);
     topIndex = followListSelection(selectedIndex, topIndex, visibleRows, static_cast<int>(items.size()));
     requestUpdate();
   });
 
-  buttonNavigator.onPrevious([this] {
-    selectedIndex = ButtonNavigator::previousIndex(selectedIndex, static_cast<int>(items.size()));
+  buttonNavigator.onPrevious([this](const bool repeat) {
+    selectedIndex = ButtonNavigator::previousIndex(selectedIndex, static_cast<int>(items.size()), repeat);
     topIndex = followListSelection(selectedIndex, topIndex, visibleRows, static_cast<int>(items.size()));
     requestUpdate();
   });

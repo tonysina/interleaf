@@ -1,5 +1,7 @@
 #pragma once
 
+#include <algorithm>
+
 #include "MappedInputManager.h"
 
 class ButtonNavigator {
@@ -24,8 +26,14 @@ class ButtonNavigator {
   void onNextContinuous(Callback&&) {}
   static int previousPageIndex(int index, int total, int) { return previousIndex(index, total); }
   static int nextPageIndex(int index, int total, int) { return nextIndex(index, total); }
-  static int previousIndex(int index, int total) { return total > 0 ? (index + total - 1) % total : 0; }
-  static int nextIndex(int index, int total) { return total > 0 ? (index + 1) % total : 0; }
+  static int previousIndex(int index, int total, bool repeat = false) {
+    if (total <= 0) return 0;
+    return repeat ? std::max(0, index - 1) : (index + total - 1) % total;
+  }
+  static int nextIndex(int index, int total, bool repeat = false) {
+    if (total <= 0) return 0;
+    return repeat ? std::min(total - 1, index + 1) : (index + 1) % total;
+  }
   static void injectNextRelease() { nextRelease = true; }
 
  private:

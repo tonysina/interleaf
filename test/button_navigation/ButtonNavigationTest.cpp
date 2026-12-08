@@ -35,6 +35,9 @@ int main(int argc, char** argv) {
   assert(argc == 2);
   const char* scenario = argv[1];
   const bool releaseNavigation = strcmp(scenario, "release-navigation") == 0;
+  const bool explicitButtons = strcmp(scenario, "explicit-buttons") == 0;
+  const bool pressOnly = strcmp(scenario, "press-only") == 0;
+  const bool tapOnRelease = !explicitButtons && !pressOnly;
   const bool hold = strcmp(scenario, "hold") == 0 || strcmp(scenario, "release-hold") == 0 ||
                     strcmp(scenario, "custom-repeat") == 0 || strcmp(scenario, "timer-wrap") == 0 ||
                     strcmp(scenario, "repeat-at-zero") == 0 || strcmp(scenario, "release-at-zero") == 0;
@@ -72,6 +75,8 @@ int main(int argc, char** argv) {
     delay(600);
   }
   int calls = 0;
+  constexpr int rowCount = 4;
+  int selected = previous ? 0 : rowCount - 1;
   const auto callback = [&] {
     ++calls;
     if (strcmp(scenario, "slow-callback") == 0) delay(600);
@@ -80,16 +85,22 @@ int main(int argc, char** argv) {
     if (releaseNavigation || releaseHold) {
       navigator.onNextRelease(callback);
       navigator.onNextContinuous(callback);
-    } else if (strcmp(scenario, "press-only") == 0)
+    } else if (pressOnly)
       navigator.onNextPress(callback);  // Dashboard's menu path.
     else if (previous)
-      navigator.onPrevious(callback);
-    else if (strcmp(scenario, "explicit-buttons") == 0)
+      navigator.onPrevious([&](const bool repeat) {
+        selected = ButtonNavigator::previousIndex(selected, rowCount, repeat);
+        callback();
+      });
+    else if (explicitButtons)
       navigator.onPressAndContinuous({MappedInputManager::Button::Down}, callback);
     else
-      navigator.onNext(callback);  // Lyra's Home path.
+      navigator.onNext([&](const bool repeat) {
+        selected = ButtonNavigator::nextIndex(selected, rowCount, repeat);
+        callback();
+      });
   };
-  const int firstCalls = releaseNavigation || releaseHold ? 0 : 1;
+  const int firstCalls = tapOnRelease ? 0 : 1;
   navigate();
   std::printf("%s %s: first dispatch produced %d action(s)\n", BoardConfig::ACTIVE.name, scenario, calls);
   std::fflush(stdout);
@@ -99,7 +110,7 @@ int main(int argc, char** argv) {
   delay(10);
   sample(input);
   navigate();
-  assert(calls == (releaseNavigation ? 1 : firstCalls));
+  assert(calls == (!hold && tapOnRelease ? 1 : firstCalls));
   if (hold) {
     // A real hold still repeats, with independently configured start/interval.
     fakeNow = receivedAt + startMs;
@@ -135,13 +146,19 @@ int main(int argc, char** argv) {
   sample(input);
   navigate();
   assert(calls == (hold ? firstCalls + 2 : 1));
+  if (!releaseNavigation && !releaseHold && !pressOnly && !explicitButtons) {
+    assert(selected == (hold || previous ? rowCount - 1 : 0));
+    assert(ButtonNavigator::previousIndex(0, rowCount, true) == 0);
+    assert(ButtonNavigator::nextPageIndex(rowCount - 1, rowCount, 2) == rowCount - 1);
+    assert(ButtonNavigator::previousPageIndex(0, rowCount, 2) == 0);
+  }
   if (strcmp(scenario, "rapid-taps") == 0) {
     for (int tap = 0; tap < 5; ++tap) {
       delay(20);
       setButton(button, true);
       sample(input);
       navigate();
-      assert(calls == tap + 2);
+      assert(calls == tap + 1);
       delay(20);
       setButton(button, false);
       sample(input);
