@@ -581,10 +581,9 @@ void StatusBarSettingsActivity::render(RenderLock&&) {
                             : view == View::Top  ? tr(STR_TOP_STATUS_BAR)
                                                  : tr(STR_BOTTOM_STATUS_BAR);
   const bool value = hasValueRow();
-  const bool toggle = hasToggleRow();
-  const auto labels = mappedInput.mapLabels(mappedInput.withBackArrow(tr(STR_BACK)), tr(STR_SELECT),
-                                            value ? (toggle ? tr(STR_OFF) : tr(STR_PREVIOUS_VALUE)) : nullptr,
-                                            value ? (toggle ? tr(STR_ON) : tr(STR_NEXT_VALUE)) : nullptr);
+  const auto labels =
+      mappedInput.mapLabels(mappedInput.withBackArrow(tr(STR_BACK)), tr(STR_SELECT),
+                            value ? tr(STR_PREVIOUS_VALUE) : nullptr, value ? tr(STR_NEXT_VALUE) : nullptr);
   const Rect header = settingsHeaderRect();
   const bool showHeaderStatus = view == View::Root;
   uiReady = false;

@@ -48,6 +48,7 @@
 #include "util/FontFamilyLabel.h"
 #include "util/ImageDisplayMode.h"
 #include "util/ReaderBookProgress.h"
+#include "util/SettingValue.h"
 
 namespace fui = freeink::ui;
 
@@ -1691,8 +1692,8 @@ bool EpubReaderDrawerActivity::rowStepsInPlace(const RowId row) const {
   }
 }
 
-// Buttons 3/4 on a value row (option C): previous / next value in place, stopping at the ends. A choice reuses the
-// row's option list without showing it; a switch is OFF on 3, ON on 4.
+// Buttons 3/4 on a value row (option C): previous / next value in place, wrapping at either end. A choice reuses the
+// row's option list without showing it; a switch flips on either button.
 void EpubReaderDrawerActivity::stepSelectedRow(const int direction) {
   if (state.pane != ReaderDrawerPane::Root && state.pane != ReaderDrawerPane::ReaderFont &&
       state.pane != ReaderDrawerPane::DictionaryFont)
@@ -1701,12 +1702,8 @@ void EpubReaderDrawerActivity::stepSelectedRow(const int direction) {
   if (state.selectedIndex < 0 || state.selectedIndex >= static_cast<int>(rows.size())) return;
   const RowId row = rows[static_cast<size_t>(state.selectedIndex)];
   if (!rowStepsInPlace(row)) return;
-  if (rowIsToggle(row)) {
-    if (rowToggleValue(row) != (direction > 0)) activateRow(row);
-    return;
-  }
-  if (row == RowId::IndexingMethod) {  // two values; activateRow flips it
-    if ((draft.indexingMethod != 0) != (direction > 0)) activateRow(row);
+  if (rowIsToggle(row) || row == RowId::IndexingMethod) {  // two values, wrapping: either button flips it
+    activateRow(row);
     return;
   }
   const ReaderDrawerPane pane = state.pane;
@@ -1714,8 +1711,9 @@ void EpubReaderDrawerActivity::stepSelectedRow(const int direction) {
   const int16_t paneTop = state.paneTopIndex;
   showEnumOptions(row);
   if (state.pane != ReaderDrawerPane::EnumOptions) return;
-  const int target = enumOptionSelectedIndex + direction;
-  if (target >= 0 && target < static_cast<int>(enumOptionValues.size())) {
+  const int target =
+      stepSettingValue(enumOptionSelectedIndex, direction, 0, static_cast<int>(enumOptionValues.size()) - 1);
+  if (!enumOptionValues.empty()) {
     previewedEnumOptionIndex = static_cast<int16_t>(target);  // apply now: no separate preview press
     selectEnumOption(target);
     LOG_DBG("ERD", "Stepped %s to %s", rowLabel(row), enumOptionLabels[static_cast<size_t>(target)].c_str());
@@ -2439,33 +2437,41 @@ void EpubReaderDrawerActivity::adjustActiveSlider(const int delta) {
   }
 }
 
-void EpubReaderDrawerActivity::adjustButtonSlider(const int delta) {
+// A press wraps past either end of the value; a hold (repeat) stops there (stepSettingValue).
+void EpubReaderDrawerActivity::adjustButtonSlider(const int delta, const bool hold) {
+  const int direction = delta < 0 ? -1 : 1;
+  const int step = std::abs(delta);
+  const auto stepped = [&](const int current, const int min, const int max) {
+    return stepSettingValue(current, direction, min, max, step, hold);
+  };
   bool changed = false;
   if (state.pane == ReaderDrawerPane::CharacterSpacing) {
-    const uint8_t previous = draft.characterSpacing;
-    adjustActiveSlider(delta);
-    changed = previous != draft.characterSpacing;
+    const uint8_t value =
+        static_cast<uint8_t>(stepped(draft.characterSpacing, 0, CrossPointSettings::MAX_CHARACTER_SPACING));
+    changed = value != draft.characterSpacing;
+    draft.characterSpacing = value;
   } else if (state.pane == ReaderDrawerPane::Spacing) {
     if (buttonSliderState.focus == 0) {
-      const uint8_t value = CrossPointSettings::clampedLineHeightPercent(static_cast<uint8_t>(
-          std::clamp<int>(draft.lineHeightPercent + delta, CrossPointSettings::MIN_LINE_HEIGHT_PERCENT,
-                          CrossPointSettings::MAX_LINE_HEIGHT_PERCENT)));
+      const uint8_t value = CrossPointSettings::clampedLineHeightPercent(
+          static_cast<uint8_t>(stepped(draft.lineHeightPercent, CrossPointSettings::MIN_LINE_HEIGHT_PERCENT,
+                                       CrossPointSettings::MAX_LINE_HEIGHT_PERCENT)));
       changed = value != draft.lineHeightPercent;
       draft.lineHeightPercent = value;
     } else {
-      const uint8_t value = WordSpacing::fromLevel(WordSpacing::level(draft.wordSpacing) + delta);
+      const uint8_t value = WordSpacing::fromLevel(
+          stepped(WordSpacing::level(draft.wordSpacing), WordSpacing::MIN_LEVEL, WordSpacing::MAX_LEVEL));
       changed = value != draft.wordSpacing;
       draft.wordSpacing = value;
     }
   } else if (state.pane == ReaderDrawerPane::Margins) {
     uint8_t& target = buttonSliderState.focus == 0 ? draft.screenMarginVertical : draft.screenMarginHorizontal;
     const uint8_t value = static_cast<uint8_t>(
-        std::clamp<int>(target + delta, CrossPointSettings::MIN_SCREEN_MARGIN, CrossPointSettings::MAX_SCREEN_MARGIN));
+        stepped(target, CrossPointSettings::MIN_SCREEN_MARGIN, CrossPointSettings::MAX_SCREEN_MARGIN));
     changed = value != target;
     target = value;
   } else if (state.pane == ReaderDrawerPane::AutoPageTurn) {
-    autoPageTurnIntervalSeconds = static_cast<uint16_t>(std::clamp<int>(
-        autoPageTurnIntervalSeconds + delta, READER_AUTO_PAGE_TURN_MIN_SECONDS, READER_AUTO_PAGE_TURN_MAX_SECONDS));
+    autoPageTurnIntervalSeconds = static_cast<uint16_t>(
+        stepped(autoPageTurnIntervalSeconds, READER_AUTO_PAGE_TURN_MIN_SECONDS, READER_AUTO_PAGE_TURN_MAX_SECONDS));
   }
   if (changed) markSettingChanged(ReaderSettingsChangeMask::Preview | ReaderSettingsChangeMask::Relayout);
 }
@@ -2870,14 +2876,20 @@ void EpubReaderDrawerActivity::loop() {
       completeAutoPageTurnSelection();
       return;
     }
-    const auto adjust = [this](const int delta) {
-      adjustButtonSlider(delta);
-      requestUpdate();
+    const auto adjust = [this](const MappedInputManager::Button button, const int delta) {
+      buttonNavigator.onPress({button, button}, [&] {
+        adjustButtonSlider(delta);
+        requestUpdate();
+      });
+      buttonNavigator.onContinuous({button, button}, [&] {
+        adjustButtonSlider(delta, true);
+        requestUpdate();
+      });
     };
-    buttonNavigator.onPressAndContinuous({MappedInputManager::Button::Left}, [&] { adjust(-1); });
-    buttonNavigator.onPressAndContinuous({MappedInputManager::Button::Right}, [&] { adjust(1); });
-    buttonNavigator.onPressAndContinuous({mappedInput.sliderIncreaseButton()}, [&] { adjust(5); });
-    buttonNavigator.onPressAndContinuous({mappedInput.sliderDecreaseButton()}, [&] { adjust(-5); });
+    adjust(MappedInputManager::Button::Left, -1);
+    adjust(MappedInputManager::Button::Right, 1);
+    adjust(mappedInput.sliderIncreaseButton(), 5);
+    adjust(mappedInput.sliderDecreaseButton(), -5);
     return;
   }
   if (!mappedInput.hasTouchHardware() && readerDrawerStepChangesSettings(state.pane)) {
@@ -2896,7 +2908,7 @@ void EpubReaderDrawerActivity::loop() {
       buttonNavigator.onContinuous({button, button}, [this, input, delta] {
         const auto action = readerButtonSliderInput(buttonSliderState, input);
         if (action == ReaderButtonSliderAction::Increase || action == ReaderButtonSliderAction::Decrease)
-          adjustButtonSlider(delta);
+          adjustButtonSlider(delta, true);
       });
       if (mappedInput.wasReleased(button)) requestUpdate();
     };
@@ -3005,9 +3017,8 @@ void EpubReaderDrawerActivity::render(RenderLock&&) {
          state.pane == ReaderDrawerPane::DictionaryFont) &&
         state.selectedIndex >= 0 && state.selectedIndex < static_cast<int>(rows.size()) &&
         rowStepsInPlace(rows[static_cast<size_t>(state.selectedIndex)])) {
-      const bool toggle = rowIsToggle(rows[static_cast<size_t>(state.selectedIndex)]);
-      previousLabel = toggle ? tr(STR_OFF) : tr(STR_PREVIOUS_VALUE);
-      nextLabel = toggle ? tr(STR_ON) : tr(STR_NEXT_VALUE);
+      previousLabel = tr(STR_PREVIOUS_VALUE);
+      nextLabel = tr(STR_NEXT_VALUE);
     }
     if (state.pane == ReaderDrawerPane::Percent && percentKeypadActive) {
       previousLabel = tr(STR_DIR_LEFT);

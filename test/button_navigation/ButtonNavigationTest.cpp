@@ -1,11 +1,18 @@
 #include <BoardConfig.h>
 #include <InputManager.h>
 #include <util/ButtonNavigator.h>
+#include <util/SettingValue.h>
 
 #include <algorithm>
 #include <cassert>
 #include <cstdio>
 #include <cstring>
+
+// Value steps: a press wraps (Yes, No, N/A: 3 on Yes -> N/A), a hold stops at the end.
+static_assert(stepSettingValue(0, -1, 0, 2) == 2 && stepSettingValue(2, 1, 0, 2) == 0);
+static_assert(stepSettingValue(1, 1, 0, 2) == 2 && stepSettingValue(1, 1, 0, 1) == 0);
+static_assert(stepSettingValue(40, 1, 10, 40, 5) == 10 && stepSettingValue(10, -1, 10, 40, 5) == 40);
+static_assert(stepSettingValue(2, 1, 0, 2, 1, true) == 2 && stepSettingValue(38, 1, 10, 40, 5, true) == 40);
 
 namespace {
 void setButton(const uint8_t button, const bool pressed) {

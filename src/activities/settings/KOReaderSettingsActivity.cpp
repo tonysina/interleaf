@@ -524,12 +524,8 @@ void KOReaderSettingsActivity::render(RenderLock&&) {
 
   const auto value = valueRow(static_cast<int>(selectedIndex));
   const auto labels = mappedInput.mapLabels(mappedInput.withBackArrow(tr(STR_BACK)), tr(STR_SELECT),
-                                            value == ValueRow::Choice   ? tr(STR_PREVIOUS_VALUE)
-                                            : value == ValueRow::Toggle ? tr(STR_OFF)
-                                                                        : nullptr,
-                                            value == ValueRow::Choice   ? tr(STR_NEXT_VALUE)
-                                            : value == ValueRow::Toggle ? tr(STR_ON)
-                                                                        : nullptr);
+                                            value != ValueRow::None ? tr(STR_PREVIOUS_VALUE) : nullptr,
+                                            value != ValueRow::None ? tr(STR_NEXT_VALUE) : nullptr);
   GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
 
   if (optionPopup.processRender(renderer, mappedInput)) return;

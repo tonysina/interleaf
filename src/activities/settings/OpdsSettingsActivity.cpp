@@ -398,12 +398,8 @@ void OpdsSettingsActivity::render(RenderLock&&) {
   uiReady = true;
 
   const auto labels = mappedInput.mapLabels(mappedInput.withBackArrow(tr(STR_BACK)), tr(STR_SELECT),
-                                            selectedIndex == 4   ? tr(STR_PREVIOUS_VALUE)
-                                            : selectedIndex == 5 ? tr(STR_OFF)
-                                                                 : nullptr,
-                                            selectedIndex == 4   ? tr(STR_NEXT_VALUE)
-                                            : selectedIndex == 5 ? tr(STR_ON)
-                                                                 : nullptr);
+                                            selectedIndex == 4 || selectedIndex == 5 ? tr(STR_PREVIOUS_VALUE) : nullptr,
+                                            selectedIndex == 4 || selectedIndex == 5 ? tr(STR_NEXT_VALUE) : nullptr);
   GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
 
   if (showFolderError) {

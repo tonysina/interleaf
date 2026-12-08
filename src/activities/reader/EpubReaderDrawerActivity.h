@@ -279,7 +279,7 @@ class EpubReaderDrawerActivity final : public Activity {
   void notifyDictionaryFontChanged();
   void toggleSetting(RowId row);
   void adjustActiveSlider(int delta);
-  void adjustButtonSlider(int direction);
+  void adjustButtonSlider(int delta, bool hold = false);
   void setActiveSliderPermille(int16_t permille);
   void appendKeypadDigit(char digit);
   void appendKeypadDecimalPoint();

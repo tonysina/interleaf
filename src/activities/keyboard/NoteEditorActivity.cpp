@@ -415,10 +415,7 @@ void NoteEditorActivity::openMenuAt(const int row) {
         openMenuAt(RowWritingMode);
         break;
       case RowFocus:
-        if (choice->direction == 0 ||
-            stepSettingValue(!!SETTINGS.noteFocusMode, choice->direction, 0, 1) != !!SETTINGS.noteFocusMode) {
-          toggleFocus();
-        }
+        toggleFocus();  // a switch: 2, 3 and 4 all flip it (value steps wrap)
         openMenuAt(RowFocus);
         break;
       case RowFontSize:

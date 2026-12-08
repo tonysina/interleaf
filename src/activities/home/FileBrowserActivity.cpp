@@ -1552,7 +1552,9 @@ void FileBrowserActivity::buildListScreen(UiApp::ScreenType& screen) {
     fui::ListItem item;
     item.actionValue = static_cast<int16_t>(usesVirtualList ? entryIndex : i);
     if (hasDirectorySelectRow() && entryIndex == 0) {
-      item.label = tr(STR_USE_THIS_FOLDER);
+      // Name the folder this row picks; the list truncates a long path, the band below shows it whole.
+      names[i] = std::string(tr(STR_USE_THIS_FOLDER)) + " (" + normalizeDirectoryPath(basepath) + ")";
+      item.label = names[i].c_str();
       items.push_back(item);
       continue;
     }

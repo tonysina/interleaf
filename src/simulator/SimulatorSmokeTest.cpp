@@ -4118,27 +4118,48 @@ class SimulatorSmokeTest {
         return info.action == SettingAction::PrepareBooksCharging;
       });
       if (row == system.end()) fail("Missing charging preparation setting");
-      for (size_t i = 0; i <= static_cast<size_t>(row - system.begin()); ++i) tap(MappedInputManager::Button::Down);
+      const int wanted = static_cast<int>(row - system.begin()) + 1;  // selected rows count from 1
+      for (int i = 0; i < 64; ++i) {
+        const auto* s = dynamic_cast<SettingsActivity*>(activityManager.simulatorCurrentActivity());
+        if (!s || s->simulatorSelectedIndex() == wanted) break;
+        tap(MappedInputManager::Button::Down);
+      }
       capture("charging-system");
-      tap(MappedInputManager::Button::Confirm);
-      const auto* editor = dynamic_cast<SettingsActivity*>(activityManager.simulatorCurrentActivity());
-      if (!editor || !editor->simulatorOptionPopupActive()) fail("Charging folder options did not open");
-      capture("charging-options");
+      tap(MappedInputManager::Button::Confirm);  // 2 opens the folder picker directly (no popup)
+    };
+    // "Use this folder" is the picker's first row; 2 on it picks the folder shown.
+    const auto useThisFolder = [&] {
+      for (int i = 0; i < 64; ++i) {
+        const auto* current = dynamic_cast<FileBrowserActivity*>(activityManager.simulatorCurrentActivity());
+        if (!current || current->simulatorSelectedIndex() == 0) break;
+        tap(MappedInputManager::Button::Up);
+      }
       tap(MappedInputManager::Button::Confirm);
     };
-    for (int i = 0; i < 3; ++i) tap(MappedInputManager::Button::Confirm);
+    for (int i = 0; i < 3; ++i) tap(MappedInputManager::Button::Down);  // the category list: System is the 4th
+    tap(MappedInputManager::Button::Confirm);
+    if (const auto* s = dynamic_cast<SettingsActivity*>(activityManager.simulatorCurrentActivity());
+        !s || s->simulatorCategoryIndex() != 3)
+      fail("Cannot reach System settings");
     openOptions();
     const auto* picker = dynamic_cast<FileBrowserActivity*>(activityManager.simulatorCurrentActivity());
-    if (!picker || picker->simulatorFolderPath() != leaf) fail("Could not open EPUB-only folder");
+    if (!picker || picker->simulatorFolderPath() != leaf) {
+      fail("Could not open EPUB-only folder");
+    }
     capture("charging-book-only-folder");
-    tap(MappedInputManager::Button::Right);
+    useThisFolder();
     if (APP_STATE.chargePreparationFolder != leaf || !activityManager.isCurrentActivityNamed("Settings"))
       fail("Could not select EPUB-only folder");
-    tap(MappedInputManager::Button::Confirm);
+    tap(MappedInputManager::Button::Right);  // 4 turns it off
+    if (!APP_STATE.chargePreparationFolder.empty()) fail("Button 4 did not turn charging preparation off");
+    tap(MappedInputManager::Button::Right);  // blank when off
+    if (!APP_STATE.chargePreparationFolder.empty() || !activityManager.isCurrentActivityNamed("Settings"))
+      fail("Button 4 acted on an Off charging row");
+    APP_STATE.chargePreparationFolder = leaf;
     tap(MappedInputManager::Button::Confirm);
     tap(MappedInputManager::Button::Back);
     tap(MappedInputManager::Button::Back);
-    tap(MappedInputManager::Button::Right);
+    useThisFolder();
     if (APP_STATE.chargePreparationFolder != "/books") fail("Could not select parent Books folder");
     APP_STATE.chargePreparationFolder.clear();
     if (!APP_STATE.loadFromFile() || APP_STATE.chargePreparationFolder != "/books") fail("Charging folder lost");
@@ -9336,7 +9357,12 @@ class SimulatorSmokeTest {
           inputScript.push_back(render("Button 3 steps back to Directional", 3));
           inputScript.push_back(
               {ScriptActionType::AssertMenuNavigation, down, nullptr, 0, CrossPointSettings::MENU_NAV_DIRECTIONAL, 0});
-          addTap(B::Left);  // already the first value: stays
+          addTap(B::Left);  // the first value: wraps back to the last
+          inputScript.push_back(render("Button 3 wraps to Classic", 3));
+          inputScript.push_back(
+              {ScriptActionType::AssertMenuNavigation, down, nullptr, 0, CrossPointSettings::MENU_NAV_CLASSIC, 0});
+          addTap(B::Right);  // the last value: wraps forward to the first
+          inputScript.push_back(render("Button 4 wraps to Directional", 3));
           inputScript.push_back(
               {ScriptActionType::AssertMenuNavigation, down, nullptr, 0, CrossPointSettings::MENU_NAV_DIRECTIONAL, 0});
           inputScript.push_back(assertSettingsNavigation(2, controlsCount));

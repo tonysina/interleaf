@@ -9,9 +9,11 @@ inline int settingValueDirection(const MappedInputManager& input) {
   return 0;
 }
 
-// Value steps stop at either end, even when the enclosing list wraps.
-constexpr int stepSettingValue(const int current, const int direction, const int min, const int max,
-                               const int step = 1) {
+// A press wraps past either end (max -> min, min -> max), as list rows do; a hold (repeat) stops at the end.
+constexpr int stepSettingValue(const int current, const int direction, const int min, const int max, const int step = 1,
+                               const bool hold = false) {
   const int next = current + direction * step;
-  return next < min || next > max ? current : next;
+  if (next >= min && next <= max) return next;
+  if (hold) return next < min ? min : max;
+  return next < min ? max : min;
 }

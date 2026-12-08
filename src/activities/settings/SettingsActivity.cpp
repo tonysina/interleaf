@@ -1245,7 +1245,15 @@ void SettingsActivity::loop() {
   buttonNavigator.onPrevious([&](const bool repeat) { navigateRows(false, repeat); });
 
   if (!atRoot && !isFileBrowserView()) {
-    if (const int direction = settingValueDirection(mappedInput)) stepCurrentSetting(direction);
+    if (const int direction = settingValueDirection(mappedInput)) {
+      const int index = selectedSettingIndex - 1;
+      if (index >= 0 && index < settingsCount &&
+          (*currentSettings)[index].action == SettingAction::PrepareBooksCharging) {
+        if (direction > 0 && !APP_STATE.chargePreparationFolder.empty()) saveChargePreparationFolder("");
+      } else {
+        stepCurrentSetting(direction);
+      }
+    }
   }
 }
 
@@ -1437,42 +1445,9 @@ void SettingsActivity::toggleCurrentSetting() {
         // into the keyboard mode, like File Transfer, opened on its Keyboard tab.
         silentRestartToKeyboardMode(true);
         break;
-      case SettingAction::PrepareBooksCharging: {
-        static constexpr StrId choices[] = {StrId::STR_SELECT_FOLDER, StrId::STR_OFF};
-        auto saveFolder = [this](const std::string& folder) {
-          std::optional<RenderLock> lock;
-          if (!RenderLock::heldByCurrentTask()) lock.emplace();
-          const auto previous = APP_STATE.chargePreparationFolder;
-          APP_STATE.chargePreparationFolder = folder;
-          if (!APP_STATE.saveToFile()) {
-            APP_STATE.chargePreparationFolder = previous;
-            LOG_ERR("SET", "Could not save charging folder");
-            GUI.drawPopup(renderer, tr(STR_LANGUAGE_IO_ERROR));
-          }
-          requestUpdate();
-        };
-        optionPopup.show(StrId::STR_PREPARE_BOOKS_EXPLANATION, choices,
-                         APP_STATE.chargePreparationFolder.empty() ? 1 : 2, 0, [this, saveFolder](int index) {
-                           if (index == 1) {
-                             saveFolder("");
-                             return;
-                           }
-                           auto picker = makeUniqueNoThrow<FileBrowserActivity>(
-                               renderer, mappedInput,
-                               APP_STATE.chargePreparationFolder.empty() ? "/" : APP_STATE.chargePreparationFolder,
-                               FileBrowserActivity::Mode::PickDirectory, StrId::STR_SELECT_FOLDER);
-                           if (!picker) {
-                             LOG_ERR("SET", "Could not allocate folder picker");
-                             return;
-                           }
-                           startActivityForResult(std::move(picker), [saveFolder](const ActivityResult& result) {
-                             const auto* path = std::get_if<FilePathResult>(&result.data);
-                             if (!result.isCancelled && path) saveFolder(path->path.empty() ? "/" : path->path);
-                           });
-                         });
-        requestUpdate();
+      case SettingAction::PrepareBooksCharging:
+        openChargePreparationPicker();
         return;
-      }
       case SettingAction::OPDSBrowser:
         startActivityForResult(std::make_unique<OpdsServerListActivity>(renderer, mappedInput), resultHandler);
         break;
@@ -1579,8 +1554,37 @@ void SettingsActivity::settingValueChanged(const SettingInfo& setting) {
   selectedSettingIndex = std::min(selectedSettingIndex, settingsCount);
 }
 
-// Buttons 3/4 on a value row: previous / next value, stopping at the ends (no wrap, so a held habit cannot jump from
-// the last value to the first).
+// 2 on Prepare Books While Charging: the folder picker, at the chosen folder or the SD root.
+void SettingsActivity::openChargePreparationPicker() {
+  const auto& folder = APP_STATE.chargePreparationFolder;
+  auto picker =
+      makeUniqueNoThrow<FileBrowserActivity>(renderer, mappedInput, folder.empty() ? "/" : folder,
+                                             FileBrowserActivity::Mode::PickDirectory, StrId::STR_PREPARE_BOOKS_FROM);
+  if (!picker) {
+    LOG_ERR("SET", "Could not allocate folder picker");
+    return;
+  }
+  startActivityForResult(std::move(picker), [this](const ActivityResult& result) {
+    const auto* path = std::get_if<FilePathResult>(&result.data);
+    if (!result.isCancelled && path) saveChargePreparationFolder(path->path.empty() ? "/" : path->path);
+  });
+}
+
+// An empty folder turns charge preparation off (button 4 on the row).
+void SettingsActivity::saveChargePreparationFolder(const std::string& folder) {
+  std::optional<RenderLock> lock;
+  if (!RenderLock::heldByCurrentTask()) lock.emplace();
+  const auto previous = APP_STATE.chargePreparationFolder;
+  APP_STATE.chargePreparationFolder = folder;
+  if (!APP_STATE.saveToFile()) {
+    APP_STATE.chargePreparationFolder = previous;
+    LOG_ERR("SET", "Could not save charging folder");
+    GUI.drawPopup(renderer, tr(STR_LANGUAGE_IO_ERROR));
+  }
+  requestUpdate();
+}
+
+// Buttons 3/4 on a value row: previous / next value, wrapping at either end (a switch flips either way).
 void SettingsActivity::stepCurrentSetting(const int direction) {
   const int index = selectedSettingIndex - 1;
   if (index < 0 || index >= settingsCount) return;
@@ -1722,9 +1726,7 @@ std::string SettingsActivity::settingValueText(const SettingInfo& setting) {
   if (isPageGestureSettingDisabled(setting)) return tr(STR_DISABLED);
   if (setting.action == SettingAction::PrepareBooksCharging) {
     const auto& folder = APP_STATE.chargePreparationFolder;
-    if (folder.empty()) return tr(STR_OFF);
-    const auto slash = folder.rfind('/');
-    return folder == "/" || slash == std::string::npos ? folder : folder.substr(slash + 1);
+    return folder.empty() ? tr(STR_OFF) : folder;
   }
   if (settingShowsNavigationCaret(setting)) return ">";
   if (setting.type == SettingType::TOGGLE && setting.valuePtr != nullptr) {
@@ -1951,16 +1953,17 @@ void SettingsActivity::render(RenderLock&&) {
                  ? tr(STR_SELECT)
                  : tr(STR_TOGGLE));
 
-  // Buttons 3/4: on a value row they step it (OFF / ON, or < / >); otherwise blank (the file list moves with the side
+  // Buttons 3/4: on a value row they step it (< / >, wrapping); otherwise blank (the file list moves with the side
   // buttons only).
   const char* thirdLabel = nullptr;
   const char* fourthLabel = nullptr;
   if (!isFileBrowserView() && !atRoot && selectedSettingIndex > 0 && selectedSettingIndex <= settingsCount) {
     const SettingInfo& row = (*currentSettings)[selectedSettingIndex - 1];
     if (settingStepsInPlace(row)) {
-      const bool toggle = row.type == SettingType::TOGGLE;
-      thirdLabel = toggle ? tr(STR_OFF) : tr(STR_PREVIOUS_VALUE);
-      fourthLabel = toggle ? tr(STR_ON) : tr(STR_NEXT_VALUE);
+      thirdLabel = tr(STR_PREVIOUS_VALUE);
+      fourthLabel = tr(STR_NEXT_VALUE);
+    } else if (row.action == SettingAction::PrepareBooksCharging && !APP_STATE.chargePreparationFolder.empty()) {
+      fourthLabel = tr(STR_OFF);  // the row's one other action: turn it off
     }
   }
   const auto labels =

@@ -347,6 +347,8 @@ class SettingsActivity final : public Activity {
   void openIdleTimeThresholdPicker();
   void toggleCurrentSetting();
   void stepCurrentSetting(int direction);
+  void openChargePreparationPicker();
+  void saveChargePreparationFolder(const std::string& folder);
   void settingValueChanged(const SettingInfo& setting);
   void openSleepTimeoutPicker();
   void openLineHeightPicker();

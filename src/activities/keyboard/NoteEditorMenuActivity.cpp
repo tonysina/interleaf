@@ -43,9 +43,8 @@ void NoteEditorMenuActivity::loop() {
 
 void NoteEditorMenuActivity::render(RenderLock&&) {
   const bool value = isValueRow();
-  const bool toggle = popup_.selectedOption() == RowFocus;
-  popup_.processRender(renderer, mappedInput, value ? (toggle ? tr(STR_OFF) : tr(STR_PREVIOUS_VALUE)) : nullptr,
-                       value ? (toggle ? tr(STR_ON) : tr(STR_NEXT_VALUE)) : nullptr);
+  popup_.processRender(renderer, mappedInput, value ? tr(STR_PREVIOUS_VALUE) : nullptr,
+                       value ? tr(STR_NEXT_VALUE) : nullptr);
 }
 
 void NoteShortcutsActivity::onEnter() {
