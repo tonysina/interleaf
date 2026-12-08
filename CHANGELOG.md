@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [2026.12.0] - 2026-12-08
+
 ### Removed
 
 - Remove Check for Updates, SD Card Firmware Update and the Up + Power recovery screen: InterLeaf updates by USB only.
