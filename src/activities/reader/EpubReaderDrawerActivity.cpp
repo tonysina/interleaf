@@ -2928,10 +2928,8 @@ void EpubReaderDrawerActivity::loop() {
   }
   // Lists (no tabs, PLAN phase 9): the side buttons move the selection; front buttons 3/4 do not move it, so the
   // Menu Navigation setting has nothing to change here.
-  buttonNavigator.onRelease({MappedInputManager::Button::Down, MappedInputManager::Button::Down},
-                            [this] { moveSelection(true, false); });
-  buttonNavigator.onRelease({MappedInputManager::Button::Up, MappedInputManager::Button::Up},
-                            [this] { moveSelection(false, false); });
+  buttonNavigator.onNext([this](const bool repeat) { moveSelection(true, repeat); });
+  buttonNavigator.onPrevious([this](const bool repeat) { moveSelection(false, repeat); });
   if (mappedInput.wasReleased(MappedInputManager::Button::Left)) stepSelectedRow(-1);
   if (mappedInput.wasReleased(MappedInputManager::Button::Right)) stepSelectedRow(1);
   if (mappedInput.wasReleased(MappedInputManager::Button::Confirm)) {

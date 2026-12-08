@@ -46,7 +46,7 @@ namespace {
 constexpr uint32_t CAROUSEL_CACHE_MAGIC = 0x43434152;  // "CCAR"
 // Cached frames contain only carousel artwork. Bump this whenever its
 // rendering changes so stale snapshots are rebuilt after OTA.
-constexpr uint16_t CAROUSEL_CACHE_VERSION = 7;
+constexpr uint16_t CAROUSEL_CACHE_VERSION = 8;
 constexpr char LEGACY_CAROUSEL_CACHE_PATH[] = "/.crosspoint/home_carousel_cache.bin";
 constexpr char CAROUSEL_CACHE_TMP_PATH[] = "/.crosspoint/home_carousel_cache.tmp";
 constexpr uint32_t CAROUSEL_FRAME_MIN_FREE_AFTER_ALLOC = 64U * 1024U;
@@ -72,7 +72,7 @@ struct HomeMenuEntry {
 };
 
 struct HomeMenuEntries {
-  static constexpr int kCapacity = 7;
+  static constexpr int kCapacity = 8;  // Seven actions plus RoundedRaff's Continue Reading.
   std::array<HomeMenuEntry, kCapacity> entries{};
   int count = 0;
 
@@ -375,6 +375,7 @@ void buildCarouselCacheKey(const std::vector<RecentBook>& recentBooks, const Gfx
   // headers and menus are drawn live, so reading cannot invalidate this cache.
   key += SETTINGS.screenInverted ? "dark:1" : "dark:0";
   key += "safe-home:1";
+  key += static_cast<char>(SETTINGS.uiScale);
   for (const auto edge : renderer.getViewableInsets().edges) key += static_cast<char>(edge);
   // Artwork positions follow the global header's reserved space.
   if (SETTINGS.displayStatusBarTextSize != 0) {
@@ -1468,12 +1469,12 @@ void HomeActivity::loop() {
         return;
       }
 
-      buttonNavigator.onPreviousPress([this, menuCount] {
-        minimalMenuIndex = ButtonNavigator::previousIndex(minimalMenuIndex, menuCount);
+      buttonNavigator.onPrevious([this, menuCount](const bool repeat) {
+        minimalMenuIndex = ButtonNavigator::previousIndex(minimalMenuIndex, menuCount, repeat);
         requestUpdate();
       });
-      buttonNavigator.onNextPress([this, menuCount] {
-        minimalMenuIndex = ButtonNavigator::nextIndex(minimalMenuIndex, menuCount);
+      buttonNavigator.onNext([this, menuCount](const bool repeat) {
+        minimalMenuIndex = ButtonNavigator::nextIndex(minimalMenuIndex, menuCount, repeat);
         requestUpdate();
       });
       if (mappedInput.wasReleased(MappedInputManager::Button::Back)) {
@@ -2126,9 +2127,8 @@ void HomeActivity::render(RenderLock&&) {
                                                 metrics.homeContinueReadingInMenu && !recentBooks.empty());
   int homeCoverTileHeight = metrics.homeCoverTileHeight;
   if (SETTINGS.uiTheme == CrossPointSettings::UI_THEME::CLASSIC) {
-    // Keep the four always-present actions clear of the button-hint strip on
-    // shorter displays; any optional actions paginate below them.
-    const int menuRows = std::min(4, static_cast<int>(menuItems.size()));
+    // The Classic cover can shrink to make room for optional Home actions.
+    const int menuRows = menuItems.size();
     const int requiredMenuHeight =
         metrics.verticalSpacing + menuRows * metrics.menuRowHeight + std::max(0, menuRows - 1) * metrics.menuSpacing;
     const int maxCoverHeight = safe.y + safe.height - homeTop - metrics.homeMenuTopOffset - requiredMenuHeight;

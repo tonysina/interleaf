@@ -334,19 +334,19 @@ void drawMissingBookCover(const GfxRenderer& renderer, const Rect& coverRect, co
   constexpr int titleAuthorGap = 28;
   const int textW = placeholderRect.width - textPadding * 2;
   const std::string& titleText = book.title.empty() ? book.path : book.title;
-  const int titleLineHeight = renderer.getLineHeight(renderer.filenameFontId(UI_12_FONT_ID));
-  const int authorLineHeight = renderer.getLineHeight(renderer.filenameFontId(UI_10_FONT_ID));
+  const int titleFontId = renderer.filenameFontId(uiScaleSpec().bodyFontId);
+  const int authorFontId = renderer.filenameFontId(uiScaleSpec().hintFontId);
+  const int titleLineHeight = renderer.getLineHeight(titleFontId);
+  const int authorLineHeight = renderer.getLineHeight(authorFontId);
   const bool hasAuthor = !book.author.empty();
-  auto authorLines = hasAuthor
-                         ? renderer.wrappedText(renderer.filenameFontId(UI_10_FONT_ID), book.author.c_str(), textW, 2)
-                         : std::vector<std::string>{};
+  auto authorLines =
+      hasAuthor ? renderer.wrappedText(authorFontId, book.author.c_str(), textW, 2) : std::vector<std::string>{};
   const int lowerAreaHeight = placeholderRect.y + placeholderRect.height - dividerY;
   const int authorBlockHeight = authorLineHeight * static_cast<int>(authorLines.size());
   const int authorGap = authorLines.empty() ? 0 : titleAuthorGap;
   const int availableTitleHeight = lowerAreaHeight - textVerticalPadding * 2 - authorBlockHeight - authorGap;
   const int maxTitleLines = std::clamp(availableTitleHeight / titleLineHeight, 1, 4);
-  auto titleLines =
-      renderer.wrappedText(renderer.filenameFontId(UI_12_FONT_ID), titleText.c_str(), textW, maxTitleLines);
+  auto titleLines = renderer.wrappedText(titleFontId, titleText.c_str(), textW, maxTitleLines);
 
   const int titleBlockHeight = titleLineHeight * static_cast<int>(titleLines.size());
   const int totalTextHeight = titleBlockHeight + authorBlockHeight + authorGap;
@@ -354,9 +354,8 @@ void drawMissingBookCover(const GfxRenderer& renderer, const Rect& coverRect, co
 
   for (const auto& line : titleLines) {
     if (textY + titleLineHeight > placeholderRect.y + placeholderRect.height) break;
-    const int lineW = renderer.getTextWidth(renderer.filenameFontId(UI_12_FONT_ID), line.c_str());
-    renderer.drawText(renderer.filenameFontId(UI_12_FONT_ID), placeholderRect.x + (placeholderRect.width - lineW) / 2,
-                      textY, line.c_str());
+    const int lineW = renderer.getTextWidth(titleFontId, line.c_str());
+    renderer.drawText(titleFontId, placeholderRect.x + (placeholderRect.width - lineW) / 2, textY, line.c_str());
     textY += titleLineHeight;
   }
 
@@ -364,9 +363,8 @@ void drawMissingBookCover(const GfxRenderer& renderer, const Rect& coverRect, co
     textY += titleAuthorGap;
     for (const auto& line : authorLines) {
       if (textY + authorLineHeight > placeholderRect.y + placeholderRect.height) break;
-      const int lineW = renderer.getTextWidth(renderer.filenameFontId(UI_10_FONT_ID), line.c_str());
-      renderer.drawText(renderer.filenameFontId(UI_10_FONT_ID), placeholderRect.x + (placeholderRect.width - lineW) / 2,
-                        textY, line.c_str());
+      const int lineW = renderer.getTextWidth(authorFontId, line.c_str());
+      renderer.drawText(authorFontId, placeholderRect.x + (placeholderRect.width - lineW) / 2, textY, line.c_str());
       textY += authorLineHeight;
     }
   }
@@ -414,14 +412,14 @@ void MinimalTheme::drawHeader(const GfxRenderer& renderer, Rect rect, const char
   renderer.fillRect(0, rect.y, renderer.getScreenWidth(), rect.height, false);
 
   if (title) {
-    const int titleFontId = filenameTitle ? renderer.filenameFontId(UI_12_FONT_ID) : UI_12_FONT_ID;
+    const int scaledFontId = uiScaleSpec().bodyFontId;
+    const int titleFontId = filenameTitle ? renderer.filenameFontId(scaledFontId) : scaledFontId;
     constexpr int titleInsetX = 12;
     const int titleRight = rect.x + rect.width - 12;
     const int maxTitleWidth = titleRight - rect.x - titleInsetX - MinimalMetrics::values.contentSidePadding;
     auto truncatedTitle = renderer.truncatedText(titleFontId, title, maxTitleWidth, EpdFontFamily::BOLD);
-    renderer.drawText(titleFontId, rect.x + titleInsetX,
-                      rect.y + UITheme::getInstance().getMetrics().batteryBarHeight + 3, truncatedTitle.c_str(), true,
-                      EpdFontFamily::BOLD);
+    const int titleY = rect.y + rect.height - renderer.getLineHeight(titleFontId) - 5;
+    renderer.drawText(titleFontId, rect.x + titleInsetX, titleY, truncatedTitle.c_str(), true, EpdFontFamily::BOLD);
     renderer.drawLine(0, rect.y + rect.height - 3, renderer.getScreenWidth() - 1, rect.y + rect.height - 3, 3, true);
   }
 

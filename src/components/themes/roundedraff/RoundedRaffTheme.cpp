@@ -191,13 +191,14 @@ void RoundedRaffTheme::drawRecentBookCover(GfxRenderer& renderer, Rect rect, con
                              false, false, true, true, Color::LightGray);
   } else {
     renderer.fillRoundedRect(tileX, tileY, tileWidth, tileHeight, kRowRadius, Color::LightGray);
-    renderer.drawCenteredText(kTitleFontId, rect.y + rect.height / 2 - renderer.getLineHeight(kTitleFontId) / 2,
+    const int titleFontId = uiScaleSpec().bodyFontId;
+    renderer.drawCenteredText(titleFontId, rect.y + rect.height / 2 - renderer.getLineHeight(titleFontId) / 2,
                               tr(STR_NO_OPEN_BOOK));
   }
 }
 
 int RoundedRaffTheme::getMenuRowHeight(const GfxRenderer& renderer) const {
-  return renderer.getLineHeight(kTitleFontId) + 15;
+  return renderer.getLineHeight(uiScaledFontId(kTitleFontId)) + 15;
 }
 
 void RoundedRaffTheme::drawButtonMenu(GfxRenderer& renderer, Rect rect, int buttonCount, int selectedIndex,
@@ -206,14 +207,16 @@ void RoundedRaffTheme::drawButtonMenu(GfxRenderer& renderer, Rect rect, int butt
   (void)rowIcon;
   const int sidePadding = kHomeMenuSidePadding;
   const int rowX = rect.x + sidePadding;
-  const int rowHeight = getMenuRowHeight(renderer);
-  const int rowGap = kSelectableRowGap;
+  const int menuFontId = uiScaledFontId(kTitleFontId);
+  const int textLineHeight = renderer.getLineHeight(menuFontId);
+  constexpr int rowGap = 3;
+  const int fittingHeight = (rect.height + rowGap) / std::max(1, buttonCount) - rowGap;
+  const int rowHeight = std::clamp(fittingHeight, textLineHeight + 2, getMenuRowHeight(renderer));
   const int rowStep = rowHeight + rowGap;
-  const int pageItems = std::max(1, rect.height / rowStep);
+  const int pageItems = std::max(1, (rect.height + rowGap) / rowStep);
   const int safeSelectedIndex = std::max(0, selectedIndex);
   const int pageStartIndex = (safeSelectedIndex / pageItems) * pageItems;
   const int menuTop = rect.y;
-  const int textLineHeight = renderer.getLineHeight(kTitleFontId);
   const int menuMaxWidth = std::max(0, rect.width - sidePadding * 2);
 
   for (int i = pageStartIndex; i < buttonCount && i < pageStartIndex + pageItems; ++i) {
@@ -222,9 +225,9 @@ void RoundedRaffTheme::drawButtonMenu(GfxRenderer& renderer, Rect rect, int butt
     const int rowY = menuTop + (i - pageStartIndex) * rowStep;
     constexpr int kRowPaddingX = 30;  // 20px L/R
     const int maxLabelWidth = std::max(0, menuMaxWidth - kRowPaddingX);
-    const std::string truncatedLabel = renderer.truncatedText(kTitleFontId, label, maxLabelWidth, EpdFontFamily::BOLD);
+    const std::string truncatedLabel = renderer.truncatedText(menuFontId, label, maxLabelWidth, EpdFontFamily::BOLD);
     const int rowWidth = std::min(
-        menuMaxWidth, renderer.getTextWidth(kTitleFontId, truncatedLabel.c_str(), EpdFontFamily::BOLD) + kRowPaddingX);
+        menuMaxWidth, renderer.getTextWidth(menuFontId, truncatedLabel.c_str(), EpdFontFamily::BOLD) + kRowPaddingX);
     const bool isSelected = selectedIndex == i;
     const Rect rowRect{rowX, rowY, menuMaxWidth, rowHeight};
     TouchRegistry::getInstance().add(buttonMenuTouchTarget(rowRect, rect, i == buttonCount - 1, rowGap), i,
@@ -233,9 +236,9 @@ void RoundedRaffTheme::drawButtonMenu(GfxRenderer& renderer, Rect rect, int butt
     const int textY = rowY + (rowHeight - textLineHeight) / 2;
     const int textX = rowX + kInteractiveInsetX;
     if (selectedIndex == i) {
-      renderer.drawText(kTitleFontId, textX, textY, truncatedLabel.c_str(), false, EpdFontFamily::BOLD);
+      renderer.drawText(menuFontId, textX, textY, truncatedLabel.c_str(), false, EpdFontFamily::BOLD);
     } else {
-      renderer.drawText(kTitleFontId, textX, textY, truncatedLabel.c_str(), true, EpdFontFamily::BOLD);
+      renderer.drawText(menuFontId, textX, textY, truncatedLabel.c_str(), true, EpdFontFamily::BOLD);
     }
   }
 
@@ -417,86 +420,38 @@ void RoundedRaffTheme::drawButtonHints(GfxRenderer& renderer, const char* btn1, 
   const int groupWidth = (pageWidth - sidePadding * 2 - groupGap) / 2;
   const int outlineY = pageHeight - hintHeight - bottomMargin;
 
-  const char* leftOuterLabel = invertText ? btn4 : btn1;
-  const char* leftInnerLabel = invertText ? btn3 : btn2;
-  const char* rightInnerLabel = invertText ? btn2 : btn3;
-  const char* rightOuterLabel = invertText ? btn1 : btn4;
+  const char* labels[] = {btn1, btn2, btn3, btn4};
+  const int slotWidth = groupWidth / 2;
+  const int rightGroupX = sidePadding + groupWidth + groupGap;
+  const int slotX[] = {sidePadding, sidePadding + slotWidth, rightGroupX, rightGroupX + slotWidth};
+  UITheme::HintBoxes boxes;
+  UITheme::layoutHintBoxes(renderer, guideFontId, labels, slotX, slotWidth, 8, boxes);
 
-  const bool backDisabled = (leftOuterLabel == nullptr || leftOuterLabel[0] == '\0');
-  const int leftGroupX = sidePadding;
-  const int rightGroupX = leftGroupX + groupWidth + groupGap;
-  if (!backDisabled) {
-    TouchRegistry::getInstance().add(Rect{leftGroupX, outlineY, groupWidth / 2, hintHeight}, HalGPIO::BTN_BACK,
-                                     TouchRegistry::Button);
-  }
-  // Each label owns half a group, less the 16 px edge padding and a 4 px gap.
-  const int maxLabelWidth = groupWidth / 2 - 20;
-  const std::string backLabel = UITheme::fitHintLabel(renderer, guideFontId, leftOuterLabel, maxLabelWidth);
-  // Callers should provide the button labels. If a label is not specified, it should render empty.
-  const std::string selectText = UITheme::fitHintLabel(renderer, guideFontId, leftInnerLabel, maxLabelWidth);
-  const std::string upText = UITheme::fitHintLabel(renderer, guideFontId, rightInnerLabel, maxLabelWidth);
-  const std::string downText = UITheme::fitHintLabel(renderer, guideFontId, rightOuterLabel, maxLabelWidth);
-  if (!selectText.empty()) {
-    TouchRegistry::getInstance().add(
-        Rect{leftGroupX + groupWidth / 2, outlineY, groupWidth - groupWidth / 2, hintHeight}, HalGPIO::BTN_CONFIRM,
-        TouchRegistry::Button);
-  }
-  if (!upText.empty()) {
-    TouchRegistry::getInstance().add(Rect{rightGroupX, outlineY, groupWidth / 2, hintHeight}, HalGPIO::BTN_LEFT,
-                                     TouchRegistry::Button);
-  }
-  if (!downText.empty()) {
-    TouchRegistry::getInstance().add(
-        Rect{rightGroupX + groupWidth / 2, outlineY, groupWidth - groupWidth / 2, hintHeight}, HalGPIO::BTN_RIGHT,
-        TouchRegistry::Button);
+  // A lone hint can overlay a reader page. Menus and popups replace the whole hint strip.
+  if (std::count_if(std::begin(labels), std::end(labels), [](const char* label) { return label != nullptr; }) > 1) {
+    renderer.fillRect(0, outlineY, pageWidth, hintHeight, false);
   }
 
-  const int outerButtonWidth = groupWidth / 2;
-  const int innerButtonWidth = groupWidth - outerButtonWidth;
-  const auto drawHintGroup = [&renderer, outlineY, hintHeight](const int x, const int width) {
-    // Ensure button hints always "win" visually even if other elements accidentally render into this area.
+  for (const int first : {0, 2}) {
+    const int second = first + 1;
+    if (labels[first] == nullptr && labels[second] == nullptr) continue;
+    const int x = labels[first] == nullptr ? boxes.x[second] : boxes.x[first];
+    const int last = labels[second] == nullptr ? first : second;
+    const int width = boxes.x[last] + boxes.width[last] - x;
     renderer.fillRect(x, outlineY, width, hintHeight, false);
     renderer.drawRoundedRect(x, outlineY, width, hintHeight, 2, kBottomRadius, true);
-  };
-  const auto drawGroupedHints = [&drawHintGroup, outerButtonWidth, innerButtonWidth](
-                                    const int groupX, const char* outerLabel, const char* innerLabel) {
-    if (outerLabel != nullptr && innerLabel != nullptr) {
-      drawHintGroup(groupX, outerButtonWidth + innerButtonWidth);
-    } else if (outerLabel != nullptr) {
-      drawHintGroup(groupX, outerButtonWidth);
-    } else if (innerLabel != nullptr) {
-      drawHintGroup(groupX + outerButtonWidth, innerButtonWidth);
-    }
-  };
-
-  // A nullptr means the caller intentionally wants the reader pixels retained.
-  // Empty strings still render an empty group so old hint pixels are cleared.
-  drawGroupedHints(leftGroupX, leftOuterLabel, leftInnerLabel);
-  drawGroupedHints(rightGroupX, rightInnerLabel, rightOuterLabel);
-
-  const int selectWidth = renderer.getTextWidth(guideFontId, selectText.c_str(), EpdFontFamily::REGULAR);
-  const int upWidth = renderer.getTextWidth(guideFontId, upText.c_str(), EpdFontFamily::REGULAR);
-  const int downWidth = renderer.getTextWidth(guideFontId, downText.c_str(), EpdFontFamily::REGULAR);
-  constexpr int innerEdgePadding = 16;
-
-  const int backX = leftGroupX + innerEdgePadding;
-  const int selectX = leftOuterLabel == nullptr ? leftGroupX + outerButtonWidth + (innerButtonWidth - selectWidth) / 2
-                                                : leftGroupX + groupWidth - innerEdgePadding - selectWidth;
-  const int upX =
-      rightOuterLabel == nullptr ? rightGroupX + (outerButtonWidth - upWidth) / 2 : rightGroupX + innerEdgePadding;
-  const int downX = rightInnerLabel == nullptr ? rightGroupX + outerButtonWidth + (innerButtonWidth - downWidth) / 2
-                                               : rightGroupX + groupWidth - innerEdgePadding - downWidth;
+  }
 
   renderer.setOrientation(invertText ? GfxRenderer::Orientation::PortraitInverted : GfxRenderer::Orientation::Portrait);
   const int textY = (invertText ? bottomMargin : outlineY) + (hintHeight - renderer.getLineHeight(guideFontId)) / 2;
-
-  if (!backDisabled) {
-    renderer.drawText(guideFontId, backX, textY, backLabel.c_str(), true, EpdFontFamily::REGULAR);
+  for (int i = 0; i < 4; ++i) {
+    if (labels[i] == nullptr || labels[i][0] == '\0') continue;
+    const auto& text = boxes.text[i];
+    const int x = invertText ? pageWidth - boxes.x[i] - boxes.width[i] : boxes.x[i];
+    const int textWidth = renderer.getTextWidth(guideFontId, text.c_str());
+    renderer.drawText(guideFontId, x + (boxes.width[i] - textWidth) / 2, textY, text.c_str());
+    TouchRegistry::getInstance().add(Rect{boxes.x[i], outlineY, boxes.width[i], hintHeight}, i, TouchRegistry::Button);
   }
-  renderer.drawText(guideFontId, selectX, textY, selectText.c_str(), true, EpdFontFamily::REGULAR);
-
-  renderer.drawText(guideFontId, upX, textY, upText.c_str(), true, EpdFontFamily::REGULAR);
-  renderer.drawText(guideFontId, downX, textY, downText.c_str(), true, EpdFontFamily::REGULAR);
 
   renderer.setOrientation(origOrientation);
 }

@@ -575,13 +575,12 @@ void NotesActivity::fourthAction(const int index) {
 // No tabs (PLAN phase 9): the side buttons move through the rows (on release); front buttons 3/4 act on the row
 // (handleButtons), so the Menu Navigation setting has nothing to change here.
 void NotesActivity::navigateButtons() {
-  using B = MappedInputManager::Button;
   if (!radioReady || startFailed || pairingBusy()) return;
-  const bool up = mappedInput.wasReleased(B::Up);
-  if (!up && !mappedInput.wasReleased(B::Down)) return;
   const int rows = selectableCount();
   const int row = std::max(focus, 1) - 1;
-  setFocus(1 + (up ? ButtonNavigator::previousIndex(row, rows) : ButtonNavigator::nextIndex(row, rows)));
+  buttonNavigator.onPrevious(
+      [&](const bool repeat) { setFocus(1 + ButtonNavigator::previousIndex(row, rows, repeat)); });
+  buttonNavigator.onNext([&](const bool repeat) { setFocus(1 + ButtonNavigator::nextIndex(row, rows, repeat)); });
 }
 
 void NotesActivity::activateIndex(const int index) {

@@ -85,21 +85,23 @@ void Lyra3CoversTheme::drawRecentBookCover(GfxRenderer& renderer, Rect rect, con
       coverRendered = coverBufferStored;  // Only consider it rendered if we successfully stored the buffer
     }
 
+    const int titleFontId = renderer.filenameFontId(uiScaledFontId(SMALL_FONT_ID));
+    const int titleLineHeight = renderer.getLineHeight(titleFontId);
+    const int titleTop = Lyra3CoversMetrics::values.homeCoverHeight + hPaddingInSelection + 5;
+    const int maxTitleLines = std::clamp((rect.height - titleTop) / titleLineHeight, 1, 3);
     for (int i = 0; i < std::min(static_cast<int>(recentBooks.size()), Lyra3CoversMetrics::values.homeRecentBooksCount);
          i++) {
       bool bookSelected = (selectorIndex == i);
 
       int tileX = Lyra3CoversMetrics::values.contentSidePadding + tileWidth * i;
-      const int targetHeight =
-          Lyra3CoversMetrics::values.homeCoverHeight + hPaddingInSelection + renderer.getLineHeight(SMALL_FONT_ID) * 3;
+      const int targetHeight = titleTop + titleLineHeight * maxTitleLines;
       TouchRegistry::getInstance().add(Rect{tileX, tileY, tileWidth, targetHeight}, i, TouchRegistry::Cover);
 
       const int maxLineWidth = tileWidth - 2 * hPaddingInSelection;
 
-      auto titleLines =
-          renderer.wrappedText(renderer.filenameFontId(SMALL_FONT_ID), recentBooks[i].title.c_str(), maxLineWidth, 3);
+      const auto titleLines =
+          renderer.wrappedText(titleFontId, recentBooks[i].title.c_str(), maxLineWidth, maxTitleLines);
 
-      const int titleLineHeight = renderer.getLineHeight(renderer.filenameFontId(SMALL_FONT_ID));
       const int dynamicBlockHeight = static_cast<int>(titleLines.size()) * titleLineHeight;
       // Add a little padding below the text inside the selection box just like the top padding (5 + hPaddingSelection)
       const int dynamicTitleBoxHeight = dynamicBlockHeight + hPaddingInSelection + 5;
@@ -117,10 +119,9 @@ void Lyra3CoversTheme::drawRecentBookCover(GfxRenderer& renderer, Rect rect, con
                                  Color::LightGray);
       }
 
-      int currentY = tileY + Lyra3CoversMetrics::values.homeCoverHeight + hPaddingInSelection + 5;
+      int currentY = tileY + titleTop;
       for (const auto& line : titleLines) {
-        renderer.drawText(renderer.filenameFontId(SMALL_FONT_ID), tileX + hPaddingInSelection, currentY, line.c_str(),
-                          true);
+        renderer.drawText(titleFontId, tileX + hPaddingInSelection, currentY, line.c_str(), true);
         currentY += titleLineHeight;
       }
     }

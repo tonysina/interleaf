@@ -9,7 +9,11 @@ class GfxRenderer;
 
 class ThemeStub {
  public:
-  void drawButtonHints(const GfxRenderer&, const char*, const char*, const char*, const char*, bool) const {}
+  void drawButtonHints(const GfxRenderer&, const char*, const char*, const char* previous, const char* next,
+                       bool) const {
+    lastPreviousHint = previous ? previous : "";
+    lastNextHint = next ? next : "";
+  }
   void drawOptionPopup(const GfxRenderer&, const char*, OptionLabels, const int selectedIndex, bool, const char*,
                        const char*, bool, int, const char* noteLabel, const char* noteBody, const int firstOptionIndex,
                        const char* secondNoteLabel = nullptr, const char* secondNoteBody = nullptr) const {
@@ -28,6 +32,8 @@ class ThemeStub {
   mutable std::string lastNoteBody;
   mutable std::string lastSecondNoteLabel;
   mutable std::string lastSecondNoteBody;
+  mutable std::string lastPreviousHint;
+  mutable std::string lastNextHint;
 
  private:
   mutable int lastSelectedIndex = -1;

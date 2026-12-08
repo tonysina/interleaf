@@ -1,5 +1,12 @@
 ## [Unreleased]
 
+## [2026.12.2] - 2026-12-08
+
+### Fixed
+
+- Home keeps all available menu entries visible at every UI Scale on the X3. Classic, RoundedRaff, and Lyra Carousel scale their Home menu text, and RoundedRaff gives long button hints more room.
+- Two-choice confirmations and the Wi-Fi Save and Forget prompts show the front buttons that switch the choice. Notes, the reader menu and the Minimal and Dashboard Home menus stop at the list ends when a side button is held.
+
 ## [2026.12.1] - 2026-12-08
 
 ### Changed

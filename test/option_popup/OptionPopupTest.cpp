@@ -13,11 +13,17 @@ TEST(OptionPopup, OnlyConfirmationsMoveWithAllFourButtons) {
   OptionPopup popup;
   const char* options[] = {"Cancel", "Delete"};
   popup.show("Delete?", options, 2, 0, [](int) {});
+  ASSERT_TRUE(popup.processRender(renderer, input));
+  EXPECT_TRUE(GUI.lastPreviousHint.empty());
+  EXPECT_TRUE(GUI.lastNextHint.empty());
   using B = MappedInputManager::Button;
   input.injectButtonRelease(B::Right);
   popup.handleInput(input, [] {});
   EXPECT_EQ(popup.selectedOption(), 0);
   popup.setConfirmationActionIndex(1);
+  ASSERT_TRUE(popup.processRender(renderer, input));
+  EXPECT_EQ(GUI.lastPreviousHint, "<");
+  EXPECT_EQ(GUI.lastNextHint, ">");
   for (const auto button : {B::Up, B::Down, B::Left, B::Right}) {
     const int before = popup.selectedOption();
     input.injectButtonRelease(button);

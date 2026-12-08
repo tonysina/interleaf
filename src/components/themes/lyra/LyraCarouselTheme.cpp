@@ -4,7 +4,6 @@
 #include <GfxRenderer.h>
 #include <HalStorage.h>
 #include <I18n.h>
-#include <Utf8.h>
 
 #include <algorithm>
 #include <atomic>
@@ -53,7 +52,6 @@ constexpr int kCenterCoverTopInset = (((kCenterCoverMaxH - kDisplayCenterH) / 2)
                                          : 0;
 
 constexpr int kTitleFontId = UI_12_FONT_ID;
-constexpr int kMenuLabelFontId = SMALL_FONT_ID;
 constexpr int kDotSize = 8;  // px square dot
 constexpr int kDotGap = 6;   // px between dots
 constexpr int kTitleTopClearance = 4;
@@ -63,10 +61,8 @@ constexpr int kMenuLabelTopGap = 3;
 constexpr int kMenuLabelBottomGap = 4;
 constexpr int kMenuRowDrop = 31;
 
-constexpr int kFooterTopGap = 10;
 constexpr int kFooterLabelToBarGap = 3;
 constexpr int kFooterProgressBarHeight = 5;
-constexpr int kFooterPercentTopGap = 2;
 
 constexpr int kCornerRadius = 6;
 constexpr int kThinOutlineW = 1;    // always-visible outline around centre cover
@@ -77,7 +73,6 @@ constexpr int kCenterOutlineW = 4;  // white ring around centre cover
 constexpr int kMenuIconSize = 32;  // must match actual bitmap dimensions
 constexpr int kMenuIconPad = 14;   // symmetric vertical padding → tile height = 60
 constexpr int kHighlightPad = 7;   // highlight padding around the selected icon
-constexpr size_t kMenuLabelBufferSize = 96;
 // Row is anchored to the bottom of the screen, just above button hints
 
 struct MenuLayoutMetrics {
@@ -92,7 +87,7 @@ struct MenuLayoutMetrics {
 
 MenuLayoutMetrics computeMenuLayout(const GfxRenderer& renderer, int buttonCount) {
   const int tileH = kMenuIconPad + kMenuIconSize + kMenuIconPad;
-  const int labelLineHeight = renderer.getLineHeight(kMenuLabelFontId);
+  const int labelLineHeight = renderer.getLineHeight(uiScaleSpec().hintFontId);
   const auto safe = UITheme::getInstance().getScreenSafeArea(renderer, true, false);
   const int rowY = safe.y + safe.height - tileH - kMenuLabelTopGap - labelLineHeight - kMenuLabelBottomGap +
                    std::min(kMenuRowDrop, kMenuLabelTopGap + labelLineHeight + kMenuLabelBottomGap);
@@ -117,52 +112,6 @@ Rect shrinkCenterCoverRect(const Rect& rect) {
   const int width = std::max(0, insetWidth);
   const int height = std::max(0, insetHeight);
   return Rect{rect.x + (rect.width - width) / 2, rect.y + (rect.height - height) / 2, width, height};
-}
-
-void removeLastUtf8Codepoint(char* text) {
-  if (!text) return;
-  const size_t len = strlen(text);
-  if (len == 0) return;
-
-  size_t lead = len - 1;
-  while (lead > 0 && (static_cast<unsigned char>(text[lead]) & 0xC0) == 0x80) {
-    --lead;
-  }
-  text[lead] = '\0';
-}
-
-void fitMenuLabel(const GfxRenderer& renderer, const char* label, int maxWidth, char* out, size_t outSize) {
-  if (!out || outSize == 0) return;
-  out[0] = '\0';
-  if (!label || maxWidth <= 0) return;
-
-  snprintf(out, outSize, "%s", label);
-  out[outSize - 1] = '\0';
-  const int safeLen = utf8SafeTruncateBuffer(out, static_cast<int>(strlen(out)));
-  out[safeLen] = '\0';
-
-  if (renderer.getTextWidth(kMenuLabelFontId, out, EpdFontFamily::REGULAR) <= maxWidth) {
-    return;
-  }
-
-  constexpr char ellipsis[] = "\xe2\x80\xa6";
-  char candidate[kMenuLabelBufferSize];
-  while (out[0] != '\0') {
-    removeLastUtf8Codepoint(out);
-    snprintf(candidate, sizeof(candidate), "%s%s", out, ellipsis);
-    candidate[sizeof(candidate) - 1] = '\0';
-    if (renderer.getTextWidth(kMenuLabelFontId, candidate, EpdFontFamily::REGULAR) <= maxWidth) {
-      snprintf(out, outSize, "%s", candidate);
-      out[outSize - 1] = '\0';
-      return;
-    }
-  }
-
-  snprintf(out, outSize, "%s", ellipsis);
-  out[outSize - 1] = '\0';
-  if (renderer.getTextWidth(kMenuLabelFontId, out, EpdFontFamily::REGULAR) > maxWidth) {
-    out[0] = '\0';
-  }
 }
 
 Rect computeCenterCoverSlotRect(const GfxRenderer& renderer, Rect rect, const std::vector<RecentBook>& recentBooks) {
@@ -358,12 +307,13 @@ void LyraCarouselTheme::drawRecentBookCover(GfxRenderer& renderer, Rect rect,
 
   const int screenW = renderer.getScreenWidth();
   const int textMaxWidth = std::min(screenW - 40, kCenterCoverMaxW + 40);
+  const int titleFontId = renderer.filenameFontId(uiScaleSpec().bodyFontId);
+  const int titleLineHeight = renderer.getLineHeight(titleFontId);
+  const int reservedTitleBlockHeight = renderer.getLineHeight(kTitleFontId) * 2;
   const auto titleLines =
-      renderer.wrappedText(renderer.filenameFontId(kTitleFontId), recentBooks[centerIdx].title.c_str(), textMaxWidth, 2,
-                           EpdFontFamily::BOLD);
-  const int titleLineHeight = renderer.getLineHeight(renderer.filenameFontId(kTitleFontId));
+      renderer.wrappedText(titleFontId, recentBooks[centerIdx].title.c_str(), textMaxWidth,
+                           std::clamp(reservedTitleBlockHeight / titleLineHeight, 1, 2), EpdFontFamily::BOLD);
   const int titleBlockHeight = titleLineHeight * static_cast<int>(titleLines.size());
-  const int reservedTitleBlockHeight = titleLineHeight * 2;
   const int titleY = rect.y + kTitleTopClearance;
   const int centerTileY = std::max(rect.y + kCoverTopPad, titleY + reservedTitleBlockHeight + kTitleBottomGap);
   const int sideMaxHeight = std::max(kNearSideInnerH, kNearSideOuterH);
@@ -505,15 +455,14 @@ void LyraCarouselTheme::drawRecentBookCover(GfxRenderer& renderer, Rect rect,
       cachedCenterCoverRects[centerIdx] = centerCoverRect;
     }
 
-    // Title sits above the center cover; wrap to 2 lines and ellipsize on line 2 if needed.
+    // Fit the title in the gap above the center cover at the selected UI Scale.
     const int textCenterX = centerCoverRect.x + centerCoverRect.width / 2;
     const int titleVerticalInset = (reservedTitleBlockHeight - titleBlockHeight) / 2;
     int currentTitleY = titleY + titleVerticalInset + kTitleDrawOffset;
     for (const auto& titleLine : titleLines) {
-      const int titleW =
-          renderer.getTextWidth(renderer.filenameFontId(kTitleFontId), titleLine.c_str(), EpdFontFamily::BOLD);
-      renderer.drawText(renderer.filenameFontId(kTitleFontId), textCenterX - titleW / 2, currentTitleY,
-                        titleLine.c_str(), true, EpdFontFamily::BOLD);
+      const int titleW = renderer.getTextWidth(titleFontId, titleLine.c_str(), EpdFontFamily::BOLD);
+      renderer.drawText(titleFontId, textCenterX - titleW / 2, currentTitleY, titleLine.c_str(), true,
+                        EpdFontFamily::BOLD);
       currentTitleY += titleLineHeight;
     }
 
@@ -553,12 +502,12 @@ void LyraCarouselTheme::drawReadingProgress(GfxRenderer& renderer, Rect rect,
   const Rect centerCoverSlotRect = computeCenterCoverSlotRect(renderer, rect, recentBooks);
   const Rect centerCoverRect = shrinkCenterCoverRect(centerCoverSlotRect);
   const int dotsY = centerCoverSlotRect.y + centerCoverSlotRect.height + 8;
-  // Minimal-style reading progress footer below the cover.
-  constexpr int footerLabelFontId = UI_10_FONT_ID;
+  // Share the dots' line with the progress labels to leave room for the menu label.
+  const int footerLabelFontId = uiScaledFontId(SMALL_FONT_ID);
   const int footerLabelLineHeight = renderer.getLineHeight(footerLabelFontId);
   const bool hasStats = (stats != nullptr && stats->sessionCount > 0);
   const bool hasProgress = progressPercent >= 0.0f;
-  int infoY = dotsY + kDotSize + kFooterTopGap;
+  const int infoY = dotsY + (kDotSize - footerLabelLineHeight) / 2;
   const int footerMaxWidth = std::max(0, screenW - 2 * LyraCarouselMetrics::values.contentSidePadding);
   const int footerWidth = std::min(footerMaxWidth, centerCoverRect.width);
   const int footerX = centerCoverRect.x + (centerCoverRect.width - footerWidth) / 2;
@@ -566,12 +515,14 @@ void LyraCarouselTheme::drawReadingProgress(GfxRenderer& renderer, Rect rect,
   if (hasStats) {
     char buf[48];
     formatCompactReadingTime(stats->totalReadingSeconds, buf, sizeof(buf));
-    const auto timeLabel = renderer.truncatedText(footerLabelFontId, buf, footerWidth, EpdFontFamily::REGULAR);
+    const int dotsWidth = recentBooks.size() * (kDotSize + kDotGap);
+    const auto timeLabel =
+        renderer.truncatedText(footerLabelFontId, buf, std::max(0, (footerWidth - dotsWidth) / 2 - kDotGap));
     renderer.drawText(footerLabelFontId, footerX, infoY, timeLabel.c_str(), true, EpdFontFamily::REGULAR);
   }
 
   if (hasProgress) {
-    const int progressBarY = infoY + (hasStats ? footerLabelLineHeight + kFooterLabelToBarGap : 0);
+    const int progressBarY = dotsY + std::max(kDotSize, (kDotSize + footerLabelLineHeight) / 2) + kFooterLabelToBarGap;
     const float clampedProgress = std::clamp(progressPercent, 0.0f, 100.0f);
     const int filledWidth = std::clamp(static_cast<int>((clampedProgress / 100.0f) * footerWidth), 0, footerWidth);
     char progressLabel[16];
@@ -581,8 +532,7 @@ void LyraCarouselTheme::drawReadingProgress(GfxRenderer& renderer, Rect rect,
       renderer.fillRect(footerX, progressBarY, filledWidth, kFooterProgressBarHeight, true);
     }
     const int progressLabelW = renderer.getTextWidth(footerLabelFontId, progressLabel, EpdFontFamily::REGULAR);
-    const int progressLabelY = progressBarY + kFooterProgressBarHeight + kFooterPercentTopGap;
-    renderer.drawText(footerLabelFontId, footerX + footerWidth - progressLabelW, progressLabelY, progressLabel, true,
+    renderer.drawText(footerLabelFontId, footerX + footerWidth - progressLabelW, infoY, progressLabel, true,
                       EpdFontFamily::REGULAR);
   }
 }
@@ -622,11 +572,13 @@ void LyraCarouselTheme::drawButtonMenu(GfxRenderer& renderer, Rect rect, int but
 
   renderer.fillRect(metrics.x, metrics.labelY, metrics.width, metrics.labelLineHeight, false);
   if (selectedIndex >= 0 && selectedIndex < buttonCount && buttonLabel != nullptr) {
-    char centeredLabel[kMenuLabelBufferSize];
-    fitMenuLabel(renderer, buttonLabel(selectedIndex), metrics.width - 40, centeredLabel, sizeof(centeredLabel));
-    const int labelWidth = renderer.getTextWidth(kMenuLabelFontId, centeredLabel, EpdFontFamily::REGULAR);
-    renderer.drawText(kMenuLabelFontId, metrics.x + (metrics.width - labelWidth) / 2, metrics.labelY + 2, centeredLabel,
-                      true, EpdFontFamily::REGULAR);
+    const int fontId = uiScaleSpec().hintFontId;
+    const char* label = buttonLabel(selectedIndex);
+    if (label != nullptr) {
+      const auto visible = renderer.truncatedText(fontId, label, std::max(0, metrics.width - 40));
+      const int labelWidth = renderer.getTextWidth(fontId, visible.c_str());
+      renderer.drawText(fontId, metrics.x + (metrics.width - labelWidth) / 2, metrics.labelY, visible.c_str());
+    }
   }
 }
 

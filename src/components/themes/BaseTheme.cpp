@@ -688,10 +688,12 @@ void BaseTheme::drawRecentBookCover(GfxRenderer& renderer, Rect rect, const std:
 
   if (!hasContinueReading) {
     // No book to continue reading
-    const int y =
-        bookY + (bookHeight - renderer.getLineHeight(UI_12_FONT_ID) - renderer.getLineHeight(UI_10_FONT_ID)) / 2;
-    renderer.drawCenteredText(UI_12_FONT_ID, y, tr(STR_NO_OPEN_BOOK));
-    renderer.drawCenteredText(UI_10_FONT_ID, y + renderer.getLineHeight(UI_12_FONT_ID), tr(STR_START_READING));
+    const int titleFontId = uiScaleSpec().bodyFontId;
+    const int subtitleFontId = uiScaleSpec().hintFontId;
+    const int titleHeight = renderer.getLineHeight(titleFontId);
+    const int y = bookY + (bookHeight - titleHeight - renderer.getLineHeight(subtitleFontId)) / 2;
+    renderer.drawCenteredText(titleFontId, y, tr(STR_NO_OPEN_BOOK));
+    renderer.drawCenteredText(subtitleFontId, y + titleHeight, tr(STR_START_READING));
   }
 }
 
@@ -703,6 +705,8 @@ void BaseTheme::drawButtonMenu(GfxRenderer& renderer, Rect rect, int buttonCount
   (void)rowIcon;
   constexpr int maxVisibleItems = 7;
   const auto& metrics = UITheme::getInstance().getMetrics();
+  const int menuFontId = uiScaledFontId(UI_10_FONT_ID);
+  const int lineHeight = renderer.getLineHeight(menuFontId);
   const int rowStep = metrics.menuRowHeight + metrics.menuSpacing;
   const int availableHeight = std::max(0, rect.height - metrics.verticalSpacing);
   const int pageItems = std::clamp((availableHeight + metrics.menuSpacing) / rowStep, 1, maxVisibleItems);
@@ -760,13 +764,13 @@ void BaseTheme::drawButtonMenu(GfxRenderer& renderer, Rect rect, int buttonCount
 
     const char* label = buttonLabel != nullptr ? buttonLabel(i) : "";
     if (!label) label = "";
-    const int textWidth = renderer.getTextWidth(UI_10_FONT_ID, label);
-    const int textX = rect.x + tileSidePadding + (tileWidth - textWidth) / 2;
-    const int lineHeight = renderer.getLineHeight(UI_10_FONT_ID);
+    const auto visible = renderer.truncatedText(menuFontId, label, std::max(0, tileWidth - 16));
+    const int textWidth = renderer.getTextWidth(menuFontId, visible.c_str());
+    const int textX = tileRect.x + (tileWidth - textWidth) / 2;
     const int textY =
         tileY + (metrics.menuRowHeight - lineHeight) / 2;  // vertically centered assuming y is top of text
     // Invert text when the tile is selected, to contrast with the filled background
-    renderer.drawText(UI_10_FONT_ID, textX, textY, label, selectedIndex != i);
+    renderer.drawText(menuFontId, textX, textY, visible.c_str(), selectedIndex != i);
   }
 }
 

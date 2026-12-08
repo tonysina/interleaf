@@ -1893,13 +1893,20 @@ void SettingsActivity::buildSettingsScreen(UiApp::ScreenType& screen) {
   // Use FreeInkUI's bodyText default so Settings scales consistently with
   // File Browser, reader menus, and the other list-style screens.
   props.labelText = screen.theme().bodyText;
-  props.labelText.maxLines = 2;
   if (activeSubmenu == SettingAction::ControlsSideButtons) {
     props.headerText = screen.theme().smallText;
     props.headerText.bold = true;
   }
   configureUiListSectionHeaders(props, screen);
   const auto rows = configureUiList(props, screen.theme(), screen.body());
+  if (currentSettings == &displaySettings) {
+    // Let long labels wrap next to their values when the whole Display list still fits.
+    props.labelText.maxLines = 2;
+    if (fui::listContentHeight(screen.target(), screen.frame().assets(), screen.body(),
+                               screen.resolveListProps(props)) > screen.body().height) {
+      props.labelText.maxLines = 1;
+    }
+  }
   visibleRows = rows > 0 ? rows : 1;
   topIndex = scrollListBy(topIndex, 0, visibleRows, settingsCount);  // clamp to range
   props.topIndex = static_cast<uint16_t>(topIndex);

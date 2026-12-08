@@ -338,6 +338,10 @@ class OptionPopup {
   bool processRender(GfxRenderer& renderer, const MappedInputManager& input, const char* previousValue = nullptr,
                      const char* nextValue = nullptr) const {
     if (!active) return false;
+    if (primaryOptionIndex >= 0 && labels().size() == 2) {
+      previousValue = tr(STR_PREVIOUS_VALUE);
+      nextValue = tr(STR_NEXT_VALUE);
+    }
     const auto popupLabels = input.mapLabels(
         confirmationMode ? MappedInputManager::Label(tr(STR_CANCEL)) : input.withBackArrow(tr(STR_BACK)),
         confirmationMode && footerFocused ? tr(STR_SAVE) : tr(STR_SELECT), previousValue, nextValue);
