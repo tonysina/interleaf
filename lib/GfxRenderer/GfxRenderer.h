@@ -28,6 +28,7 @@ class SdCardFont;
 
 #include "../ScreenCalibration/ScreenInsets.h"
 #include "Bitmap.h"
+#include "TextDarkness.h"
 
 namespace glyphBitmap {
 struct Frame;
@@ -82,6 +83,7 @@ class GfxRenderer {
   HalDisplay& display;
   RenderMode renderMode;
   uint8_t textDarkness_ = 0;
+  bool textSmear_ = false;  // B/W glyphs also take textDarkness_ as a smear (reader text, AA off)
   mutable bool absoluteGrayPlanes = false;
   bool scaledGlyphGrayscaleBase_ = false;
   DropCapStrikeCache* dropCapStrikes_ = nullptr;
@@ -379,6 +381,20 @@ class GfxRenderer {
   // Unscaled glyphs share one clipped, orientation-aware rasterizer.
   void drawGlyphBitmap(const uint8_t* bitmap, int width, int height, const glyphBitmap::Frame& frame, bool twoBit,
                        RenderMode mode, bool state) const;
+  // Calls blit(0, 0), then blit(dx, dy) for each Text Darkness smear offset when smearing B/W text. Each blit clips
+  // on its own, so smeared pixels past a clip or panel edge are dropped without a scratch buffer.
+  template <typename Blit>
+  void forEachTextInkOffset(const RenderMode mode, Blit&& blit) const {
+    blit(0, 0);
+    if (mode != BW || !textSmear_) return;
+    for (uint8_t i = 0; i < textDarkness::smearOffsetCount(textDarkness_); ++i) {
+      blit(textDarkness::kSmearOffsets[i].dx, textDarkness::kSmearOffsets[i].dy);
+    }
+  }
+  // drawPixel() for one glyph ink pixel, smeared like drawGlyphBitmap().
+  void drawTextInkPixel(int x, int y, bool state) const {
+    forEachTextInkOffset(renderMode, [&](const int dx, const int dy) { drawPixel(x + dx, y + dy, state); });
+  }
   void drawLine(int x1, int y1, int x2, int y2, bool state = true) const;
   void drawLine(int x1, int y1, int x2, int y2, int lineWidth, bool state) const;
   void drawArc(int maxRadius, int cx, int cy, int xDir, int yDir, int lineWidth, bool state) const;
@@ -565,18 +581,25 @@ class GfxRenderer {
 
   // Scope reader-only drawing, including all grayscale replays. Restores on
   // every return path so menus and other activities keep their normal text.
+  // smearBw: also smear B/W glyphs (page text drawn without anti-aliasing).
   class TextDarknessScope {
    public:
-    TextDarknessScope(GfxRenderer& renderer, uint8_t level) : renderer_(renderer), previous_(renderer.textDarkness_) {
+    TextDarknessScope(GfxRenderer& renderer, uint8_t level, bool smearBw = false)
+        : renderer_(renderer), previous_(renderer.textDarkness_), previousSmear_(renderer.textSmear_) {
       renderer_.textDarkness_ = level <= 2 ? level : 0;
+      renderer_.textSmear_ = smearBw;
     }
-    ~TextDarknessScope() { renderer_.textDarkness_ = previous_; }
+    ~TextDarknessScope() {
+      renderer_.textDarkness_ = previous_;
+      renderer_.textSmear_ = previousSmear_;
+    }
     TextDarknessScope(const TextDarknessScope&) = delete;
     TextDarknessScope& operator=(const TextDarknessScope&) = delete;
 
    private:
     GfxRenderer& renderer_;
     uint8_t previous_;
+    bool previousSmear_;
   };
   // Grayscale preconditioning settle pass (no-op on X4). The rect overload
   // takes the gray region in LOGICAL screen coordinates and rotates it to the

@@ -8403,6 +8403,8 @@ bool EpubReaderActivity::renderContents(std::unique_ptr<Page> page, const int fo
                             SETTINGS.lineHeightPercent};
   const auto drawTextAndRules = [&](const bool grayscaleBase) {
     const GfxRenderer::ScaledGlyphAntialiasScope antialias(renderer, grayscaleBase);
+    // Page text only (not the status bar or toasts): with AA off, Text Darkness smears the B/W glyphs.
+    const GfxRenderer::TextDarknessScope ink(renderer, SETTINGS.textDarkness, !SETTINGS.textAntiAliasing);
     page->renderText(renderer, fontId, orientedMarginLeft, orientedMarginTop, foregroundBlack);
     ruling.drawPage(renderer, *page, fontId, orientedMarginTop);
   };

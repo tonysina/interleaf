@@ -179,6 +179,37 @@ TEST(GlyphBitmap, StrongerTextRetainsGrayEdgesAndSolidCores) {
   }
 }
 
+// GfxRenderer::drawGlyphBitmap() smears B/W text by drawing the glyph again at textDarkness::kSmearOffsets.
+TEST(GlyphBitmap, SmearOffsetsWidenInteriorGlyphsAndClipAtPanelRightAndBottomEdges) {
+  const uint8_t glyph[] = {0xfc};  // 3x2 one-bit glyph, all ink
+  const auto smear = [&](uint8_t level, int x, int y) {
+    std::vector<uint8_t> buffer(16 + PANEL_HEIGHT * STRIDE + 16, 0xff);  // white panel plus guards
+    auto expected = buffer;
+    const auto blit = [&](int dx, int dy) {
+      const glyphBitmap::Target target{buffer.data() + 16,          PANEL_WIDTH, STRIDE, 0, PANEL_HEIGHT,
+                                       {x + dx, y + dy, 1, 0, 0, 1}};
+      glyphBitmap::draw(glyph, 3, 2, false, Plane::BW, true, target, {0, 0, 3, 2});
+      for (int gy = 0; gy < 2; ++gy)
+        for (int gx = 0; gx < 3; ++gx) {
+          const int px = x + dx + gx, py = y + dy + gy;
+          if (px < PANEL_WIDTH && py < PANEL_HEIGHT) expected[16 + py * STRIDE + px / 8] &= ~(0x80 >> (px % 8));
+        }
+    };
+    blit(0, 0);
+    for (uint8_t i = 0; i < textDarkness::smearOffsetCount(level); ++i)
+      blit(textDarkness::kSmearOffsets[i].dx, textDarkness::kSmearOffsets[i].dy);
+    EXPECT_EQ(expected, buffer);
+    int ink = 0;
+    for (const uint8_t byte : buffer) ink += 8 - __builtin_popcount(byte);
+    return ink;
+  };
+  EXPECT_EQ(smear(0, 10, 10), 6);
+  EXPECT_EQ(smear(1, 10, 10), 11);  // +1 right, +1 down
+  EXPECT_EQ(smear(2, 10, 10), 13);  // also +2 right
+  // At the last column and row every smeared pixel falls off the panel: no wrap into the next row, no guard write.
+  for (uint8_t level : {0, 1, 2}) EXPECT_EQ(smear(level, PANEL_WIDTH - 3, PANEL_HEIGHT - 2), 6);
+}
+
 TEST(ScaledGlyphBitmap, EmitsBothEdgeShadesWithMatchingGrayscaleBaseAndPreservesMonochrome) {
   // At 2x, one black source pixel to the right of one white source pixel
   // becomes [white, light, dark, dark] on both destination rows.

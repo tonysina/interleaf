@@ -123,7 +123,7 @@ void draw2BitFontPixel(const GfxRenderer& renderer, const GfxRenderer::RenderMod
       renderer.drawPixel(x, y, pixel.black);
     }
   } else if (renderMode == GfxRenderer::BW && bmpVal < 3) {
-    renderer.drawPixel(x, y, pixelState);
+    renderer.drawTextInkPixel(x, y, pixelState);
   } else if (renderMode == GfxRenderer::GRAYSCALE_MSB && (bmpVal == 1 || bmpVal == 2)) {
     renderer.drawPixel(x, y, false);
   } else if (renderMode == GfxRenderer::GRAYSCALE_LSB && bmpVal == 1) {
@@ -831,7 +831,7 @@ static void renderCharScaled(const GfxRenderer& renderer, GfxRenderer::RenderMod
           }
         }
         if (maxRaw >= 2 || coverage >= 2) {
-          renderer.drawPixel(baseX + dstX, baseY + dstY, pixelState);
+          renderer.drawTextInkPixel(baseX + dstX, baseY + dstY, pixelState);
         }
       }
     }
@@ -853,7 +853,7 @@ static void renderCharScaled(const GfxRenderer& renderer, GfxRenderer::RenderMod
           }
         }
         if (hasInk) {
-          renderer.drawPixel(baseX + dstX, baseY + dstY, pixelState);
+          renderer.drawTextInkPixel(baseX + dstX, baseY + dstY, pixelState);
         }
       }
     }
@@ -919,7 +919,7 @@ static void renderCharSmallCaps(const GfxRenderer& renderer, GfxRenderer::Render
           }
         }
         if (hasInk) {
-          renderer.drawPixel(baseX + dstX, baseY + dstY, pixelState);
+          renderer.drawTextInkPixel(baseX + dstX, baseY + dstY, pixelState);
         }
       }
     }
@@ -999,7 +999,7 @@ static void drawEnlargedGlyph(const GfxRenderer& renderer, GfxRenderer::RenderMo
         const uint8_t raw = (bitmap[index >> 2] >> (6 - 2 * (index & 3))) & 3;
         draw2BitFontPixel(renderer, mode, left + col, top + row, raw, black);
       } else if (bitmap[index >> 3] & (0x80 >> (index & 7))) {
-        renderer.drawPixel(left + col, top + row, black);
+        renderer.drawTextInkPixel(left + col, top + row, black);
       }
     }
   }
@@ -1040,21 +1040,24 @@ __attribute__((always_inline)) static inline glyphBitmap::Target glyphTarget(
 void GfxRenderer::drawGlyphBitmap(const uint8_t* bitmap, const int width, const int height,
                                   const glyphBitmap::Frame& frame, const bool twoBit, const RenderMode mode,
                                   const bool state) const {
-  // Apply the logical clip rectangle before rotating, in glyph-local pixels.
-  glyphBitmap::Clip clip{0, 0, width, height};
-  if (textClipActive_) {
-    glyphBitmap::clipToRect(frame, textClipLeft_, textClipTop_, textClipRight_, textClipBottom_, clip);
-  }
+  forEachTextInkOffset(mode, [&](const int dx, const int dy) {
+    const glyphBitmap::Frame shifted{frame.x + dx, frame.y + dy, frame.dxX, frame.dxY, frame.dyX, frame.dyY};
+    // Apply the logical clip rectangle before rotating, in glyph-local pixels.
+    glyphBitmap::Clip clip{0, 0, width, height};
+    if (textClipActive_) {
+      glyphBitmap::clipToRect(shifted, textClipLeft_, textClipTop_, textClipRight_, textClipBottom_, clip);
+    }
 
-  const auto target = glyphTarget(*this, frame, orientation, panelWidth, panelHeight, panelWidthBytes);
+    const auto target = glyphTarget(*this, shifted, orientation, panelWidth, panelHeight, panelWidthBytes);
 #if defined(CROSSINK_MEMORY_TEST)
-  if (grayPairMsb_) {
-    glyphBitmap::drawGrayPair(bitmap, width, height, twoBit, state, target, grayPairMsb_, clip, textDarkness_);
-    return;
-  }
+    if (grayPairMsb_) {
+      glyphBitmap::drawGrayPair(bitmap, width, height, twoBit, state, target, grayPairMsb_, clip, textDarkness_);
+      return;
+    }
 #endif
-  glyphBitmap::draw(bitmap, width, height, twoBit, glyphPlane(mode), state, target, clip, absoluteGrayPlanes,
-                    textDarkness_);
+    glyphBitmap::draw(bitmap, width, height, twoBit, glyphPlane(mode), state, target, clip, absoluteGrayPlanes,
+                      textDarkness_);
+  });
 }
 
 #if defined(CROSSINK_MEMORY_TEST)
@@ -3526,23 +3529,25 @@ int GfxRenderer::drawScaledCodepoint(int fontId, const uint32_t cp, const EpdFon
   }
   if (!bitmap) bitmap = getGlyphBitmap(resolved);
   if (!bitmap) return advance;
-  const glyphBitmap::Frame frame{paintX, paintY, 1, 0, 0, 1};
-  glyphBitmap::Clip clip{0, 0, glyphBitmap::scaledExtent(srcW, paintScale),
-                         glyphBitmap::scaledExtent(srcH, paintScale)};
-  if (textClipActive_) {
-    glyphBitmap::clipToRect(frame, textClipLeft_, textClipTop_, textClipRight_, textClipBottom_, clip);
-  }
-  const auto target = glyphTarget(*this, frame, orientation, panelWidth, panelHeight, panelWidthBytes);
-  glyphBitmap::drawScaled(bitmap, srcW, srcH, paintScale, fontData->is2Bit, glyphPlane(renderMode), pixelState, target,
-                          clip, scaledGlyphGrayscaleBase_, absoluteGrayPlanes, textDarkness_);
+  forEachTextInkOffset(renderMode, [&](const int dx, const int dy) {
+    const glyphBitmap::Frame frame{paintX + dx, paintY + dy, 1, 0, 0, 1};
+    glyphBitmap::Clip clip{0, 0, glyphBitmap::scaledExtent(srcW, paintScale),
+                           glyphBitmap::scaledExtent(srcH, paintScale)};
+    if (textClipActive_) {
+      glyphBitmap::clipToRect(frame, textClipLeft_, textClipTop_, textClipRight_, textClipBottom_, clip);
+    }
+    const auto target = glyphTarget(*this, frame, orientation, panelWidth, panelHeight, panelWidthBytes);
+    glyphBitmap::drawScaled(bitmap, srcW, srcH, paintScale, fontData->is2Bit, glyphPlane(renderMode), pixelState,
+                            target, clip, scaledGlyphGrayscaleBase_, absoluteGrayPlanes, textDarkness_);
 #if defined(CROSSINK_MEMORY_TEST)
-  if (grayPairMsb_) {
-    auto second = target;
-    second.buffer = grayPairMsb_;
-    glyphBitmap::drawScaled(bitmap, srcW, srcH, paintScale, fontData->is2Bit, glyphBitmap::Plane::GrayMSB, pixelState,
-                            second, clip, scaledGlyphGrayscaleBase_, absoluteGrayPlanes, textDarkness_);
-  }
+    if (grayPairMsb_) {
+      auto second = target;
+      second.buffer = grayPairMsb_;
+      glyphBitmap::drawScaled(bitmap, srcW, srcH, paintScale, fontData->is2Bit, glyphBitmap::Plane::GrayMSB, pixelState,
+                              second, clip, scaledGlyphGrayscaleBase_, absoluteGrayPlanes, textDarkness_);
+    }
 #endif
+  });
   return advance;
 }
 

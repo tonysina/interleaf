@@ -818,6 +818,8 @@ void TxtReaderActivity::renderPage() {
                             renderer.getScreenHeight() - cachedOrientedMarginBottom, SETTINGS.lineHeightPercent};
   // Render text lines with alignment
   auto renderLines = [&]() {
+    // Page text only (not the status bar): with AA off, Text Darkness smears the B/W glyphs.
+    const GfxRenderer::TextDarknessScope ink(renderer, SETTINGS.textDarkness, !SETTINGS.textAntiAliasing);
     int y = cachedOrientedMarginTop;
     for (const auto& [line, row] : currentPageLines) {
       if (!line.empty()) {

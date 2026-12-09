@@ -2574,7 +2574,8 @@ void EpubReaderDrawerActivity::renderPreviewContents(const ReaderSettingsDraft& 
 }
 
 void EpubReaderDrawerActivity::renderPreviewText(const ReaderSettingsDraft& previewSettings, const int previewFontId) {
-  const GfxRenderer::TextDarknessScope darkness(renderer, previewSettings.textDarkness);
+  const GfxRenderer::TextDarknessScope darkness(renderer, previewSettings.textDarkness,
+                                                !previewSettings.textAntiAliasing);
   if (CROSSINK_APP_READER_SAMPLE_PREVIEW) {
     renderSamplePreviewText(previewSettings, previewFontId);
     return;
