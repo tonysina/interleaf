@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [2026.12.5] - 2026-12-09
+
 ### Changed
 
 - Books no longer leave the first line of a paragraph alone at the bottom of a page, or its last line alone at the top of the next, when the paragraph is four or more lines long: the page ends one line early instead. Rule ported from Lector (diogo7dias/lector, MIT). Chapters lay out again the first time they open.
