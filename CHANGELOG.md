@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [2026.12.6] - 2026-12-09
+
 ### Changed
 
 - Text Darkness now also darkens text with anti-aliasing off: Dark thickens each letter by one pixel to the right and down, Darker by two pixels to the right and one down ("Paperback Look" from Lector, diogo7dias/lector, MIT). Only the page text changes; the status bar and menus stay as they are, and pages with anti-aliasing on look exactly the same.
