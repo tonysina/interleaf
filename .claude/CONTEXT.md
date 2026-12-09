@@ -50,3 +50,9 @@ Refer to https://freeink.org/llms.txt for guidance.
 - `Button::Up`/`Down` are the side rocker; `Left`/`Right` are front buttons 3/4. On the X3 `mappedInput.menuButton()`
   swaps them (`menuButton(Up)` = front button 3), so option C screens read `Up`/`Down`/`Left`/`Right` directly, as
   `NotesActivity::navigateButtons()` does.
+
+## Simulator SD copies
+
+- A copy of `fs_` keeps the real kosync server and credentials, and sleep pushes stats/clippings to it. Before a
+  scripted simulator run, set kosync to `127.0.0.1:9` and sync off on the copy (see
+  `checkpoints/phase10/10-1-tools/drift.py`).

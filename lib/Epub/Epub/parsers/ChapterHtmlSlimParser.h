@@ -331,6 +331,9 @@ class ChapterHtmlSlimParser {
   int currentFootnoteLinkTextLen = 0;
   std::vector<std::pair<int, FootnoteEntry>> pendingFootnotes;  // <wordIndex, entry>
   int wordsExtractedInBlock = 0;
+  // Lines of the current text block laid out so far, and how many of them are on the current page (orphan/widow rule).
+  uint16_t blockLinesEmitted = 0;
+  uint16_t blockLinesOnPage = 0;
 
   struct PendingPublisherPageMarker {
     uint32_t wordIndex = 0;
@@ -498,6 +501,7 @@ class ChapterHtmlSlimParser {
   void releaseInputFile();
 
   void addLineToPage(std::shared_ptr<TextBlock> line, uint32_t visibleOffset, uint32_t referenceOffset);
+  bool breaksBeforeLoneLine(int lineHeight, int nextLineHeight) const;
   const std::deque<std::pair<std::string, uint16_t>>& getAnchors() const { return anchorData; }
   bool wasLowMemoryFallbackTriggered() const { return lowMemoryImageFallback; }
   bool wasLowMemoryAbortTriggered() const { return lowMemoryAbort; }

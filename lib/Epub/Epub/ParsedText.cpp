@@ -1116,11 +1116,14 @@ bool ParsedText::layoutAndExtractLines(
   const size_t lineCount = lineBreakIndices.size() - (!includeLastLine && allLinesComputed ? 1 : 0);
 
   for (size_t i = 0; i < lineCount; ++i) {
+    linesAfterCurrent = includeLastLine && allLinesComputed ? static_cast<int>(lineCount - 1 - i) : -1;
     if (!extractLine(layoutArena, i, pageWidth, wordWidths, wordContinues, wordNoSpaceBefore, naturalGaps, gapSlots,
                      lineBreakIndices, processLine, renderer, fontId)) {
+      linesAfterCurrent = -1;
       return false;
     }
   }
+  linesAfterCurrent = -1;
 
   // Remove consumed words so size() reflects only remaining words
   if (lineCount > 0) {

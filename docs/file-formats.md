@@ -1286,10 +1286,18 @@ reader that finds only the `.tmp` copy uses it if it is valid.
 
 ## `section.bin`
 
-### Version 125 (current development)
+### Version 126 (current development)
+
+In a paragraph of four or more lines, the first line no longer sits alone at the
+bottom of a page and the last line no longer sits alone at the top of the next:
+the page ends one line early instead (orphan/widow rule, from Lector). Complete
+sections use version 126 and suspended sections use `0xEF`, so previously laid-out
+pages rebuild automatically. The binary payload is unchanged.
+
+### Version 125
 
 Inline publisher page markers no longer introduce a space inside a word.
-Complete sections use version 125 and suspended sections use `0xEE` so
+Complete sections used version 125 and suspended sections used `0xEE` so
 previously laid-out pages rebuild automatically. The binary payload is unchanged.
 
 The stored word-layout identity also rebuilds older non-Light layouts on

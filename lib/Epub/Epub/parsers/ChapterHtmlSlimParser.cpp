@@ -644,6 +644,7 @@ bool ChapterHtmlSlimParser::startNewPage(const char* reason) {
   currentPageParagraphIndex = 0;
   currentPageListItemIndex = 0;
   currentPageVisibleOffsetSet = false;
+  blockLinesOnPage = 0;
   return true;
 }
 
@@ -5370,9 +5371,11 @@ void ChapterHtmlSlimParser::addLineToPage(std::shared_ptr<TextBlock> line, const
     const auto& style = currentTextBlock->getBlockStyle();
     if (style.marginTop > 0) currentPageNextY += style.marginTop;
     if (style.paddingTop > 0) currentPageNextY += style.paddingTop;
+    blockLinesEmitted = 0;
+    blockLinesOnPage = 0;
   }
 
-  if (currentPageNextY + lineHeight > viewportHeight) {
+  if (currentPageNextY + lineHeight > viewportHeight || breaksBeforeLoneLine(lineHeight, textHeight)) {
     completeCurrentPage();
     completedPageCount++;
     stopPreviewIfPageLimitReached();
@@ -5453,6 +5456,22 @@ void ChapterHtmlSlimParser::addLineToPage(std::shared_ptr<TextBlock> line, const
   markCurrentPageFromCurrentTextBlock();
   noteContent(currentPageNextY, currentPageNextY + lineHeight);
   currentPageNextY += lineHeight;
+  ++blockLinesEmitted;
+  ++blockLinesOnPage;
+}
+
+// Ported from Lector (diogo7dias/lector@abcab9f, PageBreakPolicy.h, MIT): in a paragraph of 4+ lines, the first
+// line never sits alone at the bottom of a page (orphan) and the last line never alone at the top of the next
+// (widow). This line fits but the next one would not, so the page ends one line early instead.
+bool ChapterHtmlSlimParser::breaksBeforeLoneLine(const int lineHeight, const int nextLineHeight) const {
+  if (tableDepth > 0 || currentTextBlock->hasInitialLetter() || currentPage->elements.empty() ||
+      currentPageNextY + lineHeight + nextLineHeight <= viewportHeight) {
+    return false;
+  }
+  const int after = currentTextBlock->linesAfterCurrentLine();  // -1: a long paragraph still being laid out
+  if (blockLinesEmitted == 0) return after < 0 || after >= 3;
+  // Next-to-last line: it goes with the last one, and a paragraph that began on this page keeps 2 lines here.
+  return after == 1 && blockLinesEmitted >= 2 && blockLinesOnPage >= (blockLinesOnPage == blockLinesEmitted ? 2 : 1);
 }
 
 int ChapterHtmlSlimParser::textRowHeight(TextBlock& line, int rowFont) const {

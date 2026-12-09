@@ -101,6 +101,8 @@ class ParsedText {
   // buffered. The next layout pass must not apply first-line paragraph rules.
   bool isContinuation_ = false;
   bool allowCharacterBreaks_ = false;
+  // While a line is handed to processLine: lines of the paragraph after it, or -1 when the rest is not laid out yet.
+  int linesAfterCurrent = -1;
   std::vector<std::string> reorderedWordsScratch;
   std::vector<EpdFontFamily::Style> reorderedStylesScratch;
   std::vector<bool> reorderedContinuesScratch;
@@ -181,6 +183,8 @@ class ParsedText {
   void addInlineImage(uint16_t id, uint16_t width, uint16_t height, bool attachToPrevious, uint32_t visibleTextOffset,
                       uint32_t referenceTextOffset);
   const std::vector<InlineImagePlacement>& currentLineImages() const { return lineImagesScratch; }
+  int linesAfterCurrentLine() const { return linesAfterCurrent; }
+  bool hasInitialLetter() const { return initialLetter[0] != '\0'; }
   void setRubyForWordAt(size_t index, const std::string& ruby);
   void setRubyGroupAt(size_t startIndex, size_t count, const std::string& ruby);
   EpdFontFamily::Style getWordStyleAt(size_t index) const {

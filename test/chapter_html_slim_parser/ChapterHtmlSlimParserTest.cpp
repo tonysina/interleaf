@@ -3353,3 +3353,78 @@ TEST_F(ChapterHtmlSlimParserTest, RemovedByteOrderMarkRetainsItsSourceCharacter)
   EXPECT_EQ(parser.currentTextBlock->words[0], "before");
   EXPECT_EQ(parser.currentTextBlock->sourceLengthAt(0, 6), 7U);
 }
+
+// Orphan/widow rule (from Lector): pages hold 6 lines. Paragraphs alternate one 8-letter word per line ("1") and
+// two 4-letter words per line ("2"), so each page reads as the word counts of its lines.
+class OrphanWidowTest : public ChapterHtmlSlimParserTest {
+ protected:
+  struct PageText {
+    std::string lines;
+    uint32_t visibleOffset;
+  };
+  std::vector<PageText> pages;
+
+  static std::string wordCounts(const Page& page) {
+    std::string out;
+    for (const auto& element : page.elements) {
+      if (element->getTag() != TAG_PageLine) continue;
+      out += static_cast<char>('0' + static_cast<const PageLine&>(*element).getBlock()->wordCount());
+    }
+    return out;
+  }
+
+  const std::vector<PageText>& layout(std::initializer_list<int> paragraphLines) {
+    renderer.textAdvancePerChar = 4;
+    parser.viewportWidth = 40;
+    parser.viewportHeight = static_cast<uint16_t>(6 * renderer.getLineHeight(0));
+    parser.completePageFn = [this](std::unique_ptr<Page> page, uint16_t, uint16_t, uint32_t offset, uint32_t) {
+      pages.push_back({wordCounts(*page), offset});
+    };
+    bool twoWords = false;
+    for (const int lines : paragraphLines) {
+      std::string text;
+      for (int i = 0; i < lines; ++i) text += twoWords ? "bbbb cccc " : "aaaaaaaa ";
+      ChapterHtmlSlimParser::startElement(&parser, "p", nullptr);
+      ChapterHtmlSlimParser::characterData(&parser, text.data(), text.size());
+      ChapterHtmlSlimParser::endElement(&parser, "p");
+      twoWords = !twoWords;
+    }
+    parser.makePages();
+    pages.push_back({wordCounts(*parser.currentPage), parser.currentPageVisibleOffset});
+    return pages;
+  }
+
+  std::vector<std::string> lines(std::initializer_list<int> paragraphLines) {
+    std::vector<std::string> out;
+    for (const auto& page : layout(paragraphLines)) out.push_back(page.lines);
+    return out;
+  }
+};
+
+TEST_F(OrphanWidowTest, FirstLineOfLongParagraphMovesOffThePageBottom) {
+  EXPECT_EQ(lines({5, 4}), (std::vector<std::string>{"11111", "2222"}));
+}
+
+TEST_F(OrphanWidowTest, LastLineOfLongParagraphGetsCompanyOnTheNextPage) {
+  EXPECT_EQ(lines({2, 5}), (std::vector<std::string>{"11222", "22"}));
+}
+
+TEST_F(OrphanWidowTest, ThreeLineParagraphStillFillsThePage) {
+  EXPECT_EQ(lines({5, 3}), (std::vector<std::string>{"111112", "22"}));
+}
+
+TEST_F(OrphanWidowTest, ParagraphThatFillsExactlyOnePageIsUntouched) {
+  EXPECT_EQ(lines({6, 6}), (std::vector<std::string>{"111111", "222222"}));
+}
+
+TEST_F(OrphanWidowTest, MovedLineStartsThePageAtItsOwnVisibleOffset) {
+  const auto& laidOut = layout({6, 6, 5, 4});
+  ASSERT_EQ(laidOut.size(), 4u);
+  EXPECT_EQ(laidOut[2].lines, "11111");
+  EXPECT_EQ(laidOut[3].lines, "2222");
+  // Pages 2 and 3 break normally and give the visible length of each kind of line.
+  const uint32_t oneWordLine = laidOut[1].visibleOffset / 6;
+  const uint32_t twoWordLine = (laidOut[2].visibleOffset - laidOut[1].visibleOffset) / 6;
+  ASSERT_GT(oneWordLine, 0u);
+  EXPECT_EQ(laidOut[3].visibleOffset, 11 * oneWordLine + 6 * twoWordLine);  // first character of the moved line
+}
