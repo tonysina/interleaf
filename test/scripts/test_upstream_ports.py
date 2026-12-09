@@ -52,10 +52,15 @@ struct EpdFontFamily {
 };
 struct SdCardFont {
   int advance = 17;
+  struct LayoutMetrics { uint16_t advanceX = 0; uint8_t leftClass = 0; uint8_t rightClass = 0; };
   bool hasAdvanceTable() const { return true; }
+  LayoutMetrics getLayoutMetrics(uint32_t, uint8_t) const { return {static_cast<uint16_t>(advance), 0, 0}; }
+  int8_t getLayoutKerning(uint8_t, uint8_t, uint8_t) const { return 0; }  // no layout kerning table loaded
 };
 uint8_t resolveSdCardStyle(const SdCardFont&, EpdFontFamily::Style) { return 0; }
-int32_t resolveSdCardAdvanceFP(const SdCardFont& font, const EpdFontFamily&, uint32_t, EpdFontFamily::Style, uint8_t) {
+int32_t resolveSdCardAdvanceFP(const SdCardFont& font, const EpdFontFamily&, uint32_t, EpdFontFamily::Style, uint8_t,
+                               SdCardFont::LayoutMetrics* metrics = nullptr) {
+  if (metrics) *metrics = font.getLayoutMetrics(0, 0);
   return font.advance;
 }
 bool isSmallCapsLowercase(EpdFontFamily::Style style, uint32_t cp) { return (style & EpdFontFamily::SMALL_CAPS) && cp >= 'a' && cp <= 'z'; }
