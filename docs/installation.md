@@ -15,30 +15,41 @@ You can add menu languages and hyphenation packs without erasing your reader.
 Some devices keep installed packs on the SD card, so keep that card in the
 reader. See [Languages](./languages.md) for setup and recovery.
 
-## Web Installation via USB
+## Flashing InterLeaf
 
-#### For new installs and updates.
+InterLeaf is flashed over USB with `esptool`. Do not use Inky or CrossPoint's web flasher: they are built
+for CrossInk and CrossPoint firmware and partition layouts, not InterLeaf's.
 
-Flashing means writing the CrossInk firmware (the reader's software) onto the device. Inky does this from your browser over a USB cable. Use a browser that supports it, such as Chrome or Edge.
+1. Connect the X3 with a USB-C cable. Check the port with `ls /dev/cu.usbmodem*` (macOS) before each step.
+2. Back up the full flash first:
 
-1. Connect your reader to your computer with a USB-C cable.
-2. Open [https://inky.crossink.dev/#flash-tools](https://inky.crossink.dev/#flash-tools) and select your device model.
-3. The latest version is selected for you. To go back to an earlier build, pick it from the dropdown.
-4. Choose the firmware option you want to install.
-5. Click **Flash Firmware** and follow the prompts.
+   ```sh
+   esptool --chip esp32c3 read_flash 0 0x1000000 interleaf-backup.bin
+   ```
 
-Keep the reader connected until Inky says it is finished. Some devices need to be put into download mode first. If Inky asks, follow the steps it shows. Always select your exact device model.
+3. Build the firmware with `pio run -e default`. The app image is `.pio/build/default/firmware.bin`.
+4. Write it at `0x10000`:
+
+   ```sh
+   esptool --chip esp32c3 write_flash 0x10000 .pio/build/default/firmware.bin
+   ```
+
+5. Reboot the reader and check that it starts.
+
+First install only (the X3 does not run InterLeaf yet): before step 4, write InterLeaf's partition table and clear
+`otadata`:
+
+```sh
+esptool --chip esp32c3 write_flash 0x8000 .pio/build/default/partitions.bin
+esptool --chip esp32c3 erase_region 0xe000 0x2000
+```
+
+Do not use `pio run --target upload`: it also rewrites the bootloader.
+
+To go back, write the backup with `esptool --chip esp32c3 write_flash 0 interleaf-backup.bin`.
 
 ## Updating InterLeaf
 
 InterLeaf updates over USB only: there is no SD card or over-the-air update, and the X3 has a single app
-slot. Take a full flash backup first, then flash as described above (see `PLAN.md`, phase 6).
+slot. Take a full flash backup first, then flash as described above.
 
-## USB Locked Devices
-
-Some devices ship with USB data transfer turned off, so a computer cannot flash them. If that is yours:
-
-1. Open [https://inky.crossink.dev/#flash-tools](https://inky.crossink.dev/#flash-tools) and tick **I have a locked device** at the top.
-2. The latest version is selected for you. To go back to an earlier build, pick it from the dropdown.
-3. Choose the firmware option you want to download.
-4. Click **Download update.bin** and follow the instructions on the page.
