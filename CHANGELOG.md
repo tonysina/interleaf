@@ -1,5 +1,15 @@
 ## [Unreleased]
 
+## [2026.12.3] - 2026-12-08
+
+### Added
+
+- Minimal and Dashboard themes: Notes is in the Home menu, as on the other themes.
+
+### Changed
+
+- The book More… menu says "Reset Book Settings" (was "Reset Book Reader Settings"), so it fits at every UI Scale.
+
 ## [2026.12.2] - 2026-12-08
 
 ### Fixed

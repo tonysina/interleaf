@@ -270,6 +270,7 @@ HomeMenuEntries buildMinimalMenuItems(bool hasReadingStats, bool hasBookmarks, b
     items.push({tr(STR_READING_STATS), Chart, HomeMenuAction::ReadingStats});
   }
 
+  items.push({tr(STR_NOTES), UIIcon::Notes, HomeMenuAction::Notes});
   items.push({tr(STR_FILE_TRANSFER), Transfer, HomeMenuAction::FileTransfer});
   return items;
 }
@@ -1435,6 +1436,9 @@ void HomeActivity::loop() {
             break;
           case HomeMenuAction::Bookmarks:
             onSavedItemsOpen();
+            break;
+          case HomeMenuAction::Notes:
+            silentRestartToKeyboardMode();
             break;
           case HomeMenuAction::FileTransfer:
             onFileTransferOpen();
