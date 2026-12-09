@@ -8,6 +8,7 @@
 
 - With Book Page Count on the status bar, looking up a word or starting a clipping no longer runs short of memory: the background page count pauses while they are open and resumes after.
 - Auto Sync no longer says "Jumped to 45% from Kindle" when the other device's position could not be found in this copy of the book; the book stays where it was.
+- Notes with a Bluetooth keyboard: pressing Caps Lock no longer pauses typing while the keyboard's Caps Lock light is set; the light is looked up once when the keyboard connects.
 
 ## [2026.12.4] - 2026-12-09
 

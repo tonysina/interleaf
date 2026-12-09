@@ -274,12 +274,12 @@ namespace {
 
 freeink::BleKeyboardHost& host() { return freeink::BleKeyboardHost::getInstance(); }
 
-// Writes the keyboard's LED byte (bit 1 = Caps Lock) to its HID Output report: a Report characteristic (0x2A4D) of
-// the HID service (0x1812) whose Report Reference descriptor (0x2908) says type 2. The SDK owns the link; this only
-// writes one byte to it, and only when Caps Lock changes or a keyboard connects, so the lookup is not cached.
+// Finds the keyboard's HID Output report, where its LED byte (bit 1 = Caps Lock) goes: a Report characteristic
+// (0x2A4D) of the HID service (0x1812) whose Report Reference descriptor (0x2908) says type 2. The SDK owns the link.
+// The lookup waits on GATT round trips (discovery, a descriptor read), so DeviceRadio::poll() runs it once per link.
 // shortcut: the first writable Output report is taken as the LED report; a keyboard with several Output reports
 // would need its report map parsed for the LED usage page.
-bool writeKeyboardLeds(const uint8_t leds) {
+NimBLERemoteCharacteristic* findLedReport() {
   for (NimBLEClient* client : NimBLEDevice::getConnectedClients()) {
     NimBLERemoteService* hid = client->getService(NimBLEUUID(static_cast<uint16_t>(0x1812)));
     if (!hid) continue;
@@ -290,10 +290,10 @@ bool writeKeyboardLeds(const uint8_t leds) {
       if (!ref) continue;
       const NimBLEAttValue v = ref->readValue();
       if (v.size() < 2 || v[1] != 0x02) continue;
-      return c->writeValue(&leds, 1, !c->canWriteNoResponse());
+      return c;
     }
   }
-  return false;
+  return nullptr;
 }
 
 // begin() blocks while the controller and host task come up; run it on its own
@@ -377,10 +377,20 @@ class DeviceRadio final : public Radio {
 
   void poll() override {
     host().poll();
-    if (!host().isConnected()) caps_ = false;  // Caps Lock does not outlive the link
+    if (!host().isConnected()) {  // Caps Lock and the LED report do not outlive the link
+      caps_ = false;
+      ledReport_ = nullptr;
+      ledLookupDone_ = false;
+    }
     uint8_t leds = 0;
-    if (capsLed_.update(host().isConnected(), caps_, leds) && !writeKeyboardLeds(leds)) {
-      LOG_DBG("BLE", "Caps Lock LED not set (no writable output report)");
+    if (capsLed_.update(host().isConnected(), caps_, leds)) {
+      if (!ledLookupDone_) {
+        ledReport_ = findLedReport();
+        ledLookupDone_ = true;
+      }
+      if (!ledReport_ || !ledReport_->writeValue(&leds, 1, !ledReport_->canWriteNoResponse())) {
+        LOG_DBG("BLE", "Caps Lock LED not set (no writable output report)");
+      }
     }
     if (starting && startTaskDone.load(std::memory_order_acquire)) {
       starting = false;
@@ -444,6 +454,10 @@ class DeviceRadio final : public Radio {
   bool starting = false;
   bool caps_ = false;
   CapsLedSync capsLed_;
+  // shortcut: NimBLE owns the characteristic until the link's services go; poll() drops the pointer when it sees the
+  // link down, so a drop and reconnect between two polls would keep a stale one (key it to the conn handle if seen).
+  NimBLERemoteCharacteristic* ledReport_ = nullptr;
+  bool ledLookupDone_ = false;                 // per link, also when the keyboard has no LED report
   CpuLockHold<HalPowerManager::Lock> cpuLock;  // full CPU speed while the radio runs
   mutable Device cached_{};                    // one row copied out per call; valid until the next call
 };
