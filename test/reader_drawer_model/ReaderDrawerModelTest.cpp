@@ -185,7 +185,8 @@ TEST(ReaderDrawerModel, StatsRowsFollowGlobalAndBookTrackingChoices) {
   available.buttonDevice = true;
   available.bookStatsEnabled = false;
   auto catalog = makeReaderDrawerCatalog(available);
-  EXPECT_EQ(catalog[static_cast<size_t>(ReaderDrawerTab::More)].count, 3);
+  // InterLeaf front page (3168c8ea7): 4 actions, Sync Progress and 4 section rows; no Reading Stats.
+  EXPECT_EQ(catalog[static_cast<size_t>(ReaderDrawerTab::More)].count, 9);
   const auto& settings = catalog[static_cast<size_t>(ReaderDrawerTab::Settings)];
   EXPECT_EQ(settings.items[6], ReaderDrawerCatalogItem::TrackBookStats);
   EXPECT_EQ(settings.items[settings.count - 1], ReaderDrawerCatalogItem::ResetBookReaderSettings);
@@ -204,22 +205,24 @@ TEST(ReaderDrawerModel, ButtonDevicesRestoreStatsAndTransfersInTheirTabs) {
   available.buttonDevice = true;
   const ReaderDrawerCatalog catalog = makeReaderDrawerCatalog(available);
   const auto& more = catalog[static_cast<size_t>(ReaderDrawerTab::More)];
-  EXPECT_EQ(more.count, 4);
-  EXPECT_EQ(more.items[3], ReaderDrawerCatalogItem::ReadingStats);
+  // InterLeaf front page (3168c8ea7): Reading Stats follows the four actions; Add Bookmark lives here.
+  EXPECT_EQ(more.count, 10);
+  EXPECT_EQ(more.items[1], ReaderDrawerCatalogItem::BookmarkToggle);
+  EXPECT_EQ(more.items[4], ReaderDrawerCatalogItem::ReadingStats);
 
   const auto& location = catalog[static_cast<size_t>(ReaderDrawerTab::Location)];
-  EXPECT_EQ(location.count, 6);
-  EXPECT_EQ(location.items[2], ReaderDrawerCatalogItem::NearbyPositionSync);
-  EXPECT_EQ(location.items[3], ReaderDrawerCatalogItem::SendNearbyBook);
-  EXPECT_EQ(location.items[4], ReaderDrawerCatalogItem::Screenshot);
-  EXPECT_EQ(location.items[5], ReaderDrawerCatalogItem::DisplayQr);
+  EXPECT_EQ(location.count, 5);
+  EXPECT_EQ(location.items[1], ReaderDrawerCatalogItem::NearbyPositionSync);
+  EXPECT_EQ(location.items[2], ReaderDrawerCatalogItem::SendNearbyBook);
+  EXPECT_EQ(location.items[3], ReaderDrawerCatalogItem::Screenshot);
+  EXPECT_EQ(location.items[4], ReaderDrawerCatalogItem::DisplayQr);
 
   available.hasBookmarks = true;
   available.hasClippings = true;
   const ReaderDrawerCatalog fullCatalog = makeReaderDrawerCatalog(available);
   const auto& fullLocation = fullCatalog[static_cast<size_t>(ReaderDrawerTab::Location)];
-  EXPECT_EQ(fullLocation.count, 9);
-  EXPECT_EQ(fullLocation.items[5], ReaderDrawerCatalogItem::NearbyPositionSync);
+  EXPECT_EQ(fullLocation.count, 8);
+  EXPECT_EQ(fullLocation.items[4], ReaderDrawerCatalogItem::NearbyPositionSync);
 }
 
 TEST(ReaderDrawerModel, ChangeMaskSeparatesPreviewRelayoutAndOrientation) {
