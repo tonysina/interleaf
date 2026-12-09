@@ -595,6 +595,48 @@ void runSuspendedIncompatibleBuildPreservesCompleteCache() {
   EXPECT_NE(Storage.bytes(harness.section.filePath), previous);
 }
 
+// An old partial laid out under another layout covers more pages than a suspended replacement. The reader and the
+// count pass confirm the replacement (keep flag), so the new partial must replace the incompatible one.
+void runSuspendedReplacementOfIncompatiblePartial(const bool keepReplacement, const int replacementPages) {
+  SectionHarness harness;
+  createPriorPartialCache(harness);  // 2 pages under harness.spec (layout A).
+  const std::vector<uint8_t> previous = Storage.bytes(harness.section.filePath);
+  const std::string htmlPath = "/cache/content/0/0.html";
+  storeText(htmlPath, "<html><body>valid source for suspended partial replacement</body></html>");
+  configureParserForOnePage(htmlPath);
+  testParserEmitPageCount = replacementPages;
+  testParserStatus = ChapterHtmlSlimParser::ParseStatus::More;
+
+  ReaderRenderSpec changed = harness.spec;  // Layout B.
+  changed.fontId++;
+  ASSERT_TRUE(harness.section.startBuild(changed));
+  ASSERT_TRUE(harness.section.buildSomeMore(1, true));
+  ASSERT_TRUE(harness.section.isBuilding());
+  if (keepReplacement) harness.section.keepReplacementLayoutOnSuspend();
+  harness.section.suspendBuild();
+  EXPECT_FALSE(harness.section.isBuilding());
+
+  Section underB(harness.epub, 0, harness.renderer);
+  if (!keepReplacement && replacementPages <= 2) {
+    // Unconfirmed and no wider coverage: the layout-A partial stays on disk untouched.
+    EXPECT_EQ(Storage.bytes(harness.section.filePath), previous);
+    EXPECT_FALSE(underB.loadSectionFile(changed));
+    expectReadablePartialCache(harness, previous);
+    return;
+  }
+  ASSERT_TRUE(underB.loadSectionFile(changed));
+  EXPECT_TRUE(underB.isPartial());
+  EXPECT_EQ(underB.pageCount, replacementPages);
+  EXPECT_EQ(underB.partialPageCount_, replacementPages);
+  EXPECT_NE(underB.loadPage(static_cast<uint16_t>(replacementPages - 1)), nullptr);
+  // The next build under B resumes from the B watermark instead of laying the chapter out from page 0.
+  ASSERT_TRUE(underB.startBuild(changed));
+  ASSERT_NE(underB.build_, nullptr);
+  EXPECT_TRUE(underB.build_->previousCacheCompatible);
+  EXPECT_EQ(underB.build_->replayWatermarkPages, static_cast<uint32_t>(replacementPages));
+  underB.abandonBuild();
+}
+
 TEST_F(SectionPersistenceTest, IsolatesChapterBucketsAndIgnoresLegacyFlatCaches) {
   SectionHarness harness;
   Section first(harness.epub, 31, harness.renderer);
@@ -817,6 +859,18 @@ TEST_F(SectionPersistenceTest, FirstOpenMalformedSourceStillSalvagesInBothBuildM
 
 TEST_F(SectionPersistenceTest, SuspendingIncompatibleBuildKeepsCompleteCacheUntilHealthyRetry) {
   runSuspendedIncompatibleBuildPreservesCompleteCache();
+}
+
+TEST_F(SectionPersistenceTest, ConfirmedSuspendedReplacementReplacesLargerIncompatiblePartial) {
+  runSuspendedReplacementOfIncompatiblePartial(true, 1);
+}
+
+TEST_F(SectionPersistenceTest, UnconfirmedSmallerReplacementKeepsIncompatiblePartial) {
+  runSuspendedReplacementOfIncompatiblePartial(false, 1);
+}
+
+TEST_F(SectionPersistenceTest, UnconfirmedLargerReplacementStillReplacesIncompatiblePartial) {
+  runSuspendedReplacementOfIncompatiblePartial(false, 3);
 }
 
 TEST(SectionCacheRepairStateTest, RemainsStagingUntilCommitOrFailureAndClearsOnSpineChange) {

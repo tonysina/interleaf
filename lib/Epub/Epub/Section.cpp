@@ -1971,13 +1971,13 @@ void Section::suspendBuild(const bool replaceIncompatibleLayout) {
             build_->replayWatermarkPages, builtPageCount_ <= build_->replayWatermarkPages ? 1U : 0U);
   }
 
-  // Only worth persisting if this build produced pages a pre-existing partial doesn't
-  // already cover; otherwise keep the older (bigger) partial and just drop the tmp.
+  // Worth persisting if the caller confirmed replacing an incompatible layout (or nothing is on disk), or if it
+  // covers more pages than a pre-existing partial; otherwise keep the older (bigger) partial and drop the tmp.
   const bool mayReplaceCache =
       !build_->previousCacheCandidate ||
       ((replaceIncompatibleLayout || build_->keepReplacementLayoutOnSuspend) && !build_->previousCacheCompatible);
   const bool worthKeeping = !build_->pageCompletionFailed && builtPageCount_ > 0 &&
-                            (partial_ ? builtPageCount_ > partialPageCount_ : mayReplaceCache);
+                            (mayReplaceCache || (partial_ && builtPageCount_ > partialPageCount_));
 
   bool committed = false;
   if (worthKeeping) {
