@@ -9,11 +9,19 @@
 #include "SyncState.h"
 
 namespace KeptPosition {
+namespace {
+bool wakePull = false;
+}
+
+void markWakePull() { wakePull = true; }
+
 bool find(const std::string& bookPath, Offer& out) {
+  out.fromWake = wakePull;
+  wakePull = false;
   // Cheapest checks first: most opens stop at the empty parked file.
   if (!FsHelpers::hasEpubExtension(bookPath) || SyncParked::empty() || !KOREADER_STORE.hasCredentials()) return false;
   SyncScope scope;
-  if (!SyncState::findPreparedCovering(bookPath, scope)) return false;
+  if (!out.fromWake && !SyncState::findPreparedCovering(bookPath, scope)) return false;
   out.document = BookSyncFile::documentId(bookPath);
   if (out.document.empty()) {
     LOG_ERR("SYNC", "No document id for kept position check: %s", bookPath.c_str());

@@ -47,7 +47,8 @@ class KOReaderCredentialStore : public PersistableStore<KOReaderCredentialStore>
   bool syncStats = false;
   bool syncClippings = false;
   bool syncBookmarks = false;
-  bool syncOnSleep = false;
+  // Auto Sync: push on sleep + pull on wake. Saved as "syncOnSleep", so a Sync on Sleep choice carries over.
+  bool autoSync = false;
   SyncServerSupport serverSupport = SyncServerSupport::UNKNOWN;
   std::string serverSupportUrl;  // Base URL serverSupport was learned for.
   bool sendMetadata = true;      // Send document metadata with progress sync
@@ -132,10 +133,10 @@ class KOReaderCredentialStore : public PersistableStore<KOReaderCredentialStore>
     ensureLoaded();
     return syncBookmarks;
   }
-  void setSyncOnSleep(bool enabled);
-  bool getSyncOnSleep() const {
+  void setAutoSync(bool enabled);
+  bool getAutoSync() const {
     ensureLoaded();
-    return syncOnSleep;
+    return autoSync;
   }
 
   // Server capability for the current base URL. The default server is always

@@ -39,7 +39,7 @@ void syncProgress(const KOReaderProgress& local, uint32_t& started) {
 }  // namespace
 
 void SleepBookSync::run(const std::string& path, const bool progressSafe, bool (*ensureConnected)()) {
-  if (!ensureConnected || !KOREADER_STORE.getSyncOnSleep() || !KOREADER_STORE.hasCredentials() ||
+  if (!ensureConnected || !KOREADER_STORE.getAutoSync() || !KOREADER_STORE.hasCredentials() ||
       !FsHelpers::hasEpubExtension(path)) {
     return;
   }

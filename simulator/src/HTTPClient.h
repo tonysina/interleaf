@@ -58,7 +58,7 @@ class HTTPClient {
   void setFollowRedirects(int mode) { (void)mode; }
   void setReuse(bool reuse) { (void)reuse; }
   void setConnectTimeout(int32_t timeout) { (void)timeout; }
-  void setTimeout(uint16_t timeout) { (void)timeout; }
+  void setTimeout(uint16_t timeout) { timeoutMs_ = timeout; }
   void addHeader(const char* name, const String& value) {
     if (name) headers_[name] = value.c_str();
   }
@@ -153,6 +153,7 @@ class HTTPClient {
   std::string url_;
   std::map<std::string, std::string> headers_;
   std::string basicAuth_;
+  uint16_t timeoutMs_ = 0;
   String responseBody_;
   std::unique_ptr<ResponseBodyStream> responseStream_;
   int statusCode_ = 0;
@@ -161,7 +162,7 @@ class HTTPClient {
     if (url_.empty()) return 0;
 
     sim_http_fetch::Response response;
-    if (!sim_http_fetch::fetch(url_, method, headers_, basicAuth_, body, response)) {
+    if (!sim_http_fetch::fetch(url_, method, headers_, basicAuth_, body, response, timeoutMs_)) {
       responseBody_ = "";
       responseStream_.reset();
       statusCode_ = 0;

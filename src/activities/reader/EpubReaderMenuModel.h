@@ -237,6 +237,7 @@ constexpr ReaderDrawerCatalog makeReaderDrawerCatalog(const ReaderDrawerAvailabi
     }
     if (available.globalStatsEnabled && available.bookStatsEnabled) more.add(ReaderDrawerCatalogItem::ReadingStats);
     if (available.hasFootnotes) more.add(ReaderDrawerCatalogItem::Footnotes);
+    more.add(ReaderDrawerCatalogItem::SyncProgress);
     more.add(ReaderDrawerCatalogItem::OpenFontSection);
     more.add(ReaderDrawerCatalogItem::OpenLayoutSection);
     more.add(ReaderDrawerCatalogItem::OpenLocationSection);
@@ -262,7 +263,6 @@ constexpr ReaderDrawerCatalog makeReaderDrawerCatalog(const ReaderDrawerAvailabi
   location.add(ReaderDrawerCatalogItem::SaveClipping);
   if (available.hasClippings) location.add(ReaderDrawerCatalogItem::ViewClippings);
   if (available.buttonDevice) {
-    location.add(ReaderDrawerCatalogItem::SyncProgress);
     location.add(ReaderDrawerCatalogItem::NearbyPositionSync);
     location.add(ReaderDrawerCatalogItem::SendNearbyBook);
   }

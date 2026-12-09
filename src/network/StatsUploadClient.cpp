@@ -30,9 +30,12 @@ bool insufficientTlsHeap() {
          ESP.getMaxAllocHeap() < KOReaderSyncClient::MIN_MAX_ALLOC_HEAP_FOR_TLS;
 }
 
+// A plain KOSync server answers 412 (not 404) to the stats and clippings API.
+bool missingApi(const int status) { return status == 404 || status == 405 || status == 412; }
+
 // Only definitive answers update the persisted capability; transient failures keep it.
 void recordMissingApi(const int status) {
-  if (status == 404 || status == 405) KOREADER_STORE.setServerSupport(SyncServerSupport::UNSUPPORTED);
+  if (missingApi(status)) KOREADER_STORE.setServerSupport(SyncServerSupport::UNSUPPORTED);
 }
 
 template <typename HttpClient, typename Receive, typename Abort>
@@ -251,7 +254,7 @@ StatsUploadClient::Result StatsUploadClient::acceptUpload(const char* endpoint, 
   if (!relay && !sessionId && !counterIds && !bookmarks) recordMissingApi(status);
   if (status <= 0) return Result::Network;
   if (status == 401 || status == 403) return Result::Auth;
-  if (status == 404 || status == 405) {
+  if (missingApi(status)) {
     // A confirmed stats server must accept the reset-safe counter API. An
     // older server keeps the outbox, but must not turn this upload into Done.
     const bool required = !relay && counterIds && KOREADER_STORE.getServerSupport() == SyncServerSupport::SUPPORTED;
@@ -285,7 +288,7 @@ StatsUploadClient::Result StatsUploadClient::get(const char* endpoint, const cha
     lastHttpCode = status;
     if (status <= 0) return request.finish(Result::Network);
     if (status == 401 || status == 403) return request.finish(Result::Auth);
-    if (status == 404 || status == 405) return request.finish(Result::Unsupported);
+    if (missingApi(status)) return request.finish(Result::Unsupported);
     return request.finish(status == 200 ? Result::Ok : Result::Server);
   }
   if (!impl) {
@@ -338,7 +341,7 @@ StatsUploadClient::Result StatsUploadClient::get(const char* endpoint, const cha
   if (!complete && cancelled()) return request.finish(Result::Cancelled);
   if (status <= 0) return request.finish(Result::Network);
   if (status == 401 || status == 403) return request.finish(Result::Auth);
-  if (status == 404 || status == 405) return request.finish(Result::Unsupported);
+  if (missingApi(status)) return request.finish(Result::Unsupported);
   if (status != 200) return request.finish(Result::Server);
   const bool synced = stored && complete && file.sync();
   const bool closed = file.close();
@@ -397,7 +400,7 @@ StatsUploadClient::Result StatsUploadClient::probe(const bool trustHtml) {
   recordMissingApi(status);
   if (status <= 0) return request.finish(Result::Network);
   if (status == 401 || status == 403) return request.finish(Result::Auth);
-  if (status == 404 || status == 405) return request.finish(Result::Unsupported);
+  if (missingApi(status)) return request.finish(Result::Unsupported);
   if (status != 200) return request.finish(Result::Server);
   if (first != '{') {
     LOG_INF("StatsSync", "Capability probe reply is not the stats API");
@@ -472,7 +475,7 @@ StatsUploadClient::Result StatsUploadClient::acceptStreak(int status, bool compl
   lastHttpCode = status;
   LOG_INF("StatsSync", "Streak download: HTTP %d", status);
   // Do not downgrade the existing stats API when just the new endpoint is absent.
-  if (status == 404 || status == 405) return Result::Skipped;
+  if (missingApi(status)) return Result::Skipped;
   if (status <= 0) return Result::Network;
   if (status == 401 || status == 403) return Result::Auth;
   if (status != 200) return Result::Server;

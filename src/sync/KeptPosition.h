@@ -12,7 +12,12 @@ namespace KeptPosition {
 struct Offer {
   std::string document;  // the book's id under the configured match method
   SyncParked::Entry entry;
+  bool fromWake = false;  // parked by Auto Sync's pull on wake: Smart Sync applies it without asking
 };
+
+// Set at boot when the pull on wake parked a further position for the book about to open, so
+// find() offers it even outside a synced folder. One flag, cleared by the next find().
+void markWakePull();
 
 // The kept position for an EPUB, if any. Nothing kept (the common case) costs
 // one failed file open; otherwise the book's id comes from its cache sync

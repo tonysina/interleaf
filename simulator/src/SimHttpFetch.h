@@ -201,13 +201,16 @@ inline bool fetchFromMockRoot(const std::string& url, Response& out) {
 }
 
 inline bool fetchWithCurl(const std::string& url, const char* method, const std::map<std::string, std::string>& headers,
-                          const std::string& basicAuth, const char* body, Response& out) {
+                          const std::string& basicAuth, const char* body, Response& out, unsigned timeoutMs = 0) {
   char tmpTemplate[] = "/tmp/crosspoint-sim-http-XXXXXX";
   int fd = mkstemp(tmpTemplate);
   if (fd < 0) return false;
   close(fd);
 
-  std::string cmd = "curl -L -sS --connect-timeout 10 --max-time 60 -o ";
+  // A firmware read timeout (setTimeout) caps the whole request, so a stalled server returns as it would on the device.
+  char maxTime[16];
+  snprintf(maxTime, sizeof(maxTime), "%.1f", timeoutMs ? timeoutMs / 1000.0 : 60.0);
+  std::string cmd = std::string("curl -L -sS --connect-timeout 10 --max-time ") + maxTime + " -o ";
   cmd += shellQuote(tmpTemplate);
   cmd += " -w '%{http_code}'";
   if (method && std::string(method) != "GET") cmd += " -X " + shellQuote(method);
@@ -241,11 +244,11 @@ inline bool fetchWithCurl(const std::string& url, const char* method, const std:
 }
 
 inline bool fetch(const std::string& url, const char* method, const std::map<std::string, std::string>& headers,
-                  const std::string& basicAuth, const char* body, Response& out) {
+                  const std::string& basicAuth, const char* body, Response& out, unsigned timeoutMs = 0) {
   out = Response{};
   if (fetchFromMockRoot(url, out)) return true;
   if (fetchFromFileUrl(url, out)) return true;
-  return fetchWithCurl(url, method, headers, basicAuth, body, out);
+  return fetchWithCurl(url, method, headers, basicAuth, body, out, timeoutMs);
 }
 
 }  // namespace sim_http_fetch

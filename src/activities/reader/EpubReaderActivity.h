@@ -294,6 +294,10 @@ class EpubReaderActivity final : public Activity {
   BookmarkFeedbackType bookmarkFeedbackType = BookmarkFeedbackType::Added;
   unsigned long bookmarkFeedbackShowTime = 0UL;
   bool pendingCompletedFeedback = false;
+  // "Jumped to 45 % from Kindle" after Auto Sync's pull on wake; the dwell starts when it is first drawn.
+  bool pendingSyncJumpFeedback = false;
+  unsigned long syncJumpFeedbackShowTime = 0UL;
+  char syncJumpFeedback[64] = {};
   bool completedFeedbackIsFinished = false;
   unsigned long completedFeedbackShowTime = 0UL;
   bool pendingTiltPageTurnFeedback = false;

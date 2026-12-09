@@ -73,9 +73,22 @@ bool prepareReadingUploadSmokeTest() {
   KOREADER_STORE.setSyncStats(true);
   require(!KOREADER_STORE.getSyncStats(), "unsupported server overrides an explicit choice");
 
+  // Auto Sync: a saved Sync on Sleep carries over; the first account turns it on and a URL change keeps it.
+  load(R"({"cfgVersion":3,"username":"a","password":"b","syncOnSleep":true})");
+  require(KOREADER_STORE.getAutoSync(), "Sync on Sleep migrates into Auto Sync");
+  load(R"({"cfgVersion":3,"username":"a","password":"b","syncOnSleep":false})");
+  require(!KOREADER_STORE.getAutoSync(), "Auto Sync off is kept");
   load(R"({"cfgVersion":2})");
+  KOREADER_STORE.setCredentials("smoke", "");
+  require(!KOREADER_STORE.getAutoSync(), "Auto Sync waits for a complete account");
   KOREADER_STORE.setCredentials("smoke", "smoke-password");
+  require(KOREADER_STORE.getAutoSync(), "first account turns Auto Sync on");
   KOREADER_STORE.setServerUrl(server);
+  require(KOREADER_STORE.getAutoSync(), "URL change keeps Auto Sync");
+  KOREADER_STORE.setAutoSync(false);
+  KOREADER_STORE.setCredentials("smoke", "new-password");
+  require(!KOREADER_STORE.getAutoSync(), "a later account save keeps Auto Sync off");
+  KOREADER_STORE.setCredentials("smoke", "smoke-password");
   // Sync Reading Stats appears only once the server is known to accept stats.
   if (std::getenv("CROSSINK_READING_TEST_STATS_ENTRY") || std::getenv("CROSSINK_READING_TEST_SUPPORTED"))
     KOREADER_STORE.setServerSupport(SyncServerSupport::SUPPORTED);

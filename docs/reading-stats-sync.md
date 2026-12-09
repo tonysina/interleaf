@@ -23,7 +23,8 @@ change **Sync Server URL** to use another server. For setup choices, see the
 [User Guide](./user-guide.md#367-sync-server-quick-setup).
 
 Progress can sync with a KOReader-compatible server. Reading stats and clippings
-need CrossPoint Sync support. If the settings show **Requires CrossPoint Sync**,
+need CrossPoint Sync support; a server that answers HTTP 412 or 404 to them is
+treated as not supporting them, and your position still syncs. If the settings show **Requires CrossPoint Sync**,
 that server supports progress only. On a custom server, **Authenticate** checks
 which features are available.
 
@@ -47,23 +48,36 @@ EPUB books can share progress, stats, and clippings. XTC books share stats only.
 TXT and Markdown books are skipped. Turning tracking off keeps saved history
 but stops new stats from being recorded.
 
-These actions run when you start them. Closing a book does not turn on
-automatic syncing.
+These actions run when you start them. **Sync Now** on the reader menu's front
+page runs Sync Book for the open book.
 
-### Sync on Sleep
+### Auto Sync
 
-With an account configured, turn on **Settings > System > Sync Server >
-Sync on Sleep** and confirm the prompt. Sync runs only when the device goes to
-sleep with the EPUB page visible. Close the reader menu before sleeping to sync
-the book.
-It is off by default and turns off if you change the server URL or username.
-On sleep, the reader can send its saved position if it is further through the
-book. It leaves positions that are the same or further ahead on the server
-alone. Use **Sync Book** to review or apply a remote position.
+**Settings > System > Sync Server > Auto Sync** (the first row) syncs the open
+EPUB without you starting it. It turns on when you first save an account; press
+Confirm or the side buttons 3/4 to turn it off. A saved Sync on Sleep choice
+carries over. It turns off if you change the username.
 
-If the reader needs to join Wi-Fi, it tries a saved network without prompting.
-Below 20% battery, it skips a new connection; an existing connection can
-still be used. If the network is unavailable, your place and pending data
+- **Push on sleep:** sync runs only when the device goes to sleep with the EPUB
+  page visible. Close the reader menu before sleeping to sync the book. The
+  reader sends its saved position if it is further through the book. It leaves
+  positions that are the same or further ahead on the server alone.
+- **Pull on wake:** when the device wakes into a book, it joins a saved
+  network, asks the server for that book's position and opens the book. It
+  spends at most 5 seconds on this. If another device is further along, the
+  book jumps there and shows, for example, "Jumped to 45% from Kindle". With
+  **Ask on conflicts**, it asks first ("Continue from 45% (Kindle)?"). It never
+  jumps backwards; a position that is the same or behind is left alone, and
+  the next sleep sends yours.
+- Press any button during the check to skip it: the book opens at once.
+- Pull on wake skips silently below 20% battery, with no saved network, when
+  the network cannot be joined (for example a home-only server while you are
+  away), or within 10 minutes of the last successful pull.
+- No sync runs while a book is open, and the device never wakes itself to sync.
+
+On sleep, if the reader needs to join Wi-Fi, it tries a saved network without
+prompting. Below 20% battery, it skips a new connection; an existing connection
+can still be used. If the network is unavailable, your place and pending data
 remain on the reader.
 
 On compatible servers, **Bookmarks** under **What to Sync** lets sleep sync

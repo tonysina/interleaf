@@ -68,6 +68,17 @@ def parse_args():
         help="Answer 401 to every request to preview authentication failures",
     )
     parser.add_argument(
+        "--reject-extensions",
+        action="store_true",
+        help="Answer 412 to the CrossPoint stats/clippings API (/api/...), as a plain kosync server does",
+    )
+    parser.add_argument(
+        "--delay",
+        type=float,
+        default=0.0,
+        help="Seconds to wait before answering a progress GET (to preview a slow fetch)",
+    )
+    parser.add_argument(
         "--seed-sd",
         metavar="SD_ROOT",
         help="Write KOReader Sync credentials pointing at this server into SD_ROOT/.crosspoint/koreader.json "
@@ -129,6 +140,9 @@ def make_handler(args):
             self.wfile.write(body)
 
         def authorized(self):
+            if args.reject_extensions and self.path.startswith("/api/"):
+                self.send_json(412, {"code": 2003, "message": "Precondition failed"})
+                return False
             if args.reject_auth:
                 self.send_json(401, {"code": 2001, "message": "Unauthorized"})
                 return False
@@ -161,6 +175,8 @@ def make_handler(args):
                 return
             prefix = "/syncs/progress/"
             if path.startswith(prefix):
+                if args.delay > 0:
+                    time.sleep(args.delay)
                 document = path[len(prefix) :]
                 if args.echo and document in uploads:
                     self.send_json(200, uploads[document])

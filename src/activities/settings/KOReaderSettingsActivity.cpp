@@ -28,6 +28,7 @@ namespace fui = freeink::ui;
 namespace {
 // Display order. Headings attach to the first row of their group.
 enum Row : uint8_t {
+  ROW_AUTO_SYNC,
   ROW_USERNAME,
   ROW_PASSWORD,
   ROW_SERVER_URL,
@@ -39,17 +40,16 @@ enum Row : uint8_t {
   ROW_INCLUDE_STATS,
   ROW_INCLUDE_CLIPPINGS,
   ROW_INCLUDE_BOOKMARKS,
-  ROW_SYNC_ON_SLEEP,
   ROW_SYNC_BEHAVIOR,
   ROW_DOCUMENT_MATCHING,
   ROW_SEND_METADATA,
   ROW_COUNT
 };
 constexpr StrId ROW_LABELS[ROW_COUNT] = {
-    StrId::STR_USERNAME,        StrId::STR_PASSWORD,          StrId::STR_SYNC_SERVER_URL, StrId::STR_SERVER_TYPE,
-    StrId::STR_CUSTOM_HEADER_1, StrId::STR_CUSTOM_HEADER_2,   StrId::STR_SIGN_UP,         StrId::STR_AUTHENTICATE,
-    StrId::STR_READING_STATS,   StrId::STR_CLIPPINGS,         StrId::STR_BOOKMARKS,       StrId::STR_SYNC_ON_SLEEP,
-    StrId::STR_SYNC_BEHAVIOR,   StrId::STR_DOCUMENT_MATCHING, StrId::STR_SEND_METADATA};
+    StrId::STR_AUTO_SYNC,     StrId::STR_USERNAME,          StrId::STR_PASSWORD,        StrId::STR_SYNC_SERVER_URL,
+    StrId::STR_SERVER_TYPE,   StrId::STR_CUSTOM_HEADER_1,   StrId::STR_CUSTOM_HEADER_2, StrId::STR_SIGN_UP,
+    StrId::STR_AUTHENTICATE,  StrId::STR_READING_STATS,     StrId::STR_CLIPPINGS,       StrId::STR_BOOKMARKS,
+    StrId::STR_SYNC_BEHAVIOR, StrId::STR_DOCUMENT_MATCHING, StrId::STR_SEND_METADATA};
 constexpr StrId SERVER_TYPES[] = {StrId::STR_CROSSPOINT, StrId::STR_KOSYNC_SERVER, StrId::STR_OTHER};
 constexpr fui::ActionId ACTION_ROW = 1;
 
@@ -70,6 +70,8 @@ ValueRow valueRow(const int row) {
       return KOREADER_STORE.hasCredentials() && KOREADER_STORE.getServerType() != KOReaderServerType::KOSYNC
                  ? ValueRow::Toggle
                  : ValueRow::None;
+    case ROW_AUTO_SYNC:
+      return KOREADER_STORE.hasCredentials() ? ValueRow::Toggle : ValueRow::None;
     case ROW_SEND_METADATA:
       return ValueRow::Toggle;
     default:
@@ -318,27 +320,14 @@ void KOReaderSettingsActivity::handleSelection(const int direction) {
       requestUpdate();
       break;
     }
-    case ROW_SYNC_ON_SLEEP: {
+    case ROW_AUTO_SYNC: {
       if (!KOREADER_STORE.hasCredentials()) return;
-      const auto save = [this](bool enabled) {
-        KOREADER_STORE.setSyncOnSleep(enabled);
-        if (!KOREADER_STORE.saveToFile()) LOG_ERR("KOSync", "Cannot save sleep sync setting");
-        requestUpdate();
-      };
-      if (KOREADER_STORE.getSyncOnSleep()) {
-        save(false);
-        break;
-      }
-
-      auto confirmation = makeUniqueNoThrow<ConfirmationActivity>(renderer, mappedInput, std::string{},
-                                                                  tr(STR_SYNC_ON_SLEEP_REQUIREMENT));
-      if (!confirmation) {
-        LOG_ERR("KOSync", "Cannot allocate sleep sync confirmation");
-        break;
-      }
-      startActivityForResult(std::move(confirmation), [save](const ActivityResult& result) {
-        if (!result.isCancelled) save(true);
-      });
+      const bool current = KOREADER_STORE.getAutoSync();
+      const bool next = stepToggle(current);
+      if (next == current) return;
+      KOREADER_STORE.setAutoSync(next);
+      if (!KOREADER_STORE.saveToFile()) LOG_ERR("KOSync", "Cannot save Auto Sync setting");
+      requestUpdate();
       break;
     }
     case ROW_SYNC_BEHAVIOR: {
@@ -445,18 +434,17 @@ void KOReaderSettingsActivity::fillRow(const uint16_t row, fui::ListItem& item) 
         break;
       }
       [[fallthrough]];
-    case ROW_SYNC_ON_SLEEP:
-      if (row == ROW_SYNC_ON_SLEEP) item.sectionHeading = tr(STR_SYNC_OPTIONS);
+    case ROW_AUTO_SYNC:
       if (needsCredentials) {
         rowValue = tr(STR_SET_CREDENTIALS_FIRST);
         item.enabled = false;
       } else {
         item.toggle = true;
-        item.toggleChecked =
-            row == ROW_SYNC_ON_SLEEP ? KOREADER_STORE.getSyncOnSleep() : KOREADER_STORE.getSyncBookmarks();
+        item.toggleChecked = row == ROW_AUTO_SYNC ? KOREADER_STORE.getAutoSync() : KOREADER_STORE.getSyncBookmarks();
       }
       break;
     case ROW_SYNC_BEHAVIOR:
+      item.sectionHeading = tr(STR_SYNC_OPTIONS);
       rowValue =
           KOREADER_STORE.getSyncBehavior() == KOReaderSyncBehavior::SMART ? tr(STR_SMART_SYNC) : tr(STR_ASK_EVERY_TIME);
       break;

@@ -1,5 +1,17 @@
 ## [Unreleased]
 
+## [2026.12.4] - 2026-12-09
+
+### Added
+
+- **Auto Sync** pulls the open book's position when the reader wakes: it joins a saved Wi-Fi network (up to 5 seconds), and if another device is further along it jumps there and shows "Jumped to 45% from Kindle". It never jumps backwards, skips below 20% battery, with no saved network, or within 10 minutes of the last pull, and any button press during the check opens the book at once. With Ask on Conflicts, it asks first.
+- **Sync Now** on the reader menu's front page syncs the open book.
+
+### Changed
+
+- **Auto Sync**, the first row of Settings > System > Sync Server, replaces Sync on Sleep (a saved Sync on Sleep choice carries over). It turns itself on when an account is first saved, and the side buttons 3/4 flip it. Changing the server URL no longer turns it off.
+- A sync server that answers HTTP 412 to reading stats or clippings (a plain kosync server) is treated as not supporting them, so a book sync reports its position as synced.
+
 ## [2026.12.3] - 2026-12-08
 
 ### Added

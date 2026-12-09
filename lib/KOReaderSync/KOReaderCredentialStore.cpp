@@ -37,7 +37,7 @@ void KOReaderCredentialStore::toJson(JsonDocument& doc) const {
   doc["syncStats"] = syncStats;
   doc["syncClippings"] = syncClippings;
   doc["syncBookmarks"] = syncBookmarks;
-  doc["syncOnSleep"] = syncOnSleep;
+  doc["syncOnSleep"] = autoSync;
   if (serverSupport != SyncServerSupport::UNKNOWN && !serverSupportUrl.empty()) {
     doc["serverSupport"] = static_cast<uint8_t>(serverSupport);
     doc["serverSupportUrl"] = serverSupportUrl;
@@ -106,7 +106,7 @@ bool KOReaderCredentialStore::fromJson(JsonVariantConst doc) {
   setSyncStats(doc["syncStats"] | false);
   setSyncClippings(doc["syncClippings"] | false);
   setSyncBookmarks(doc["syncBookmarks"] | false);
-  setSyncOnSleep(doc["syncOnSleep"] | false);
+  setAutoSync(doc["syncOnSleep"] | false);
   const uint8_t support = doc["serverSupport"] | (uint8_t)0;
   serverSupportUrl = doc["serverSupportUrl"] | "";
   serverSupport = support <= static_cast<uint8_t>(SyncServerSupport::UNSUPPORTED)
@@ -135,9 +135,12 @@ bool KOReaderCredentialStore::fromJson(JsonVariantConst doc) {
 
 void KOReaderCredentialStore::setCredentials(const std::string& user, const std::string& pass) {
   ensureLoaded();
-  if (username != user) syncOnSleep = syncBookmarks = false;
+  const bool hadAccount = hasCredentials();
+  if (username != user) autoSync = syncBookmarks = false;
   username = user;
   password = pass;
+  // Auto Sync turns itself on when the first account is saved; the user can turn it off.
+  if (!hadAccount && hasCredentials()) autoSync = true;
 }
 
 std::string KOReaderCredentialStore::getMd5Password() const {
@@ -162,7 +165,8 @@ bool KOReaderCredentialStore::hasCredentials() const {
 
 void KOReaderCredentialStore::setServerUrl(const std::string& url) {
   ensureLoaded();
-  if (serverUrl != url) syncOnSleep = syncBookmarks = false;
+  // Auto Sync stays: the web portal saves the URL after the account it just turned on.
+  if (serverUrl != url) syncBookmarks = false;
   serverUrl = url;
 }
 
@@ -235,9 +239,9 @@ void KOReaderCredentialStore::setSyncBookmarks(const bool enabled) {
   syncBookmarks = enabled;
 }
 
-void KOReaderCredentialStore::setSyncOnSleep(const bool enabled) {
+void KOReaderCredentialStore::setAutoSync(const bool enabled) {
   ensureLoaded();
-  syncOnSleep = enabled;
+  autoSync = enabled;
 }
 
 void KOReaderCredentialStore::setMatchMethod(DocumentMatchMethod method) {

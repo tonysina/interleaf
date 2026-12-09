@@ -91,6 +91,7 @@
 #include "components/TouchRegistry.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
+#include "network/SleepProgressPolicy.h"
 #include "sync/BookSyncFile.h"
 #include "util/BookCacheUtils.h"
 #include "util/BookMoveUtils.h"
@@ -137,6 +138,7 @@ constexpr unsigned long RENDER_MODE_TOAST_MS = 1500UL;
 constexpr unsigned long MIN_MANUAL_PAGE_TURN_GAP_MS = 200UL;
 // Shared dwell time for the transient bookmark/completed/tilt confirmations.
 constexpr unsigned long TRANSIENT_FEEDBACK_MS = 1000UL;
+constexpr unsigned long SYNC_JUMP_FEEDBACK_MS = 3000UL;
 constexpr unsigned long IDLE_SD_FONT_PREWARM_DELAY_MS = 400UL;
 constexpr unsigned long IDLE_CHAPTER_START_MS = 800UL;
 constexpr unsigned long IDLE_CHAPTER_SLICE_GAP_MS = 150UL;
@@ -3633,7 +3635,6 @@ bool EpubReaderActivity::checkHyphenationPack() {
 }
 
 bool EpubReaderActivity::offerKeptPosition() {
-  static constexpr float SAME_PROGRESS_EPSILON = 0.001f;  // as Sync Book: 0.1 percentage points
   float local = 0.0f;
   {
     RenderLock lock(*this, RenderLock::Mode::Try);
@@ -3642,17 +3643,29 @@ bool EpubReaderActivity::offerKeptPosition() {
   }
   keptOfferShown = true;
   const float remote = keptOffer->entry.percentage;
-  if (remote - local <= SAME_PROGRESS_EPSILON) {
+  if (!SleepProgressPolicy::mayJump(local, remote)) {
     // This reader is already there or further along: nothing to offer. When
     // ahead, queue its position so the next sync sends it.
-    KeptPosition::resolve(epub->getPath(), *keptOffer, local - remote > SAME_PROGRESS_EPSILON);
+    KeptPosition::resolve(epub->getPath(), *keptOffer, SleepProgressPolicy::mayJump(remote, local));
     keptOffer.reset();
     return false;
   }
 
-  char body[128];
   const char* device = keptOffer->entry.device[0] ? keptOffer->entry.device : tr(STR_SYNC_REMOTE_TITLE);
-  snprintf(body, sizeof(body), tr(STR_KEPT_POSITION_FORMAT), static_cast<int>(remote * 100.0f + 0.5f), device);
+  const int remotePercent = static_cast<int>(remote * 100.0f + 0.5f);
+  if (keptOffer->fromWake && KOREADER_STORE.getSyncBehavior() == KOReaderSyncBehavior::SMART) {
+    // Auto Sync pulled a further position on wake: jump without asking and say so.
+    snprintf(syncJumpFeedback, sizeof(syncJumpFeedback), tr(STR_SYNC_JUMPED_FORMAT), remotePercent, device);
+    const auto offer = std::move(keptOffer);
+    applyKeptPosition(*offer);
+    RenderLock lock(*this);
+    pendingSyncJumpFeedback = true;
+    syncJumpFeedbackShowTime = 0;
+    return false;
+  }
+
+  char body[128];
+  snprintf(body, sizeof(body), tr(STR_KEPT_POSITION_FORMAT), remotePercent, device);
   auto confirmation =
       makeUniqueNoThrow<ConfirmationActivity>(renderer, mappedInput, tr(STR_PROGRESS_FOUND), body, false, true);
   if (!confirmation) {
@@ -3843,6 +3856,13 @@ void EpubReaderActivity::loop() {
 
   if (pendingBookmarkFeedback && transientFeedbackDismissed(bookmarkFeedbackShowTime)) {
     pendingBookmarkFeedback = false;
+    requestUpdate();
+    return;
+  }
+
+  if (pendingSyncJumpFeedback && syncJumpFeedbackShowTime != 0 &&
+      millis() - syncJumpFeedbackShowTime >= SYNC_JUMP_FEEDBACK_MS) {
+    pendingSyncJumpFeedback = false;
     requestUpdate();
     return;
   }
@@ -8464,6 +8484,10 @@ bool EpubReaderActivity::renderContents(std::unique_ptr<Page> page, const int fo
           break;
       }
       drawToastBuffer(renderer, msg);
+    }
+    if (pendingSyncJumpFeedback) {
+      if (syncJumpFeedbackShowTime == 0) syncJumpFeedbackShowTime = millis();
+      drawToastBuffer(renderer, syncJumpFeedback);
     }
     if (pendingCompletedFeedback) {
       const char* msg = completedFeedbackIsFinished ? tr(STR_MARKED_FINISHED) : tr(STR_MARKED_UNFINISHED);

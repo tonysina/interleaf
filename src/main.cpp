@@ -26,7 +26,10 @@
 
 #include <cstdlib>
 
+#include "sync/BookSyncFile.h"
+#include "sync/KeptPosition.h"
 #include "sync/ProgressBookIterator.h"
+#include "sync/SyncParked.h"
 #if !defined(SIMULATOR) && !FREEINK_MCU_C3
 #include <XteinkDetect.h>
 #endif
@@ -103,11 +106,13 @@ inline esp_sleep_wakeup_cause_t esp_sleep_get_wakeup_cause() { return ESP_SLEEP_
 #include "RecentBooksStore.h"
 #include "SdCardFontSystem.h"
 #include "SilentRestart.h"
+#include "WifiCredentialStore.h"
 #include "activities/Activity.h"
 #include "activities/ActivityManager.h"
 #include "activities/boot_sleep/ChargingBookPreparation.h"
 #include "activities/boot_sleep/ImageFolderIndex.h"
 #include "activities/home/BookActions.h"
+#include "activities/home/RecentBookProgress.h"
 #include "activities/keyboard/NotesActivity.h"
 #include "activities/reader/KOReaderSyncActivity.h"
 #include "activities/reader/ReaderUtils.h"
@@ -120,12 +125,10 @@ inline esp_sleep_wakeup_cause_t esp_sleep_get_wakeup_cause() { return ESP_SLEEP_
 #include "components/UITheme.h"
 #include "components/icons/tablerFilledIcons.h"
 #include "fontIds.h"
-#include "network/UsbSerialFileTransfer.h"
-#ifndef SIMULATOR
-#include "WifiCredentialStore.h"
 #include "network/SleepBookSync.h"
+#include "network/SleepProgressPolicy.h"
+#include "network/UsbSerialFileTransfer.h"
 #include "network/WifiUtils.h"
-#endif
 #include "platform/UsbSerialJtagHandoff.h"
 #ifdef SIMULATOR
 #include <SimulatorLifecycle.h>
@@ -984,11 +987,19 @@ void mirrorWakeShortPressToNvs() {
 
 // Enter deep sleep mode
 
-#ifndef SIMULATOR
 namespace {
+bool readBattery(uint16_t& percent) {
+#ifdef SIMULATOR
+  percent = powerManager.getBatteryPercentage();
+  return true;
+#else
+  return powerManager.readBatteryPercentage(percent);
+#endif
+}
+
 bool canJoinForSleepSync() {
   uint16_t battery = 0;
-  if (powerManager.readBatteryPercentage(battery) && battery < 20) {
+  if (readBattery(battery) && battery < SleepProgressPolicy::WAKE_PULL_MIN_BATTERY) {
     LOG_INF("SLP", "Sleep sync Wi-Fi join skipped: battery %u%% is below 20%%", battery);
     return false;
   }
@@ -999,33 +1010,41 @@ bool canJoinForSleepSync() {
   return true;
 }
 
-bool connectForSleepSync() {
-  if (hasActiveStationWifiConnection()) return true;
-  if (!canJoinForSleepSync()) return false;
-
-  // Try one saved network, preferring the last-used credentials. No foreground
-  // Wi-Fi screen, new credentials or SDK-managed network selection at bedtime.
+// Joins one saved network, preferring the last-used credentials. No foreground
+// Wi-Fi screen, new credentials or SDK-managed network selection. `stop` ends the wait early.
+bool joinSavedWifi(const uint32_t timeoutMs, bool (*stop)(void*), void* context) {
   auto credential = WIFI_STORE.findCredential(WIFI_STORE.getLastConnectedSsid());
   if (!credential) credential = WIFI_STORE.getCredentialAt(0);
   if (!credential) {
-    LOG_INF("SLP", "Sleep sync Wi-Fi join skipped: no saved network");
+    LOG_INF("SLP", "Unattended Wi-Fi join skipped: no saved network");
     return false;
   }
 
   WiFi.persistent(false);
   if (!WiFi.mode(WIFI_STA)) {
-    LOG_ERR("SLP", "Could not enable Wi-Fi for sleep sync");
+    LOG_ERR("SLP", "Could not enable Wi-Fi for unattended sync");
     return false;
   }
   WiFi.begin(credential->ssid.c_str(), credential->password.c_str());
-  constexpr uint32_t JOIN_TIMEOUT_MS = 10000;
   const uint32_t started = millis();
-  while (!hasActiveStationWifiConnection() && millis() - started < JOIN_TIMEOUT_MS) delay(50);
+  wl_status_t status = WiFi.status();
+  // A missing network (away from home) or a rejected join ends the wait at once, as the Wi-Fi screen does.
+  while (!hasActiveStationWifiConnection() && status != WL_NO_SSID_AVAIL && status != WL_CONNECT_FAILED &&
+         millis() - started < timeoutMs && !(stop && stop(context))) {
+    delay(50);
+    status = WiFi.status();
+  }
   if (!hasActiveStationWifiConnection()) {
-    LOG_INF("SLP", "Sleep sync Wi-Fi join failed");
+    LOG_INF("SLP", "Unattended Wi-Fi join failed: status=%d after %lu ms", static_cast<int>(status),
+            static_cast<unsigned long>(millis() - started));
     return false;
   }
   return true;
+}
+
+bool connectForSleepSync() {
+  if (hasActiveStationWifiConnection()) return true;
+  return canJoinForSleepSync() && joinSavedWifi(10000, nullptr, nullptr);
 }
 
 void runSleepSync(const SleepSyncBook& book) {
@@ -1040,8 +1059,119 @@ void runSleepSync(const SleepSyncBook& book) {
     WiFi.mode(WIFI_OFF);
   }
 }
+
+// Auto Sync's pull on wake. RTC_NOINIT survives deep sleep but not power loss,
+// so after a power cut the next wake simply pulls again.
+constexpr uint32_t WAKE_PULL_MAGIC = 0xC1EA9B01;
+RTC_NOINIT_ATTR uint32_t wakePullMagic;
+RTC_NOINIT_ATTR int64_t wakePullAtS;
+
+struct WakePullContext {
+  uint32_t started = 0;
+  bool cancelled = false;
+};
+
+bool wakePullShouldStop(void* const context) {
+  auto& pull = *static_cast<WakePullContext*>(context);
+  if (!pull.cancelled) {
+    gpio.update();
+    pull.cancelled = gpio.wasAnyPressed();
+    if (pull.cancelled) LOG_INF("WAKE", "Pull cancelled by a button press");
+  }
+  return SleepProgressPolicy::wakePullStop(millis() - pull.started, pull.cancelled);
+}
+
+const char* wakePullSkipName(const SleepProgressPolicy::WakePull skip) {
+  using Skip = SleepProgressPolicy::WakePull;
+  switch (skip) {
+    case Skip::Off:
+      return "Auto Sync off";
+    case Skip::NotEpub:
+      return "not an EPUB";
+    case Skip::Recent:
+      return "pulled under 10 min ago";
+    case Skip::LowBattery:
+      return "battery below 20%";
+    case Skip::NoNetwork:
+      return "no saved network";
+    case Skip::Run:
+      break;
+  }
+  return "";
+}
+
+// Runs before the reader opens, so nothing long-lived is allocated beside the Wi-Fi stack.
+// A further remote position is handed over through the parked-position file, never the heap.
+void pullOnWake(const std::string& path) {
+  uint16_t battery = 0;
+  const bool batteryKnown = readBattery(battery);
+  const int64_t nowS = static_cast<int64_t>(time(nullptr));
+  const int64_t lastPullS = wakePullMagic == WAKE_PULL_MAGIC ? wakePullAtS : 0;
+  const auto decision = SleepProgressPolicy::wakePull(KOREADER_STORE.getAutoSync() && KOREADER_STORE.hasCredentials(),
+                                                      FsHelpers::hasEpubExtension(path), nowS, lastPullS, batteryKnown,
+                                                      battery, WIFI_STORE.getCredentialCount() > 0);
+  if (decision != SleepProgressPolicy::WakePull::Run) {
+    LOG_INF("WAKE", "Pull skipped: %s", wakePullSkipName(decision));
+    return;
+  }
+  // Hash the book before Wi-Fi takes its heap. Binary matching reads a few KB of the file.
+  const std::string document = BookSyncFile::documentId(path);
+  if (document.empty()) {
+    LOG_ERR("WAKE", "Pull skipped: no document id for %s", path.c_str());
+    return;
+  }
+  const float localPercent = RecentBookProgress::loadPercent(RecentBook{path});
+  logMemoryStats("Wake pull start");
+
+  // Absorb the wake press as held state, so only a new press cancels (as the silent-resume path does).
+  gpio.update();
+  delay(10);
+  gpio.update();
+  WakePullContext pull{millis(), false};
+  const bool joined = joinSavedWifi(SleepProgressPolicy::WAKE_PULL_BUDGET_MS, wakePullShouldStop, &pull);
+  const uint32_t joinedAt = millis();
+  LOG_INF("WAKE", "Pull Wi-Fi join %s in %lu ms", joined ? "ok" : "failed",
+          static_cast<unsigned long>(joinedAt - pull.started));
+  if (joined && !wakePullShouldStop(&pull)) {
+    logMemoryStats("Wake pull joined");
+    KOReaderProgress remote{};
+    const auto result = KOReaderSyncClient::getProgress(document, remote, wakePullShouldStop, &pull);
+    LOG_INF("WAKE", "Pull request result=%d HTTP=%d in %lu ms", static_cast<int>(result),
+            KOReaderSyncClient::lastHttpCode, static_cast<unsigned long>(millis() - joinedAt));
+    wakePullShouldStop(&pull);  // a press during the request still wins over its answer
+    const bool answered = result == KOReaderSyncClient::OK || result == KOReaderSyncClient::NOT_FOUND;
+    if (answered && !pull.cancelled) {
+      wakePullAtS = nowS;
+      wakePullMagic = WAKE_PULL_MAGIC;
+    }
+    if (result == KOReaderSyncClient::OK && !pull.cancelled &&
+        SleepProgressPolicy::mayJump(localPercent < 0.0f ? -1.0f : localPercent / 100.0f, remote.percentage)) {
+      KOReaderProgressChange change;
+      change.document = std::move(remote.document);
+      change.percentage = remote.percentage;
+      change.progress = std::move(remote.progress);
+      change.position = std::move(remote.position);
+      change.device = std::move(remote.device);
+      change.timestamp = remote.timestamp;
+      if (SyncParked::park(change)) {
+        KeptPosition::markWakePull();
+        LOG_INF("WAKE", "Remote %.4f from %s is further than local %.2f%%", change.percentage, change.device.c_str(),
+                localPercent);
+      }
+    } else if (result == KOReaderSyncClient::OK && !pull.cancelled) {
+      LOG_INF("WAKE", "Remote %.4f is not further than local %.2f%%; the next sleep pushes ours", remote.percentage,
+              localPercent);
+    }
+  }
+  if (WiFi.getMode() != WIFI_OFF) {
+    WiFi.disconnect(true);
+    WiFi.mode(WIFI_OFF);
+  }
+  LOG_INF("WAKE", "Pull total %lu ms cancelled=%d", static_cast<unsigned long>(millis() - pull.started),
+          pull.cancelled ? 1 : 0);
+  logMemoryStats("Wake pull end");
+}
 }  // namespace
-#endif
 
 static void sleepWithChargingPreparation(SleepRequest request) {
   const bool cableBoot = request.isCableBoot();
@@ -1065,12 +1195,11 @@ static void sleepWithChargingPreparation(SleepRequest request) {
 #ifndef SIMULATOR
   if (prepare && cableBoot) gpio.startButtonCapture();
   if (!prepare) gpio.stopButtonCapture();
+#endif
   SleepSyncBook syncBook;
-  if (!cableBoot && APP_STATE.lastSleepFromReader && KOREADER_STORE.getSyncOnSleep() &&
-      KOREADER_STORE.hasCredentials()) {
+  if (!cableBoot && APP_STATE.lastSleepFromReader && KOREADER_STORE.getAutoSync() && KOREADER_STORE.hasCredentials()) {
     sleepSync = &syncBook;
   }
-#endif
   ChargingBookPreparation preparation;
   [[maybe_unused]] const bool monochromeSleepFrame =
       activityManager.goToSleep(request, prepare ? &preparation : nullptr, sleepSync);
@@ -1098,11 +1227,9 @@ static void sleepWithChargingPreparation(SleepRequest request) {
   }
 
   bool usbWakeRequested = prepare && preparation.pollWake();
-#ifndef SIMULATOR
   // Reader teardown and all sleep rendering are done. Sync does not touch the
   // framebuffer or hold RenderLock, and still has access to mounted storage.
   if (sleepSync && !usbWakeRequested) runSleepSync(*sleepSync);
-#endif
 
   // Last chance to sample: startDeepSleep() cuts the SD rail on X3, so nothing
   // can be written again until the next wake.
@@ -1630,6 +1757,7 @@ void setup() {
     APP_STATE.openEpubPath = "";
     APP_STATE.readerActivityLoadCount++;
     APP_STATE.saveToFile();
+    if (isSleepWake) pullOnWake(path);
     activityManager.goToReader(path, false, allowFastInitialReaderRefresh, false, quickResumeFrameVisible);
   }
 
