@@ -22,6 +22,7 @@
 - With Embedded Style on, a forced Paragraph Alignment (Justify, Left, Center or Right) now sets only the alignment of prose: centred headings, captions, images and verse keep the book's alignment. Only books read with Embedded Style on and a forced alignment lay out again (inspired by CrossPoint #4682, via CrossInk).
 - With an SD font, publisher font sizes (small print, headings) use the nearest size that is loaded, so text no longer shrinks far below the chosen size; books read with an SD font lay out again. A font-size change made in the reader menu on the X3 buttons is kept even when the menu had too little memory to draw its preview (CrossInk).
 - Soft hyphens no longer show in chapter titles in the table of contents and the status bar, also in books indexed before this change; their cache is not rewritten (CrossPoint #4659 by kanavnet, via CrossInk).
+- A Bluetooth keyboard or page turner no longer disconnects after about 8 seconds idle: the reader accepts the keyboard's connection timing request and keeps its own 8 s timeout (Free-Ink SDK #236).
 
 ## [2026.12.4] - 2026-12-09
 
