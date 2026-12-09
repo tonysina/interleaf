@@ -1045,6 +1045,7 @@ void SettingsActivity::onRowEvent(const fui::ActionEvent& event, void* user) {
 }
 
 void SettingsActivity::onExit() {
+  saveSteppedSettings();  // Also runs on sleep (ActivityManager::goToSleep).
   if (touchscreenRecovery) mappedInput.setTouchscreenRecoveryOverride(false);
   if (!isFileBrowserView()) {
     dictionaryRegistry.clear();
@@ -1173,6 +1174,7 @@ void SettingsActivity::loop() {
   }
 
   if (mappedInput.wasPressed(B::Back)) {
+    saveSteppedSettings();  // The row loses focus.
     if (isFileBrowserView() || atRoot) {
       closeRootSettings();
       return;
@@ -1226,6 +1228,7 @@ void SettingsActivity::loop() {
       return;
     }
     if (settingsCount <= 0) return;
+    saveSteppedSettings();  // The row loses focus.
     int index = forward ? selectedSettingIndex - 1 : std::max(0, selectedSettingIndex - 1);
     for (int tries = 0; tries < settingsCount; ++tries) {
       const int next = step(index, settingsCount, repeat);
@@ -1259,6 +1262,7 @@ void SettingsActivity::loop() {
 bool SettingsActivity::handleHomeGesture() {
   // The edge swipe exits Settings directly; the Home key still steps back
   // through its selection and submenus. Save before leaving the whole stack.
+  saveSteppedSettings();
   if (mappedInput.wasBottomEdgeUpSwipe() && !optionPopup.isActive()) {
     SETTINGS.saveToFile();
     onGoHome();
@@ -1539,7 +1543,8 @@ void SettingsActivity::toggleCurrentSetting() {
 }
 
 // What every in-place value change does next (button 2 on a toggle/choice/number, or 3/4 stepping it).
-void SettingsActivity::settingValueChanged(const SettingInfo& setting) {
+// A 3/4 step passes save = false: one SD write when the row loses focus or Settings exits, not one per press.
+void SettingsActivity::settingValueChanged(const SettingInfo& setting, const bool save) {
   const auto valuePtr = setting.valuePtr;  // `setting` dies in rebuildSettingsLists() below
   syncQuickResumeTimeoutForSleepScreen(valuePtr == &CrossPointSettings::sleepScreen,
                                        valuePtr == &CrossPointSettings::quickResumeSleepScreen);
@@ -1547,7 +1552,12 @@ void SettingsActivity::settingValueChanged(const SettingInfo& setting) {
     CrossPointSettings::normalizeTwoFingerSwipeActions(SETTINGS, valuePtr);
   }
   QuickActions::settingChanged(SETTINGS, valuePtr);
-  SETTINGS.saveToFile();
+  if (save) {
+    SETTINGS.saveToFile();
+    steppedSettingsUnsaved = false;
+  } else {
+    steppedSettingsUnsaved = true;
+  }
   applyUiSettingChange(valuePtr);
   rebuildSettingsLists();
   selectedSettingIndex = std::min(selectedSettingIndex, settingsCount);
@@ -1622,8 +1632,14 @@ void SettingsActivity::stepCurrentSetting(const int direction) {
       return;
   }
   LOG_DBG("SET", "Stepped %s %+d", I18N.get(setting.nameId), direction);
-  settingValueChanged(setting);
+  settingValueChanged(setting, /*save=*/false);
   requestUpdate();
+}
+
+void SettingsActivity::saveSteppedSettings() {
+  if (!steppedSettingsUnsaved) return;
+  steppedSettingsUnsaved = false;
+  SETTINGS.saveToFile();
 }
 
 void SettingsActivity::syncQuickResumeTimeoutForSleepScreen(bool sleepScreenChanged, bool quickResumeTimeoutChanged) {

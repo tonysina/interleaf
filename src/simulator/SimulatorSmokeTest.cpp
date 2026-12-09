@@ -9355,19 +9355,22 @@ class SimulatorSmokeTest {
           addTap(B::Left);  // button 3: previous value, in place
           inputScript.push_back(render("Button 3 steps back to Directional", 3));
           inputScript.push_back(
-              {ScriptActionType::AssertMenuNavigation, down, nullptr, 0, CrossPointSettings::MENU_NAV_DIRECTIONAL, 0});
+              {ScriptActionType::AssertMenuNavigation, down, nullptr, 0, CrossPointSettings::MENU_NAV_DIRECTIONAL, 1});
           addTap(B::Left);  // the first value: wraps back to the last
           inputScript.push_back(render("Button 3 wraps to Classic", 3));
           inputScript.push_back(
-              {ScriptActionType::AssertMenuNavigation, down, nullptr, 0, CrossPointSettings::MENU_NAV_CLASSIC, 0});
+              {ScriptActionType::AssertMenuNavigation, down, nullptr, 0, CrossPointSettings::MENU_NAV_CLASSIC, 1});
           addTap(B::Right);  // the last value: wraps forward to the first
           inputScript.push_back(render("Button 4 wraps to Directional", 3));
           inputScript.push_back(
-              {ScriptActionType::AssertMenuNavigation, down, nullptr, 0, CrossPointSettings::MENU_NAV_DIRECTIONAL, 0});
+              {ScriptActionType::AssertMenuNavigation, down, nullptr, 0, CrossPointSettings::MENU_NAV_DIRECTIONAL, 1});
           inputScript.push_back(assertSettingsNavigation(2, controlsCount));
           addTap(B::Back);
           inputScript.push_back(render("Back returns to the category list", 3));
           inputScript.push_back(assertSettingsNavigation(2, -1));
+          // The row lost focus: the stepped value is on the card now.
+          inputScript.push_back(
+              {ScriptActionType::AssertMenuNavigation, down, nullptr, 0, CrossPointSettings::MENU_NAV_DIRECTIONAL, 0});
           // Into the Side Buttons submenu from the first row.
           addTap(B::Confirm);
           const auto sideButtons = std::find_if(controls.begin(), controls.end(), [](const SettingInfo& setting) {
@@ -10087,6 +10090,7 @@ class SimulatorSmokeTest {
       case ScriptActionType::AssertMenuNavigation: {
         RenderLock lock;
         if (SETTINGS.menuNavigation != action.x) fail("Menu navigation selection failed");
+        if (action.y == 1) break;  // A 3/4 step: saved only when the row loses focus (audit 11.1 B2).
         SETTINGS.menuNavigation = 255;
         if (!SETTINGS.loadFromFile() || SETTINGS.menuNavigation != action.x)
           fail("Menu navigation did not survive reloading saved settings");

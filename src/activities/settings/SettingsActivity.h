@@ -288,6 +288,7 @@ class SettingsActivity final : public Activity {
   // renderer before this activity enters, so retain the requested layout.
   GfxRenderer::Orientation entryOrientation;
   bool showSettingSelection = true;
+  bool steppedSettingsUnsaved = false;  // a 3/4 step changed SETTINGS; saved when the row loses focus
   SettingAction activeSubmenu = SettingAction::None;
   SettingAction parentSubmenu = SettingAction::None;
 
@@ -349,7 +350,8 @@ class SettingsActivity final : public Activity {
   void stepCurrentSetting(int direction);
   void openChargePreparationPicker();
   void saveChargePreparationFolder(const std::string& folder);
-  void settingValueChanged(const SettingInfo& setting);
+  void settingValueChanged(const SettingInfo& setting, bool save = true);
+  void saveSteppedSettings();
   void openSleepTimeoutPicker();
   void openLineHeightPicker();
   void openFrontlightScheduleTimePicker(uint16_t CrossPointSettings::* valuePtr, StrId titleId);
