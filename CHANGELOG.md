@@ -7,6 +7,7 @@
 ### Fixed
 
 - With Book Page Count on the status bar, looking up a word or starting a clipping no longer runs short of memory: the background page count pauses while they are open and resumes after.
+- Auto Sync no longer says "Jumped to 45% from Kindle" when the other device's position could not be found in this copy of the book; the book stays where it was.
 
 ## [2026.12.4] - 2026-12-09
 

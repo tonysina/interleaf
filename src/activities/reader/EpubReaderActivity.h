@@ -197,7 +197,8 @@ class EpubReaderActivity final : public Activity {
   std::unique_ptr<KeptPosition::Offer> keptOffer;
   bool keptOfferShown = false;
   bool offerKeptPosition();
-  void applyKeptPosition(const KeptPosition::Offer& offer);
+  // False when the remote position cannot be mapped (the reader stays where it was).
+  bool applyKeptPosition(const KeptPosition::Offer& offer);
   unsigned long pageShownAtMs = 0UL;
   unsigned long lastRenderCompleteMs = 0UL;
   int idlePrewarmSpine = -1;

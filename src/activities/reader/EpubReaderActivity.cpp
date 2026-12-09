@@ -3657,7 +3657,7 @@ bool EpubReaderActivity::offerKeptPosition() {
     // Auto Sync pulled a further position on wake: jump without asking and say so.
     snprintf(syncJumpFeedback, sizeof(syncJumpFeedback), tr(STR_SYNC_JUMPED_FORMAT), remotePercent, device);
     const auto offer = std::move(keptOffer);
-    applyKeptPosition(*offer);
+    if (!applyKeptPosition(*offer)) return false;  // Not mapped: the reader stays, so no "Jumped" toast.
     RenderLock lock(*this);
     pendingSyncJumpFeedback = true;
     syncJumpFeedbackShowTime = 0;
@@ -3695,7 +3695,7 @@ bool EpubReaderActivity::offerKeptPosition() {
   return true;
 }
 
-void EpubReaderActivity::applyKeptPosition(const KeptPosition::Offer& offer) {
+bool EpubReaderActivity::applyKeptPosition(const KeptPosition::Offer& offer) {
   clearPendingManualPageTurns(/*requestRecoveryRedraw=*/false);
   RenderLock lock(*this);
   resumeReadingPaceTimer("kept_position_applied");
@@ -3709,7 +3709,7 @@ void EpubReaderActivity::applyKeptPosition(const KeptPosition::Offer& offer) {
     // Left kept: Sync Book reports why it can't be applied (re-optimize the EPUB).
     LOG_ERR("ERS", "Cannot map kept position for %s", epub->getPath().c_str());
     requestUpdate();
-    return;
+    return false;
   }
 
   const int pageCount = std::max(position.totalPages, position.pageNumber + 1);
@@ -3744,6 +3744,7 @@ void EpubReaderActivity::applyKeptPosition(const KeptPosition::Offer& offer) {
   pendingRelayoutReposition = visibleTextOffset.has_value();
   armReadingPaceWarmup("kept_position");
   requestUpdate();
+  return true;
 }
 
 void EpubReaderActivity::flushPendingSyncMark() {
