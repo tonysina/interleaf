@@ -4,6 +4,10 @@
 
 - Books no longer leave the first line of a paragraph alone at the bottom of a page, or its last line alone at the top of the next, when the paragraph is four or more lines long: the page ends one line early instead. Rule ported from Lector (diogo7dias/lector, MIT). Chapters lay out again the first time they open.
 
+### Fixed
+
+- With Book Page Count on the status bar, looking up a word or starting a clipping no longer runs short of memory: the background page count pauses while they are open and resumes after.
+
 ## [2026.12.4] - 2026-12-09
 
 ### Added

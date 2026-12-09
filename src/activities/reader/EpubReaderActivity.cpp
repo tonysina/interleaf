@@ -4431,6 +4431,8 @@ void EpubReaderActivity::openWordSelect(bool framebufferContainsPage, int initia
       return;
     }
 
+    // The idle count pass holds a whole chapter builder; free it before the lookup allocates (pages so far persist).
+    suspendBookCountBuild();
     pageForLookup = section->loadPageFromSectionFile();
     if (!pageForLookup) {
       requestUpdate();
@@ -5397,6 +5399,7 @@ void EpubReaderActivity::startClipSelection(const DictionaryClippingRequest* dic
       return;
     }
 
+    suspendBookCountBuild();  // As for the dictionary: free the count pass's builder before the selection allocates.
     clippingLayoutSignature = clippingWordLayoutSignature(section->layoutSignature());
     layout = computeReaderViewportLayout(renderer, automaticPageTurnActive);
     readerFontId = activeSectionFontId > 0 ? activeSectionFontId : SETTINGS.getReaderFontId();

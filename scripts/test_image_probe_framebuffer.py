@@ -171,6 +171,7 @@ struct EpubReaderActivity : Activity {
   void resumeReadingPaceTimer(const char*) {}
   void clearPendingManualPageTurns() {}
   void startClipSelection(const DictionaryClippingRequest*) {}
+  void suspendBookCountBuild() {}
   static std::unique_ptr<Page> reloadDictionaryLookupPageCallback(void*, int) { return {}; }
   template<typename Callback>
   void startActivityForResult(std::unique_ptr<DictionaryWordSelectActivity> child, Callback) {
