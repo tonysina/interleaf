@@ -1288,9 +1288,21 @@ reader that finds only the `.tmp` copy uses it if it is valid.
 
 ### Version 127 (current development)
 
-EPUB layout accounts for positive kerning within words using SD-card fonts.
-Complete sections use version 127 and suspended sections use `0x82` so
-previously laid-out pages rebuild automatically. The binary payload is unchanged.
+One InterLeaf bump (126 -> 127, partial `0xEF` -> `0x82`) for three layout
+changes ported together, so every book re-indexes once:
+
+- EPUB layout accounts for positive kerning within words using SD-card fonts
+  (CrossInk `d67a0b8c1`). The kerning table exists only during layout and only
+  while 44 KB stays free, so a layout made under low memory measures without it.
+- Images with both a CSS width and height fit inside that box with their own
+  proportions (CrossInk `2e9d3ba9d`); `vh`, `vw` and `auto` image sizes come with
+  CSS rules cache revision 26 (CrossInk `dbfaf99ee`).
+- The built-in Bitter, Lexend Deca and Inter fonts were regenerated with the
+  corrected kerning extraction (CrossInk `79dc9078a`). Their font IDs in
+  `src/fontIds.h` were kept; this version bump invalidates the old layouts and
+  book page counts instead.
+
+The binary payload is unchanged.
 
 ### Version 126
 
