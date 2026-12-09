@@ -110,7 +110,16 @@ class SdCardFont {
   LayoutMetrics getLayoutMetrics(uint32_t codepoint, uint8_t style) const;
   uint16_t getAdvance(uint32_t codepoint, uint8_t style) const;
   int8_t getLayoutKerning(uint8_t style, uint8_t leftClass, uint8_t rightClass) const;
-  void beginLayoutKerning() { layoutKernActive_ = true; }
+  // Styles in forcedAdvanceOnly lay out without kerning, as the resumed partial did.
+  void beginLayoutKerning(const uint8_t forcedAdvanceOnly = 0) {
+    layoutKernActive_ = true;
+    layoutKernForcedOff_ = forcedAdvanceOnly & 0x0F;
+    layoutKernState_ = static_cast<uint8_t>(layoutKernForcedOff_ << 4);
+  }
+  // Loads the tables for these styles now; false if any of them cannot be loaded.
+  bool requireLayoutKerning(uint8_t styleMask);
+  // Since beginLayoutKerning(): bit s = style s laid out kerned, bit s + 4 = advance-only. Kept past release.
+  uint8_t layoutKerningState() const { return layoutKernState_; }
   void releaseLayoutKerning();
   bool readAdvance(uint32_t codepoint, uint8_t style, uint16_t* outAdvance) const;
 
@@ -397,8 +406,11 @@ class SdCardFont {
   LayoutKern layoutKern_[MAX_STYLES];
   uint32_t layoutKernBytes_ = 0;
   bool layoutKernActive_ = false;
+  uint8_t layoutKernForcedOff_ = 0;
+  uint8_t layoutKernState_ = 0;
   void prepareLayoutKerning(uint8_t styleMask);
   void loadLayoutKerning(uint8_t styleIdx);
+  void noteLayoutKerning(uint8_t styleIdx);
   bool fillLayoutKernClasses(PerStyle& s, HalFile& file, AdvanceEntry* entries, uint32_t count);
   const AdvanceEntry* findAdvance(uint8_t styleIdx, uint32_t codepoint) const;
   bool advanceTableLookup(uint8_t styleIdx, uint32_t codepoint, uint16_t* outAdvance) const;

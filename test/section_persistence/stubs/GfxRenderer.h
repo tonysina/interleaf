@@ -16,7 +16,8 @@ class GfxRenderer {
     restoredPublisherUsage = mask;
     return loaded == mask && signature == publisherSignature;
   }
-  FontCacheManager* getFontCacheManager() const { return nullptr; }
+  FontCacheManager* fontCacheManager = nullptr;
+  FontCacheManager* getFontCacheManager() const { return fontCacheManager; }
   bool hasComplexShapingSource(int) const { return false; }
   bool isSdCardFont(int) const { return false; }
   bool releaseSdCardFontBitmapsForLowMemory(int) { return false; }

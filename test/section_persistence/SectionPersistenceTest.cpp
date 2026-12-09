@@ -20,6 +20,7 @@
 #undef class
 
 #include <Arduino.h>
+#include <FontCacheManager.h>
 #include <GfxRenderer.h>
 
 extern uint32_t testHyphenationIdentity;
@@ -635,6 +636,89 @@ void runSuspendedReplacementOfIncompatiblePartial(const bool keepReplacement, co
   EXPECT_TRUE(underB.build_->previousCacheCompatible);
   EXPECT_EQ(underB.build_->replayWatermarkPages, static_cast<uint32_t>(replacementPages));
   underB.abandonBuild();
+}
+
+// A partial laid out under one SD-font kerning decision (kernedBefore) is resumed when the kerning table can or
+// cannot load (kernedNow). The replay must lay out as the partial did, or drop it and serve none of its pages.
+struct KerningReplay {
+  SectionHarness harness;
+  FontCacheManager fonts;
+  ReaderRenderSpec spec = harness.spec;
+  std::unique_ptr<Section> reopened;
+
+  KerningReplay(const bool kernedBefore, const bool kernedNow) {
+    harness.renderer.fontCacheManager = &fonts;
+    const std::string htmlPath = "/cache/content/0/0.html";
+    storeText(htmlPath, "<html><body>kerning replay</body></html>");
+    configureParserForOnePage(htmlPath);
+    testParserEmitPageCount = 2;
+    testParserStatus = ChapterHtmlSlimParser::ParseStatus::More;
+    fonts.loadable = kernedBefore ? 0x0F : 0x00;
+    EXPECT_TRUE(harness.section.startBuild(spec));
+    EXPECT_TRUE(harness.section.buildSomeMore(1, true));
+    harness.section.suspendBuild();
+
+    fonts.loadable = kernedNow ? 0x0F : 0x00;
+    reopened = std::make_unique<Section>(harness.epub, 0, harness.renderer);
+    EXPECT_TRUE(reopened->loadSectionFile(spec));
+    EXPECT_TRUE(reopened->isPartial());
+    fonts.begins = 0;
+    EXPECT_TRUE(reopened->startBuild(spec));
+  }
+};
+
+TEST_F(SectionPersistenceTest, KernedPartialIsDroppedWhenItsKerningTableCannotLoad) {
+  KerningReplay replay(true, false);
+  Section& section = *replay.reopened;
+  EXPECT_EQ(replay.fonts.firstPartial, 0x01);
+  EXPECT_EQ(replay.fonts.begins, 2);
+  EXPECT_EQ(replay.fonts.lastPartial, 0x00);  // The fresh build does not inherit the dropped partial's decision.
+  ASSERT_NE(section.build_, nullptr);
+  EXPECT_EQ(section.build_->replayWatermarkPages, 0U);
+  EXPECT_FALSE(section.isPartial());
+  EXPECT_EQ(section.loadPage(0), nullptr);  // No kerned page meets the advance-only replay.
+  EXPECT_EQ(section.loadPage(1), nullptr);
+  EXPECT_FALSE(Storage.exists(section.filePath.c_str()));
+  EXPECT_EQ(replay.fonts.state, 0x10);
+
+  // The fresh advance-only layout replaces it and is recorded as advance-only.
+  testParserEmitPageCount = 1;
+  ASSERT_TRUE(section.buildSomeMore(1, true));
+  section.suspendBuild();
+  Section next(replay.harness.epub, 0, replay.harness.renderer);
+  ASSERT_TRUE(next.loadSectionFile(replay.spec));
+  EXPECT_EQ(next.pageCount, 1);
+  replay.fonts.loadable = 0x0F;
+  ASSERT_TRUE(next.startBuild(replay.spec));
+  EXPECT_EQ(replay.fonts.lastPartial, 0x10);
+  EXPECT_EQ(replay.fonts.state, 0x10);
+  next.abandonBuild();
+}
+
+TEST_F(SectionPersistenceTest, AdvanceOnlyPartialReplaysAdvanceOnlyWhenKerningCouldLoad) {
+  KerningReplay replay(false, true);
+  Section& section = *replay.reopened;
+  EXPECT_EQ(replay.fonts.begins, 1);
+  EXPECT_EQ(replay.fonts.lastPartial, 0x10);
+  EXPECT_EQ(replay.fonts.state, 0x10);  // Forced advance-only, not kerned.
+  ASSERT_NE(section.build_, nullptr);
+  EXPECT_EQ(section.build_->replayWatermarkPages, 2U);
+  EXPECT_NE(section.loadPage(1), nullptr);
+  section.abandonBuild();
+}
+
+TEST_F(SectionPersistenceTest, MatchingKerningDecisionResumesThePartial) {
+  for (const bool kerned : {true, false}) {
+    Storage.reset();
+    KerningReplay replay(kerned, kerned);
+    Section& section = *replay.reopened;
+    EXPECT_EQ(replay.fonts.state, kerned ? 0x01 : 0x10);
+    ASSERT_NE(section.build_, nullptr);
+    EXPECT_EQ(section.build_->replayWatermarkPages, 2U);
+    EXPECT_TRUE(section.isPartial());
+    EXPECT_NE(section.loadPage(1), nullptr);
+    section.abandonBuild();
+  }
 }
 
 TEST_F(SectionPersistenceTest, IsolatesChapterBucketsAndIgnoresLegacyFlatCaches) {

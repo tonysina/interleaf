@@ -125,7 +125,7 @@ constexpr uint32_t HEADER_SIZE =
     sizeof(int) + sizeof(float) + sizeof(bool) + sizeof(bool) + sizeof(uint8_t) + sizeof(uint16_t) + sizeof(uint16_t) +
     sizeof(bool) + sizeof(uint32_t) + sizeof(bool) + sizeof(uint8_t) + sizeof(bool) + sizeof(bool) + sizeof(uint8_t) +
     sizeof(int8_t) + sizeof(uint8_t) + sizeof(uint16_t) + sizeof(uint32_t) + sizeof(uint32_t) + sizeof(uint32_t) +
-    sizeof(uint32_t) + sizeof(uint32_t) + sizeof(uint32_t);
+    sizeof(uint32_t) + sizeof(uint32_t) + sizeof(uint32_t) + sizeof(uint8_t);
 constexpr size_t SECTION_HTML_STREAM_CHUNK_SIZE = 8192;
 // One staging buffer per build (not per page) turns a page's hundreds of 1-4
 // byte field writes into a handful of SD writes. Larger fields (a long line's
@@ -366,7 +366,9 @@ void Section::releaseBuildFile() {
 }
 
 bool Section::writePublisherFontState() {
-  return file.seek(HEADER_SIZE - sizeof(uint32_t) * 9 - sizeof(pageCount)) &&
+  const auto* cache = renderer.getFontCacheManager();
+  return file.seek(HEADER_SIZE - sizeof(uint32_t) * 9 - sizeof(pageCount) - sizeof(uint8_t)) &&
+         serialization::tryWritePod(file, cache ? cache->sdLayoutKerningState() : uint8_t{0}) &&
          serialization::tryWritePod(file, publisherFontFaces_) &&
          serialization::tryWritePod(file, publisherFaceSignature_) &&
          serialization::tryWritePod(file, publisherLoadedFaces_);
@@ -389,7 +391,7 @@ bool Section::writeSectionFileHeader(const ReaderRenderSpec& spec) {
                          sizeof(spec.imageRendering) + sizeof(spec.focusReadingEnabled) +
                          sizeof(spec.guideReadingEnabled) + sizeof(spec.wordSpacing) + sizeof(spec.characterSpacing) +
                          sizeof(uint8_t) + sizeof(pageCount) + sizeof(uint32_t) + sizeof(uint32_t) + sizeof(uint32_t) +
-                         sizeof(uint32_t) + sizeof(uint32_t) + sizeof(uint32_t),
+                         sizeof(uint32_t) + sizeof(uint32_t) + sizeof(uint32_t) + sizeof(uint8_t),
       "Header size mismatch");
   return serialization::tryWritePod(file, SECTION_CACHE_MAGIC) &&
          serialization::tryWritePod(file, SECTION_FILE_VERSION) && serialization::tryWritePod(file, spec.fontId) &&
@@ -410,6 +412,7 @@ bool Section::writeSectionFileHeader(const ReaderRenderSpec& spec) {
          serialization::tryWritePod(file, static_cast<uint8_t>(spec.renderMode)) &&
          serialization::tryWritePod(file, spec.publisherFonts) &&
          serialization::tryWritePod(file, spec.publisherFontSignature) &&
+         serialization::tryWritePod(file, uint8_t{0}) &&  // SD-font layout kerning (patched later)
          serialization::tryWritePod(file, publisherFontFaces_) &&
          serialization::tryWritePod(file, publisherFaceSignature_) &&
          serialization::tryWritePod(file, publisherLoadedFaces_) &&
@@ -495,7 +498,8 @@ bool Section::loadSectionFile(const ReaderRenderSpec& spec, bool* layoutMismatch
         !serialization::tryReadPod(file, fileGuideReadingEnabled) || !serialization::tryReadPod(file, fileRuled) ||
         !serialization::tryReadPod(file, fileWordSpacing) || !serialization::tryReadPod(file, fileCharacterSpacing) ||
         !serialization::tryReadPod(file, fileRenderMode) || !serialization::tryReadPod(file, filePublisherFonts) ||
-        !serialization::tryReadPod(file, filePublisherFontSignature)) {
+        !serialization::tryReadPod(file, filePublisherFontSignature) ||
+        !serialization::tryReadPod(file, layoutKerning_)) {
       file.close();
       LOG_ERR("SCT", "Deserialization failed: truncated section header");
       return false;
@@ -625,6 +629,7 @@ void Section::resetLoadedCacheState() {
   partialProtectedImageUnits_ = 0;
   partialBytesConsumed_ = 0;
   partialTotalBytes_ = 0;
+  layoutKerning_ = 0;
   protectedImageUnits_ = 0;
   baseLayoutSignature_ = 0;
   publisherFontsEnabled_ = false;
@@ -1546,7 +1551,26 @@ bool Section::startBuild(const ReaderRenderSpec& spec, const SectionBuildOptions
   Hyphenator::setPreferredLanguage(epub->getLanguage());
   ComplexShaper::setDocumentLanguage(epub->getLanguage().c_str());
   build_ = std::move(ctx);
-  if (auto* cache = renderer.getFontCacheManager()) cache->beginSdLayoutKerning(fontId);
+  auto* layoutFontCache = renderer.getFontCacheManager();
+  const bool resumesPartial = partial_ && previousCacheCompatible;
+  if (layoutFontCache && !layoutFontCache->beginSdLayoutKerning(fontId, resumesPartial ? layoutKerning_ : 0) &&
+      resumesPartial) {
+    // Pages laid out kerned must not meet pages laid out advance-only at the replay seam.
+    LOG_INF("SCT", "Partial layout used kerning that cannot load now (state 0x%02X): dropping it, building fresh",
+            layoutKerning_);
+    layoutFontCache->beginSdLayoutKerning(fontId);  // The fresh build decides every style anew.
+    Storage.remove(filePath.c_str());
+    pageCount = 0;
+    partial_ = false;
+    partialPageCount_ = 0;
+    partialProtectedImageUnits_ = 0;
+    partialBytesConsumed_ = 0;
+    partialTotalBytes_ = 0;
+    build_->replayWatermarkBytes = 0;
+    build_->replayWatermarkPages = 0;
+    build_->previousCacheCandidate = false;
+    build_->previousCacheCompatible = false;
+  }
   buildSetupTransferred = true;
   build_->parser->setRuled(spec.ruled);
   build_->parser->setPublisherFonts(spec.publisherFonts);
@@ -1871,6 +1895,8 @@ bool Section::commitBuildFile(const uint8_t version, const uint32_t bytesConsume
     Storage.remove(build_->tmpSectionPath.c_str());
     return false;
   }
+  const auto* cache = renderer.getFontCacheManager();
+  layoutKerning_ = cache ? cache->sdLayoutKerningState() : 0;
   return true;
 }
 

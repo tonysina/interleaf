@@ -256,8 +256,21 @@ void layoutKernChecks(const std::string& path) {
   font.beginLayoutKerning();
   assert(font.buildAdvanceTable(text.c_str(), 1) == 0);
   assert(font.layoutKernBytes_ == 0 && font.getAdvance(0x107, 0) == 23);
+  assert(font.layoutKerningState() == 0x10);
+  // A partial laid out kerned needs its table now; low heap means it cannot resume.
+  assert(!font.requireLayoutKerning(0x01) && font.layoutKerningState() == 0x10);
   font.releaseLayoutKerning();
   freeHeap = heap;
+  // A partial laid out advance-only stays advance-only with heap to spare.
+  font.beginLayoutKerning(0x01);
+  assert(font.buildAdvanceTable(text.c_str(), 1) == 0);
+  assert(font.layoutKernBytes_ == 0 && font.layoutKerningState() == 0x10);
+  font.releaseLayoutKerning();
+  assert(font.layoutKerningState() == 0x10);  // Kept past release for the commit.
+  font.beginLayoutKerning();
+  assert(font.requireLayoutKerning(0x01) && font.layoutKernBytes_ == tableBytes);
+  assert(font.layoutKerningState() == 0x01);
+  font.releaseLayoutKerning();
   font.beginLayoutKerning();
   assert(font.buildAdvanceTable(text.c_str(), 1) == 0);
   assert(font.layoutKernBytes_ == tableBytes && font.getLayoutKerning(0, 8, 1) == 2);

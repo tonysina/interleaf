@@ -110,6 +110,8 @@ class Section {
   uint32_t partialProtectedImageUnits_ = 0;
   uint32_t partialBytesConsumed_ = 0;
   uint32_t partialTotalBytes_ = 0;
+  // FontCacheManager::sdLayoutKerningState() of the loaded file: a replay must lay out with the same decision.
+  uint8_t layoutKerning_ = 0;
   std::string activeBuildTmpSectionPath_;
 
   // The optional trailer is outside the page/LUT payload, so existing layouts

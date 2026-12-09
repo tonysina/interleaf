@@ -2276,6 +2276,7 @@ void SdCardFont::releaseLayoutKerning() {
             ESP.getMaxAllocHeap());
   }
   layoutKernActive_ = false;
+  layoutKernForcedOff_ = 0;
   for (auto& table : layoutKern_) table = {};
   layoutKernBytes_ = 0;
 }
@@ -2308,8 +2309,27 @@ void SdCardFont::prepareLayoutKerning(const uint8_t styleMask) {
   for (uint8_t style = 0; style < MAX_STYLES; ++style) {
     if ((styleMask & (1 << style)) && styles_[style].present && advanceTableSize_[style] > 0) {
       loadLayoutKerning(style);
+      noteLayoutKerning(style);
     }
   }
+}
+
+bool SdCardFont::requireLayoutKerning(const uint8_t styleMask) {
+  bool loaded = true;
+  for (uint8_t style = 0; style < MAX_STYLES; ++style) {
+    if (!(styleMask & (1 << style))) continue;
+    if (layoutKernActive_) loadLayoutKerning(style);
+    noteLayoutKerning(style);
+    loaded = loaded && layoutKern_[style].storage;
+  }
+  return loaded;
+}
+
+void SdCardFont::noteLayoutKerning(const uint8_t styleIdx) {
+  const auto& h = styles_[styleIdx].header;
+  // Without kerning data both decisions lay out the same.
+  if (!h.kernLeftClassCount || !h.kernRightClassCount || !h.kernLeftEntryCount || !h.kernRightEntryCount) return;
+  layoutKernState_ |= static_cast<uint8_t>(layoutKern_[styleIdx].storage ? 1u << styleIdx : 0x10u << styleIdx);
 }
 
 void SdCardFont::loadLayoutKerning(const uint8_t styleIdx) {
@@ -2320,6 +2340,10 @@ void SdCardFont::loadLayoutKerning(const uint8_t styleIdx) {
   const uint8_t rows = s.header.kernLeftClassCount;
   const uint8_t columns = s.header.kernRightClassCount;
   if (!rows || !columns || !s.header.kernLeftEntryCount || !s.header.kernRightEntryCount) return;
+  if (layoutKernForcedOff_ & (1u << styleIdx)) {
+    LOG_INF("SDCF", "layout kerning off (style %u): resumed partial was advance-only", styleIdx);
+    return;
+  }
 
   // The table must not compete with section/parser allocations. The bounded
   // fallback is the pre-existing unkerned layout, never per-pair SD I/O.

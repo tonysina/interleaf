@@ -31,10 +31,18 @@ void FontCacheManager::releaseSdFontCaches() {
   }
 }
 
-void FontCacheManager::beginSdLayoutKerning(const int fontId) {
+bool FontCacheManager::beginSdLayoutKerning(const int fontId, const uint8_t partialKerning) {
+  layoutKernFontId_ = fontId;
   if (const auto it = sdCardFonts_.find(fontId); it != sdCardFonts_.end() && it->second) {
-    it->second->beginLayoutKerning();
+    it->second->beginLayoutKerning(partialKerning >> 4);
+    return it->second->requireLayoutKerning(partialKerning & 0x0F);
   }
+  return true;
+}
+
+uint8_t FontCacheManager::sdLayoutKerningState() const {
+  const auto it = sdCardFonts_.find(layoutKernFontId_);
+  return it != sdCardFonts_.end() && it->second ? it->second->layoutKerningState() : 0;
 }
 
 void FontCacheManager::releaseSdLayoutKerning() {

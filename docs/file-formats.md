@@ -1302,7 +1302,16 @@ changes ported together, so every book re-indexes once:
   `src/fontIds.h` were kept; this version bump invalidates the old layouts and
   book page counts instead.
 
-The binary payload is unchanged.
+The header gains one byte, `u8 layoutKerning`, between `u32 publisherFontSignature`
+and `u32 publisherFontFaces`. It records the SD-font kerning decision of the
+layout: bit `s` (0-3) means style `s` was laid out with its kerning table, bit
+`s + 4` means style `s` has kerning data but was laid out advance-only. It is
+patched at commit with the page count, so complete and suspended sections both
+carry it; built-in fonts store 0. Resuming a suspended section lays out the
+advance-only styles advance-only again and loads the kerned styles' tables
+first. If a kerned style's table cannot load, the suspended section is deleted
+and the chapter is laid out from the start, so kerned and unkerned pages never
+meet at the replay seam. The page payload is unchanged.
 
 ### Version 126
 

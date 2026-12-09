@@ -18,7 +18,11 @@ class FontCacheManager {
 
   void clearCache();
   void releaseSdFontCaches();
-  void beginSdLayoutKerning(int fontId);
+  // partialKerning: layoutKerningState() of the partial this build resumes (0 = none). False when a style it laid
+  // out kerned cannot load its table now; the caller must not resume that partial.
+  bool beginSdLayoutKerning(int fontId, uint8_t partialKerning = 0);
+  // The SD-font kerning decision of the last layout begun (0 for a built-in font).
+  uint8_t sdLayoutKerningState() const;
   void releaseSdLayoutKerning();
   // Call only between render/layout operations with the render lock held.
   // Keep all caches of the active SD font (including aliases) warm for layout.
@@ -57,6 +61,7 @@ class FontCacheManager {
   const std::map<int, EpdFontFamily>& fontMap_;
   const std::map<int, SdCardFont*>& sdCardFonts_;
   FontDecompressor* fontDecompressor_ = nullptr;
+  int layoutKernFontId_ = 0;
 
   enum class ScanMode : uint8_t { None, Scanning };
   ScanMode scanMode_ = ScanMode::None;
