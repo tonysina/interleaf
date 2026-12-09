@@ -38,6 +38,10 @@ class FakeRadio final : public Radio {
   bool start() override {
     // Mirror of DeviceRadio::start: the idle loop drops the CPU to 10 MHz after 1 s and the real controller
     // stops answering then, so the radio holds full speed while it runs (poll() enforces the rule).
+    if (!cpuLock.acquire()) {
+      LOG_ERR("BLE", "OOM: CPU lock, Bluetooth not started");
+      return false;
+    }
     return startHoldingCpuLock(cpuLock, [this] { return startFake(); });
   }
   bool startFake() {
@@ -323,6 +327,10 @@ class DeviceRadio final : public Radio {
     // The idle loop drops the CPU to 10 MHz after 1 s; the BLE controller then stops
     // answering HCI and hangs on the host's reset (phase 6 device crash). Hold full
     // speed for as long as the radio runs.
+    if (!cpuLock.acquire()) {
+      LOG_ERR("BLE", "OOM: CPU lock, Bluetooth not started");
+      return false;
+    }
     const bool started = startHoldingCpuLock(cpuLock, [] {
       startTaskDone.store(false, std::memory_order_release);
       if (xTaskCreate(startTaskEntry, "kb-bt-start", 3072, nullptr, 2, nullptr) != pdPASS) {

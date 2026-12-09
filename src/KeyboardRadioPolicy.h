@@ -1,5 +1,7 @@
 #pragma once
 
+#include <Memory.h>
+
 #include <cstdint>
 #include <memory>
 
@@ -68,8 +70,10 @@ class CapsLedSync {
 template <class Lock>
 class CpuLockHold {
  public:
-  void acquire() {
-    if (!lock_) lock_ = std::make_unique<Lock>();
+  // False when the lock object cannot be allocated: the radio must not start without it.
+  bool acquire() {
+    if (!lock_) lock_ = makeUniqueNoThrow<Lock>();
+    return lock_ != nullptr;
   }
   void release() { lock_.reset(); }
   bool held() const { return lock_ != nullptr; }
@@ -79,9 +83,10 @@ class CpuLockHold {
 };
 
 // startFn() begins the radio and returns false on failure; the lock is taken first and dropped again on failure.
+// No lock (out of memory) means no start; callers acquire() first to log that case.
 template <class Lock, class StartFn>
 bool startHoldingCpuLock(CpuLockHold<Lock>& hold, StartFn&& startFn) {
-  hold.acquire();
+  if (!hold.acquire()) return false;
   if (startFn()) return true;
   hold.release();
   return false;

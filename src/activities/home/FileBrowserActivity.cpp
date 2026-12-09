@@ -513,8 +513,12 @@ void FileBrowserActivity::promptDeleteFile(const std::string& fullPath, const st
 
   char heading[160];  // same wording as the Notes delete confirmation
   std::snprintf(heading, sizeof(heading), tr(STR_DELETE_NOTE_FORMAT), entry.c_str());
-  startActivityForResult(
-      std::make_unique<ConfirmationActivity>(renderer, mappedInput, heading, tr(STR_CANNOT_BE_UNDONE)), handler);
+  auto confirm = makeUniqueNoThrow<ConfirmationActivity>(renderer, mappedInput, heading, tr(STR_CANNOT_BE_UNDONE));
+  if (!confirm) {
+    LOG_ERR("FileBrowser", "OOM: delete confirmation");
+    return;
+  }
+  startActivityForResult(std::move(confirm), handler);
 }
 
 void FileBrowserActivity::promptDeleteDirectory(const std::string& fullPath, const std::string& entry,
@@ -572,9 +576,13 @@ void FileBrowserActivity::promptDeleteDirectory(const std::string& fullPath, con
   std::string name = entry;  // folder entries end in '/', which reads oddly before the '?'
   if (!name.empty() && name.back() == '/') name.pop_back();
   std::snprintf(heading, sizeof(heading), tr(STR_DELETE_NOTE_FORMAT), name.c_str());
-  startActivityForResult(std::make_unique<ConfirmationActivity>(renderer, mappedInput, heading,
-                                                                tr(STR_CANNOT_BE_UNDONE), ignoreInitialConfirmRelease),
-                         handler);
+  auto confirm = makeUniqueNoThrow<ConfirmationActivity>(renderer, mappedInput, heading, tr(STR_CANNOT_BE_UNDONE),
+                                                         ignoreInitialConfirmRelease);
+  if (!confirm) {
+    LOG_ERR("FileBrowser", "OOM: delete folder confirmation");
+    return;
+  }
+  startActivityForResult(std::move(confirm), handler);
 }
 
 void FileBrowserActivity::showDirectoryActionMenu(const std::string& entry, bool ignoreInitialConfirmRelease) {

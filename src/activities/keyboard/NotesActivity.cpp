@@ -649,7 +649,11 @@ bool NotesActivity::isConnectedRow(const int index) const {
 void NotesActivity::confirmForget(const std::string& addr, const std::string& name) {
   char heading[96] = {0};
   std::snprintf(heading, sizeof(heading), tr(STR_BT_FORGET_QUESTION), name.c_str());
-  auto confirm = std::make_unique<ConfirmationActivity>(renderer, mappedInput, heading, "");
+  auto confirm = makeUniqueNoThrow<ConfirmationActivity>(renderer, mappedInput, heading, "");
+  if (!confirm) {
+    LOG_ERR("NOTES", "OOM: forget keyboard confirmation");
+    return;
+  }
   confirm->setOptionLabels(StrId::STR_CANCEL, StrId::STR_FORGET_BUTTON);
   startActivityForResult(std::move(confirm), [this, addr](const ActivityResult& res) {
     if (res.isCancelled || !radio) return;
