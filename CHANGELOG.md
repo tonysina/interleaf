@@ -26,6 +26,7 @@
 - With an SD-card font (Bitter, ChareInk, Lexend Deca), the space after a word that ends in a positively kerned pair no longer disappears: word widths now include the kerning. While a chapter is laid out the reader keeps a small kerning table (up to 20 KB, only when at least 44 KB stays free; otherwise it measures as before). Books lay out again once (CrossPoint #4553, via CrossInk).
 - Covers and chapter illustrations sized with page-relative units (`vh`, `vw`) or `auto` show at the intended size and proportions; stylesheets are read again once when a book reopens (CrossInk).
 - An image with both a CSS width and height is fitted inside that box with its own proportions instead of being stretched, for example chapter-head art that a cover rule gave a height (CrossInk #996).
+- Letter spacing in the built-in Bitter and Lexend Deca and the Inter menu font is corrected: when a font has both an old and an OpenType kerning table the OpenType one is used, and a pair's specific rule is no longer added to its general rule. The SD-card Bitter and Lexend Deca files are rebuilt the same way (replace them on the card; ChareInk is unchanged). Spacing between some letter pairs changes slightly (CrossPoint #3795 and #4691, via CrossInk).
 
 ## [2026.12.4] - 2026-12-09
 
