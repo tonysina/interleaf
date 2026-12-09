@@ -38,7 +38,6 @@ constexpr ThemeMetrics values = {.batteryWidth = StatusBarMetrics::batteryWidth,
                                  .menuSpacing = 6,
                                  .tabSpacing = 8,
                                  .tabBarHeight = 40,
-                                 .tabBarAppearance = ThemeTabBarAppearance::Pill,
                                  .scrollBarWidth = 4,
                                  .scrollBarRightOffset = 5,
                                  .homeTopPadding = 56,
@@ -95,10 +94,6 @@ class LyraTheme : public BaseTheme {
   // Component drawing methods
   void drawSubHeader(const GfxRenderer& renderer, Rect rect, const char* label,
                      const char* rightLabel = nullptr) const override;
-  void drawTabBar(const GfxRenderer& renderer, Rect rect, const std::vector<TabInfo>& tabs,
-                  bool selected) const override;
-  bool tabIndexFromPoint(const GfxRenderer& renderer, Rect rect, const std::vector<TabInfo>& tabs, int x, int y,
-                         int& index) const override;
   int getListRowStep(bool hasSubtitle, int rowHeightScale = 1) const override;
   int getListPageItems(int contentHeight, bool hasSubtitle, int rowHeightScale = 1) const override;
   void drawList(const GfxRenderer& renderer, Rect rect, int itemCount, int selectedIndex,

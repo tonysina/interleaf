@@ -24,11 +24,6 @@ struct Rect {
   explicit Rect(int x = 0, int y = 0, int width = 0, int height = 0) : x(x), y(y), width(width), height(height) {}
 };
 
-struct TabInfo {
-  const char* label;
-  bool selected;
-};
-
 struct ReaderStatusBarContent {
   // Readers share one frame's sample between bars; -1 samples locally for previews/global bars.
   int batteryPercentage = -1;
@@ -56,11 +51,6 @@ struct ReaderStatusBarContent {
   int previewOriginY = -1;
   // Optional borrowed bounds, used only during this draw call.
   const Rect* horizontalBounds = nullptr;
-};
-
-enum class ThemeTabBarAppearance : uint8_t {
-  Pill,
-  BorderedText,
 };
 
 // The Classic and Lyra-derived themes share the same status-bar artwork.
@@ -106,7 +96,6 @@ struct ThemeMetrics {
 
   int tabSpacing;
   int tabBarHeight;
-  ThemeTabBarAppearance tabBarAppearance;
 
   int scrollBarWidth;
   int scrollBarRightOffset;
@@ -216,7 +205,6 @@ constexpr ThemeMetrics values = {.batteryWidth = StatusBarMetrics::batteryWidth,
                                  .menuSpacing = 8,
                                  .tabSpacing = 10,
                                  .tabBarHeight = 50,
-                                 .tabBarAppearance = ThemeTabBarAppearance::Pill,
                                  .scrollBarWidth = 4,
                                  .scrollBarRightOffset = 5,
                                  .homeTopPadding = 40,
@@ -303,10 +291,6 @@ class BaseTheme {
                           bool readerContext = false, bool showStatus = true, bool filenameTitle = false) const;
   virtual void drawSubHeader(const GfxRenderer& renderer, Rect rect, const char* label,
                              const char* rightLabel = nullptr) const;
-  virtual void drawTabBar(const GfxRenderer& renderer, Rect rect, const std::vector<TabInfo>& tabs,
-                          bool selected) const;
-  virtual bool tabIndexFromPoint(const GfxRenderer& renderer, Rect rect, const std::vector<TabInfo>& tabs, int x, int y,
-                                 int& index) const;
   virtual void drawRecentBookCover(GfxRenderer& renderer, Rect rect, const std::vector<RecentBook>& recentBooks,
                                    int selectorIndex, bool& coverRendered, bool& coverBufferStored,
                                    bool& bufferRestored, const std::function<bool()>& storeCoverBuffer,

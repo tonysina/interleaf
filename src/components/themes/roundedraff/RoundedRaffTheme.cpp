@@ -62,52 +62,6 @@ void RoundedRaffTheme::drawHeader(const GfxRenderer& renderer, Rect rect, const 
   BaseTheme::drawHeader(renderer, rect, title, subtitle, readerContext, showStatus, filenameTitle);
 }
 
-void RoundedRaffTheme::drawTabBar(const GfxRenderer& renderer, Rect rect, const std::vector<TabInfo>& tabs,
-                                  bool selected) const {
-  if (tabs.empty()) {
-    return;
-  }
-
-  const int tabCount = static_cast<int>(tabs.size());
-  const int tabY = rect.y + 4;
-  const int tabHeight = rect.height - 12;
-
-  for (int i = 0; i < tabCount; i++) {
-    const int slotX = rect.x + (i * rect.width) / tabCount;
-    const int nextSlotX = rect.x + ((i + 1) * rect.width) / tabCount;
-    const int slotWidth = nextSlotX - slotX;
-    const int tabInsetX = std::min(kTabHorizontalInset, slotWidth / 2);
-    const int tabX = slotX + tabInsetX;
-    const int tabWidth = std::max(0, slotWidth - tabInsetX * 2);
-    const auto& tab = tabs[i];
-    TouchRegistry::getInstance().add(Rect{slotX, rect.y, slotWidth, rect.height}, i, TouchRegistry::Tab);
-
-    if (tab.selected) {
-      renderer.fillRoundedRect(tabX, tabY, tabWidth, tabHeight, 18, selected ? Color::Black : Color::DarkGray);
-    }
-
-    const int textWidth = renderer.getTextWidth(kTitleFontId, tab.label, EpdFontFamily::BOLD);
-    const int textX = tabX + (tabWidth - textWidth) / 2;
-    const int textY = tabY + (tabHeight - renderer.getLineHeight(kTitleFontId)) / 2;
-    renderer.drawText(kTitleFontId, textX, textY, tab.label, !(tab.selected), EpdFontFamily::BOLD);
-  }
-
-  // Full-width divider between tabs and setting rows.
-  renderer.drawLine(rect.x, rect.y + rect.height - 1, rect.x + rect.width - 1, rect.y + rect.height - 1, true);
-}
-
-bool RoundedRaffTheme::tabIndexFromPoint(const GfxRenderer& renderer, const Rect rect, const std::vector<TabInfo>& tabs,
-                                         const int x, const int y, int& index) const {
-  (void)renderer;
-  if (tabs.empty() || y < rect.y || y >= rect.y + rect.height || x < rect.x || x >= rect.x + rect.width) {
-    return false;
-  }
-
-  const int slotWidth = std::max(1, rect.width / static_cast<int>(tabs.size()));
-  index = std::min(static_cast<int>(tabs.size()) - 1, (x - rect.x) / slotWidth);
-  return true;
-}
-
 void RoundedRaffTheme::drawRecentBookCover(GfxRenderer& renderer, Rect rect, const std::vector<RecentBook>& recentBooks,
                                            int selectorIndex, bool& coverRendered, bool& coverBufferStored,
                                            bool& bufferRestored, const std::function<bool()>& storeCoverBuffer,

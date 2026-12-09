@@ -42,16 +42,6 @@ struct MinimalQuote {
   const char* author;
 };
 
-bool tabSlotIndexFromPoint(const Rect rect, const int tabCount, const int x, const int y, int& index) {
-  if (tabCount <= 0 || rect.width <= 0 || y < rect.y || y >= rect.y + rect.height || x < rect.x ||
-      x >= rect.x + rect.width) {
-    return false;
-  }
-
-  index = std::min(tabCount - 1, ((x - rect.x) * tabCount) / rect.width);
-  return true;
-}
-
 constexpr MinimalQuote kQuotes[] = {
     {"\"Nobody can guess how a person’s life or a people’s fate may be changed by one book, or one poem, or even a "
      "single sentence.\"",
@@ -426,39 +416,6 @@ void MinimalTheme::drawHeader(const GfxRenderer& renderer, Rect rect, const char
   if (showStatus) {
     drawDisplayStatusBar(renderer, rect.y);
   }
-}
-
-void MinimalTheme::drawTabBar(const GfxRenderer& renderer, Rect rect, const std::vector<TabInfo>& tabs,
-                              const bool selected) const {
-  (void)selected;
-
-  if (tabs.empty()) {
-    return;
-  }
-
-  const int tabCount = static_cast<int>(tabs.size());
-  const int lineY = rect.y + rect.height - 1;
-  renderer.drawLine(rect.x, rect.y, rect.x + rect.width - 1, rect.y, true);
-  renderer.drawLine(rect.x, lineY, rect.x + rect.width - 1, lineY, true);
-
-  for (int i = 0; i < tabCount; i++) {
-    const int slotX = rect.x + (i * rect.width) / tabCount;
-    const int nextSlotX = rect.x + ((i + 1) * rect.width) / tabCount;
-    const int slotWidth = nextSlotX - slotX;
-    const auto& tab = tabs[i];
-    TouchRegistry::getInstance().add(Rect{slotX, rect.y, slotWidth, rect.height}, i, TouchRegistry::Tab);
-    const auto fontStyle = tab.selected ? EpdFontFamily::BOLD : EpdFontFamily::REGULAR;
-    const int textWidth = renderer.getTextWidth(UI_10_FONT_ID, tab.label, fontStyle);
-    const int textX = slotX + (slotWidth - textWidth) / 2;
-    const int textY = rect.y + (rect.height - renderer.getLineHeight(UI_10_FONT_ID)) / 2;
-    renderer.drawText(UI_10_FONT_ID, textX, textY, tab.label, true, fontStyle);
-  }
-}
-
-bool MinimalTheme::tabIndexFromPoint(const GfxRenderer& renderer, const Rect rect, const std::vector<TabInfo>& tabs,
-                                     const int x, const int y, int& index) const {
-  (void)renderer;
-  return tabSlotIndexFromPoint(rect, static_cast<int>(tabs.size()), x, y, index);
 }
 
 int MinimalTheme::compactFileBrowserRowHeightFor(const GfxRenderer& renderer) {
