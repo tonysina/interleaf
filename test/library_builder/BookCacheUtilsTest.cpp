@@ -42,6 +42,8 @@ class BookCacheUtilsTest : public ::testing::Test {
     fake::add(cachePath + "/stats_v6.bin", "stats");
     fake::add(cachePath + "/reader_settings.bin", "settings");
     fake::add(cachePath + "/reading_stats_off", "off");
+    fake::add(cachePath + "/dictionary.bin", "/dict/book");
+    fake::add(cachePath + "/links.bin", "links");
     fake::add(cachePath + "/book.bin", "derived");
     fake::add("/a.epub", "aaaa");
   }
@@ -80,6 +82,8 @@ class BookCacheUtilsTest : public ::testing::Test {
     expectFile(cachePath + "/stats_v6.bin", "stats");
     expectFile(cachePath + "/reader_settings.bin", "settings");
     expectFile(cachePath + "/reading_stats_off", "off");
+    expectFile(cachePath + "/dictionary.bin", "/dict/book");
+    expectFile(cachePath + "/links.bin", "links");
   }
 };
 
