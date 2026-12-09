@@ -417,6 +417,15 @@ void TextBlock::renderOrMeasure(const GfxRenderer& renderer, int fontId, const i
   fontId = resolvedFontId(renderer, fontId);
   const int baseFont = fontId;
   const int baseline = maxAscender(renderer, baseFont);
+  if (collectBounds) {
+    // CrossPoint #4652: the uncached first strip would shape every line just to
+    // measure it. Skip a line whose ink cannot reach this band; a later strip it
+    // can reach measures it. The box over-approximates the ink: ruby and raised
+    // marks above, sub/underline/descenders/backgrounds below, full width.
+    const int reach = 2 * std::max(baseline, maxLineHeight(renderer, baseFont)) + 8;
+    if (!renderer.glyphIntersectsStrip(0, y - reach, renderer.getScreenWidth(), y + getRubyShift(baseline) + reach))
+      return;
+  }
   const uint16_t groups = generation ? STRIP_GROUPS : 1;
   const uint16_t groupSize = (numWords + groups - 1) / groups;
   for (uint16_t group = 0; group < groups; ++group) {

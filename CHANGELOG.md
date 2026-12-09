@@ -3,6 +3,7 @@
 ### Changed
 
 - Books no longer leave the first line of a paragraph alone at the bottom of a page, or its last line alone at the top of the next, when the paragraph is four or more lines long: the page ends one line early instead. Rule ported from Lector (diogo7dias/lector, MIT). Chapters lay out again the first time they open.
+- Anti-aliased page turns do less work: the first 80-row band of the anti-aliasing pass skips lines that cannot reach it instead of shaping every line on the page. Pages look exactly the same (CrossPoint #4652).
 
 ### Fixed
 

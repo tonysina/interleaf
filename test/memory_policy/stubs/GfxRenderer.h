@@ -23,6 +23,8 @@ class GfxRenderer {
   uint64_t textCullGeneration() const { return 0; }
   int getWriteOriginY() const { return 0; }
   int getWriteRows() const { return 480; }
+  int getScreenWidth() const { return 480; }
+  bool glyphIntersectsStrip(int, int, int, int) const { return true; }
   int getDisplayHeight() const { return 480; }
   void beginTextBounds(int*) const {}
   void endTextBounds() const {}
