@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [2026.12.7] - 2026-12-10
+
 ### Added
 
 - Favourite books: "Pin to Top" in a book's More... menu (Library and Browse Files, right after Mark as Finished) keeps the book first in the Library, under a "Pinned" heading in every sort, in the order you pinned them. On Home the book you are reading keeps the first place; pinned books come next, then the other recent books. A small bookmarked-book icon marks pinned rows. "Unpin" in the same place, or Remove from History, takes it off. Pins survive restarts and moving or renaming the book, and are never pushed out of the 18-book history. Minimal and Dashboard, which show one book, are unchanged.
