@@ -320,6 +320,8 @@ void ActivityManager::renderTaskLoop() {
       // Apply Night Mode to each activity's normal-polarity frame. SleepActivity
       // preserves it for retained pages and clears it for generated sleep screens.
       display.setInverted(SETTINGS.screenInverted != 0);
+      // Read per frame, like Night Mode, so the repaint after a change already uses the new level.
+      renderer.setUiTextDarkness(SETTINGS.uiTextDarkness);
 #if defined(CROSSINK_LANGUAGE_BENCHMARK)
       language_benchmark::beginFrame(currentActivity->name.c_str());
 #endif

@@ -313,6 +313,7 @@ void DictionaryWordSelectActivity::renderDefinitionBackground() {
   auto scope = fcm->createPrewarmScope();
   backgroundPage->render(renderer, SETTINGS.getReaderFontId(), marginLeft, marginTop, foregroundBlack);  // scan pass
   scope.endScanAndPrewarm();
+  const GfxRenderer::TextDarknessScope pageText(renderer, 0);  // book page text, not the UI level (as before)
   backgroundPage->render(renderer, SETTINGS.getReaderFontId(), marginLeft, marginTop, foregroundBlack);
 }
 
@@ -1173,7 +1174,10 @@ void DictionaryWordSelectActivity::render(RenderLock&&) {
   auto scope = fcm->createPrewarmScope();
   page->render(renderer, SETTINGS.getReaderFontId(), marginLeft, marginTop, foregroundBlack);  // scan pass
   scope.endScanAndPrewarm();
-  page->renderText(renderer, SETTINGS.getReaderFontId(), marginLeft, marginTop, foregroundBlack);
+  {
+    const GfxRenderer::TextDarknessScope pageText(renderer, 0);  // book page text, not the UI level (as before)
+    page->renderText(renderer, SETTINGS.getReaderFontId(), marginLeft, marginTop, foregroundBlack);
+  }
   ReaderRuling::drawSelectionPage(renderer, *page, SETTINGS.getReaderFontId(), marginLeft, marginTop);
   page->renderImages(renderer, SETTINGS.getReaderFontId(), marginLeft, marginTop, foregroundBlack, false);
 

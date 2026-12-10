@@ -648,6 +648,8 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
   uint8_t recentBooksView = RECENT_BOOKS_LIST;
   // UI scale (list fonts + row heights); touch boards default one step larger
   uint8_t uiScale = defaultUiScale();
+  // UI Text Darkness: Normal / Dark / Darker for all text that is not book page text
+  uint8_t uiTextDarkness = 0;
   // Sunlight fading compensation
   uint8_t fadingFix = 0;
   static bool fadingFixSupported();

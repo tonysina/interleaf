@@ -1517,6 +1517,7 @@ void setup() {
   // Apply brightness and wake policy only after the saved settings are loaded.
   Frontlight.initializeHardware();
   SETTINGS.loadFromFile();
+  renderer.setUiTextDarkness(SETTINGS.uiTextDarkness);
   Storage.installDateTimeCallback(&SETTINGS.clockUtcOffsetQ);
   APP_STATE.loadFromFile();
 #ifdef SIMULATOR

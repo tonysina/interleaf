@@ -1004,6 +1004,7 @@ STR_CALIBRATION_CORNER_HELP: "Move the Clock and Battery clear of the corner or 
 STR_RESTORE_STATS: "Restore stats"
 STR_STATS_RESTORED: "Stats restored"
 STR_TEXT_DARKNESS: "Text Darkness"
+STR_UI_TEXT_DARKNESS: "UI Text Darkness"
 STR_DARKER: "Darker"
 STR_TWO_TONE_TEXT_AA: "Two-tone Text AA"
 STR_RULED_LINES: "Ruled Lines"

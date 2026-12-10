@@ -83,7 +83,9 @@ class GfxRenderer {
   HalDisplay& display;
   RenderMode renderMode;
   uint8_t textDarkness_ = 0;
-  bool textSmear_ = false;  // B/W glyphs also take textDarkness_ as a smear (reader text, AA off)
+  bool textSmear_ = false;   // B/W glyphs also take textDarkness_ as a smear (reader text, AA off)
+  bool textScoped_ = false;  // inside a TextDarknessScope; else UI text takes uiTextDarkness_, smeared in B/W
+  uint8_t uiTextDarkness_ = 0;
   mutable bool absoluteGrayPlanes = false;
   bool scaledGlyphGrayscaleBase_ = false;
   DropCapStrikeCache* dropCapStrikes_ = nullptr;
@@ -386,8 +388,8 @@ class GfxRenderer {
   template <typename Blit>
   void forEachTextInkOffset(const RenderMode mode, Blit&& blit) const {
     blit(0, 0);
-    if (mode != BW || !textSmear_) return;
-    for (uint8_t i = 0; i < textDarkness::smearOffsetCount(textDarkness_); ++i) {
+    if (mode != BW || (textScoped_ && !textSmear_)) return;
+    for (uint8_t i = 0; i < textDarkness::smearOffsetCount(getTextDarkness()); ++i) {
       blit(textDarkness::kSmearOffsets[i].dx, textDarkness::kSmearOffsets[i].dy);
     }
   }
@@ -577,21 +579,28 @@ class GfxRenderer {
   bool supportsDirectGrayscale() const;
   bool displayDirectGrayscaleBase(HalDisplay::RefreshMode fallback = HalDisplay::HALF_REFRESH) const;
   RenderMode getRenderMode() const { return renderMode; }
-  uint8_t getTextDarkness() const { return textDarkness_; }
+  uint8_t getTextDarkness() const { return textScoped_ ? textDarkness_ : uiTextDarkness_; }
+  // UI Text Darkness: the level for all text drawn outside a TextDarknessScope (menus, Home, status bar).
+  void setUiTextDarkness(const uint8_t level) { uiTextDarkness_ = level <= 2 ? level : 0; }
 
   // Scope reader-only drawing, including all grayscale replays. Restores on
-  // every return path so menus and other activities keep their normal text.
+  // every return path so menus and other activities keep the UI Text Darkness.
   // smearBw: also smear B/W glyphs (page text drawn without anti-aliasing).
   class TextDarknessScope {
    public:
     TextDarknessScope(GfxRenderer& renderer, uint8_t level, bool smearBw = false)
-        : renderer_(renderer), previous_(renderer.textDarkness_), previousSmear_(renderer.textSmear_) {
+        : renderer_(renderer),
+          previous_(renderer.textDarkness_),
+          previousSmear_(renderer.textSmear_),
+          previousScoped_(renderer.textScoped_) {
       renderer_.textDarkness_ = level <= 2 ? level : 0;
       renderer_.textSmear_ = smearBw;
+      renderer_.textScoped_ = true;
     }
     ~TextDarknessScope() {
       renderer_.textDarkness_ = previous_;
       renderer_.textSmear_ = previousSmear_;
+      renderer_.textScoped_ = previousScoped_;
     }
     TextDarknessScope(const TextDarknessScope&) = delete;
     TextDarknessScope& operator=(const TextDarknessScope&) = delete;
@@ -600,6 +609,7 @@ class GfxRenderer {
     GfxRenderer& renderer_;
     uint8_t previous_;
     bool previousSmear_;
+    bool previousScoped_;
   };
   // Grayscale preconditioning settle pass (no-op on X4). The rect overload
   // takes the gray region in LOGICAL screen coordinates and rotates it to the

@@ -1051,12 +1051,12 @@ void GfxRenderer::drawGlyphBitmap(const uint8_t* bitmap, const int width, const 
     const auto target = glyphTarget(*this, shifted, orientation, panelWidth, panelHeight, panelWidthBytes);
 #if defined(CROSSINK_MEMORY_TEST)
     if (grayPairMsb_) {
-      glyphBitmap::drawGrayPair(bitmap, width, height, twoBit, state, target, grayPairMsb_, clip, textDarkness_);
+      glyphBitmap::drawGrayPair(bitmap, width, height, twoBit, state, target, grayPairMsb_, clip, getTextDarkness());
       return;
     }
 #endif
     glyphBitmap::draw(bitmap, width, height, twoBit, glyphPlane(mode), state, target, clip, absoluteGrayPlanes,
-                      textDarkness_);
+                      getTextDarkness());
   });
 }
 
@@ -3538,13 +3538,13 @@ int GfxRenderer::drawScaledCodepoint(int fontId, const uint32_t cp, const EpdFon
     }
     const auto target = glyphTarget(*this, frame, orientation, panelWidth, panelHeight, panelWidthBytes);
     glyphBitmap::drawScaled(bitmap, srcW, srcH, paintScale, fontData->is2Bit, glyphPlane(renderMode), pixelState,
-                            target, clip, scaledGlyphGrayscaleBase_, absoluteGrayPlanes, textDarkness_);
+                            target, clip, scaledGlyphGrayscaleBase_, absoluteGrayPlanes, getTextDarkness());
 #if defined(CROSSINK_MEMORY_TEST)
     if (grayPairMsb_) {
       auto second = target;
       second.buffer = grayPairMsb_;
       glyphBitmap::drawScaled(bitmap, srcW, srcH, paintScale, fontData->is2Bit, glyphBitmap::Plane::GrayMSB, pixelState,
-                              second, clip, scaledGlyphGrayscaleBase_, absoluteGrayPlanes, textDarkness_);
+                              second, clip, scaledGlyphGrayscaleBase_, absoluteGrayPlanes, getTextDarkness());
     }
 #endif
   });

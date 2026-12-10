@@ -189,7 +189,10 @@ void EpubReaderFootnoteSelectActivity::render(RenderLock&&) {
   }
 
   renderer.clearScreen(ReaderUtils::readerBackgroundColor());
-  page->renderText(renderer, fontId, marginLeft, marginTop, ReaderUtils::readerForegroundBlack());
+  {
+    const GfxRenderer::TextDarknessScope pageText(renderer, 0);  // book page text, not the UI level (as before)
+    page->renderText(renderer, fontId, marginLeft, marginTop, ReaderUtils::readerForegroundBlack());
+  }
   ReaderRuling::drawSelectionPage(renderer, *page, fontId, marginLeft, marginTop);
   page->renderImages(renderer, fontId, marginLeft, marginTop, ReaderUtils::readerForegroundBlack());
   drawHighlightWithSnapshot();

@@ -57,6 +57,9 @@ void forEachBaseSetting(SettingVisitor visitor, void* context) {
     }
     add(std::move(uiScale));
   }
+  add(SettingInfo::Enum(StrId::STR_UI_TEXT_DARKNESS, &CrossPointSettings::uiTextDarkness,
+                        {StrId::STR_SENSITIVITY_NORMAL, StrId::STR_DARK, StrId::STR_DARKER}, "uiTextDarkness",
+                        StrId::STR_CAT_DISPLAY));
   add(SettingInfo::Toggle(StrId::STR_LIBRARY_USE_METADATA, &CrossPointSettings::libraryUseMetadata,
                           "libraryUseMetadata", StrId::STR_CAT_DISPLAY));
   add(SettingInfo::Toggle(StrId::STR_SUNLIGHT_FADING_FIX, &CrossPointSettings::fadingFix, "fadingFix",

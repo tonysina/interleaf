@@ -591,6 +591,7 @@ bool ClipSelectionActivity::switchToPage(const int pageIdx) {
 
   const auto drawPage = [&]() {
     renderer.clearScreen(ReaderUtils::readerBackgroundColor());
+    const GfxRenderer::TextDarknessScope pageText(renderer, 0);  // book page text, not the UI level (as before)
     page->renderText(renderer, renderFontId, marginLeft, marginTop, ReaderUtils::readerForegroundBlack());
     ReaderRuling::drawSelectionPage(renderer, *page, renderFontId, marginLeft, marginTop);
     page->renderImages(renderer, renderFontId, marginLeft, marginTop, ReaderUtils::readerForegroundBlack(), false);

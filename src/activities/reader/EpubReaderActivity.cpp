@@ -8285,7 +8285,6 @@ void EpubReaderActivity::prepareCurrentSectionForRelayout(const bool preserveSta
 bool EpubReaderActivity::renderContents(std::unique_ptr<Page> page, const int fontId, const int orientedMarginTop,
                                         const int orientedMarginRight, const int orientedMarginBottom,
                                         const int orientedMarginLeft, const bool updatePanel) {
-  const GfxRenderer::TextDarknessScope darkness(renderer, SETTINGS.textDarkness);
 #if defined(ENABLE_SERIAL_LOG) && LOG_LEVEL >= 2
   // Log after presentation so serial output does not delay the first pixels.
   // The final stage includes AA rendering, upload, panel waits and history.
@@ -8423,6 +8422,7 @@ bool EpubReaderActivity::renderContents(std::unique_ptr<Page> page, const int fo
   bool imageReplayOk = true;
   const auto composeGrayscaleBuffer = [&]() {
     if (needsTextGrayscale) {
+      const GfxRenderer::TextDarknessScope ink(renderer, SETTINGS.textDarkness);
       page->renderText(renderer, fontId, orientedMarginLeft, orientedMarginTop, foregroundBlack);
     }
     if (needsImageGrayscale) {
@@ -8621,10 +8621,10 @@ bool EpubReaderActivity::renderContents(std::unique_ptr<Page> page, const int fo
     ensureGrayscaleStripScratch();
   }
   bool imageReplayFailed = false;
-  if (EpubGrayscale::runTiledGrayscalePass(renderer, *page, fontId, orientedMarginLeft, orientedMarginTop,
-                                           foregroundBlack, needsTextGrayscale, needsImageGrayscale,
-                                           grayscaleStripScratch.get(), grayscaleStripScratchSize, overlapRefresh,
-                                           &imageReplayFailed)) {
+  if (const GfxRenderer::TextDarknessScope ink(renderer, SETTINGS.textDarkness); EpubGrayscale::runTiledGrayscalePass(
+          renderer, *page, fontId, orientedMarginLeft, orientedMarginTop, foregroundBlack, needsTextGrayscale,
+          needsImageGrayscale, grayscaleStripScratch.get(), grayscaleStripScratchSize, overlapRefresh,
+          &imageReplayFailed)) {
     presentedPageUsesGrayscale = true;
     return true;
   }
@@ -9559,6 +9559,7 @@ bool EpubReaderActivity::drawCurrentPageToBuffer(const std::string& filePath, Gf
     ImageBlock::setExtractor(nullptr, nullptr, nullptr);
   }
   renderer.clearScreen(ReaderUtils::readerBackgroundColor());
+  const GfxRenderer::TextDarknessScope pageText(renderer, 0);  // book page text, not the UI level (as before)
   page->renderText(renderer, renderFontId, layout.marginLeft, layout.marginTop, ReaderUtils::readerForegroundBlack());
   ReaderRuling{SETTINGS.ruledLines, layout.marginLeft, layout.viewportWidth, layout.marginTop + layout.viewportHeight,
                SETTINGS.lineHeightPercent}

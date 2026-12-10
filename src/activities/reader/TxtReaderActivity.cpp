@@ -811,7 +811,6 @@ void TxtReaderActivity::render(RenderLock&&) {
 }
 
 void TxtReaderActivity::renderPage() {
-  const GfxRenderer::TextDarknessScope darkness(renderer, SETTINGS.textDarkness);
   const int contentWidth = viewportWidth;
 
   const ReaderRuling ruling{SETTINGS.ruledLines, cachedOrientedMarginLeft, contentWidth,
