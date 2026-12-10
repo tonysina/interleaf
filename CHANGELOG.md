@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [2026.12.9] - 2026-12-10
+
 ### Added
 
 - UI Text Darkness (Settings > Display, after UI Scale): Normal, Dark or Darker for all text that is not book page text: Home, the Library, Settings, menus and popups, button hints, headers, the reader's status bar and reader menu, and toasts. It thickens each letter the same way as the book's Text Darkness with anti-aliasing off, whatever the anti-aliasing setting. The book page keeps following Text Darkness in Settings > Reader. Normal (the default) looks exactly as before.
