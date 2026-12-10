@@ -116,6 +116,11 @@ class LibraryActivity final : public Activity {
   // Indices into the bounded recent-books history, independent of the Library index.
   uint16_t recentRows[RecentBooksStore::MAX_RECENT_BOOKS]{};
   size_t recentCount = 0;
+  // Pinned books shown above the sorted rows: in RecentlyRead the first pinnedRowCount recentRows, in index sorts
+  // their index ordinals (found by the filter pass, which then leaves them out of the sorted rows).
+  uint16_t pinnedOrdinals[RecentBooksStore::MAX_RECENT_BOOKS]{};
+  uint8_t pinnedRowCount = 0;
+  bool pinnedFilter = false;  // index sorts: pins exist, so rows come from the filter pass
   // SDK rowProvider consumes the strings before asking for the next row.
   // Reuse one row instead of retaining every title/author in the library.
   RecentBook rowScratch;
@@ -158,6 +163,7 @@ class LibraryActivity final : public Activity {
   uint16_t dateGroupForRow(int row);
   bool metadataGroupForRow(int row, std::string& out);
   bool hasActiveFilter() const;
+  bool usesFilter() const { return pinnedFilter || hasActiveFilter(); }
   void latchInput();
   void queueInput(LibraryInputBuffer::Type type, int x = -1, int y = -1);
   void handleInput(const LibraryInputBuffer::Event& input);

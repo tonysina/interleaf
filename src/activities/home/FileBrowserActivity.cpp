@@ -817,6 +817,19 @@ void FileBrowserActivity::showFileActionMenu(const std::string& entry, bool igno
           case FileBrowserAction::Rename:
             startRenameFile(fullPath, entry);
             return;
+          case FileBrowserAction::TogglePinned: {
+            bool pinned = false;
+            const bool ok = BookActions::toggleBookPinned(fullPath, getFileName(entry), pinned);
+            {
+              RenderLock lock(*this);
+              BookActions::drawToast(renderer, !ok      ? tr(STR_PIN_LIMIT_REACHED)
+                                               : pinned ? tr(STR_PINNED_TO_TOP)
+                                                        : tr(STR_UNPINNED_FROM_TOP));
+            }
+            delay(1000);
+            requestUpdate();
+            return;
+          }
           case FileBrowserAction::SendNearby:
             activityManager.goToNearbyBookSend(fullPath, false);
             return;

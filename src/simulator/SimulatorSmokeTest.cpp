@@ -8313,17 +8313,12 @@ class SimulatorSmokeTest {
           }
           if (std::getenv("CROSSINK_READING_TEST_MENU")) {
             using Action = FileBrowserAction;
-            constexpr Action order[] = {Action::ToggleCompleted,
-                                        Action::ReadingStats,
-                                        Action::SyncProgress,
-                                        Action::SendNearby,
-                                        Action::RemoveFromRecents,
-                                        Action::PinFavorite,
-                                        Action::ToggleBookStatsTracking,
-                                        Action::EpubRenderMode,
-                                        Action::ResetReaderSettings,
-                                        Action::DeleteStats,
-                                        Action::DeleteCache,
+            constexpr Action order[] = {Action::ToggleCompleted, Action::TogglePinned,
+                                        Action::ReadingStats,    Action::SyncProgress,
+                                        Action::SendNearby,      Action::RemoveFromRecents,
+                                        Action::PinFavorite,     Action::ToggleBookStatsTracking,
+                                        Action::EpubRenderMode,  Action::ResetReaderSettings,
+                                        Action::DeleteStats,     Action::DeleteCache,
                                         Action::Delete};
             for (const auto* path : {"/read/first.epub", "/read/notes.txt", "/read/book.xtc"}) {
               const auto actions = BookActions::buildBookActionItems(

@@ -333,6 +333,7 @@ void LibraryActivity::resolveRecents() {
       if (!library::matchesQuery(folded, needle)) continue;
     }
     if (SETTINGS.libraryHideFinishedBooks && BookActions::isBookCompletedForList(book.path)) continue;
+    if (book.pinned) pinnedRowCount++;  // pinned books lead the store, so they lead recentRows too
     recentRows[recentCount++] = static_cast<uint16_t>(row);
   }
 }
@@ -384,7 +385,7 @@ bool LibraryActivity::hasActiveFilter() const {
 
 int LibraryActivity::rowCount() const {
   if (sort == Sort::RecentlyRead) return static_cast<int>(recentCount);
-  if (hasActiveFilter()) return filteredCount;
+  if (usesFilter()) return pinnedRowCount + filteredCount;
   return index.bookCount();
 }
 
@@ -411,8 +412,9 @@ void LibraryActivity::loadGridProgress() {
 
 uint16_t LibraryActivity::ordinalForRow(const int row) {
   if (sort == Sort::RecentlyRead || row < 0 || row >= rowCount()) return UINT16_MAX;
-  if (hasActiveFilter()) {
-    const uint16_t sourceRow = filteredSourceRow(static_cast<uint16_t>(row));
+  if (usesFilter()) {
+    if (row < pinnedRowCount) return pinnedOrdinals[row];
+    const uint16_t sourceRow = filteredSourceRow(static_cast<uint16_t>(row - pinnedRowCount));
     return sourceRow == UINT16_MAX ? UINT16_MAX : index.ordinalForRow(filterOrder, sourceRow);
   }
   return index.ordinalForRow(indexOrder(), static_cast<uint16_t>(row));
@@ -438,7 +440,7 @@ uint16_t LibraryActivity::filteredSourceRow(const uint16_t row) const {
 bool LibraryActivity::readBook(const int row, RecentBook& book, const bool fullPath) {
   if (sort == Sort::RecentlyRead) {
     const uint16_t historyRow =
-        library::recentHistoryRow(row, RECENT_BOOKS.getCount(), recentRows, recentCount, descending);
+        library::recentHistoryRow(row, RECENT_BOOKS.getCount(), recentRows, recentCount, descending, pinnedRowCount);
     if (historyRow == UINT16_MAX) {
       LOG_ERR("LIB", "Cannot read recent book row %d", row);
       return false;
@@ -464,11 +466,19 @@ void LibraryActivity::applyFilter() {
   filterBits.reset();
   filterRanks.reset();
   filterSourceCount = 0;
+  pinnedRowCount = 0;
+  pinnedFilter = false;
   if (sort == Sort::RecentlyRead) {
     resolveRecents();
     return;
   }
-  if (!hasActiveFilter() || !index.isOpen() || index.bookCount() == 0) return;
+  const auto& recents = RECENT_BOOKS.getBooks();
+  const auto pinnedEnd =
+      std::find_if(recents.begin(), recents.end(), [](const RecentBook& book) { return !book.pinned; });
+  const auto pinCount = static_cast<size_t>(pinnedEnd - recents.begin());
+  pinnedFilter = pinCount > 0;
+  std::fill(pinnedOrdinals, pinnedOrdinals + pinCount, UINT16_MAX);
+  if (!usesFilter() || !index.isOpen() || index.bookCount() == 0) return;
   const uint16_t sourceCount = index.bookCount();
   filterOrder = indexOrder();
   filterSourceCount = sourceCount;
@@ -573,8 +583,30 @@ void LibraryActivity::applyFilter() {
       }
       if (!cachePath.empty() && BookReadingStats::load(cachePath).isCompleted) continue;
     }
+    // A pinned book is shown above the sorted rows instead of in its place. Only a file-name match reads the path.
+    const auto sameName = [&name](const RecentBook& book) {
+      return book.path.size() > name.size() && book.path[book.path.size() - name.size() - 1] == '/' &&
+             book.path.compare(book.path.size() - name.size(), name.size(), name) == 0;
+    };
+    if (pinCount > 0 && std::any_of(recents.begin(), pinnedEnd, sameName)) {
+      if (!readIndexedPath(record)) {
+        filterFailed = true;
+        filteredCount = 0;
+        break;
+      }
+      const auto pin =
+          std::find_if(recents.begin(), pinnedEnd, [&path](const RecentBook& book) { return book.path == path; });
+      if (pin != pinnedEnd) {
+        pinnedOrdinals[pin - recents.begin()] = ordinal;
+        continue;
+      }
+    }
     filterBits[row / 8] |= static_cast<uint8_t>(1u << (row % 8));
     filteredCount++;
+  }
+  if (!filterFailed) {
+    pinnedRowCount =
+        static_cast<uint8_t>(std::remove(pinnedOrdinals, pinnedOrdinals + pinCount, UINT16_MAX) - pinnedOrdinals);
   }
 }
 
@@ -1176,13 +1208,23 @@ void LibraryActivity::provideRow(void* user, const uint16_t row, fui::ListItem& 
       item.subtitle = self->subtitleScratch.c_str();
     }
   }
-  const UIIcon icon = self->isFinishedRow(row) ? UIIcon::BookCheck : UITheme::getFileIcon(self->rowScratch.path);
-  item.icon = listIconFor(icon, 32);
+  if (row < self->pinnedRowCount) {
+    item.icon = fui::bitmapFromIcon(icon_book_marked_32);  // pin marker
+  } else {
+    const UIIcon icon = self->isFinishedRow(row) ? UIIcon::BookCheck : UITheme::getFileIcon(self->rowScratch.path);
+    item.icon = listIconFor(icon, 32);
+  }
   item.actionValue = static_cast<int16_t>(row);
   if (!SETTINGS.libraryListExpanded) return;
+  // Index sorts group their rows under headings; the pinned rows above them get their own.
+  const int firstSorted = self->sort == Sort::RecentlyRead ? 0 : self->pinnedRowCount;
+  if (row < firstSorted) {
+    if (row == 0) item.sectionHeading = tr(STR_PINNED_BOOKS);
+    return;
+  }
   if (self->sort == Sort::DateAdded) {
     const uint16_t date = self->dateGroupForRow(row);
-    if (row == 0 || date != self->dateGroupForRow(row - 1)) {
+    if (row == firstSorted || date != self->dateGroupForRow(row - 1)) {
       if (date == 0) {
         self->groupHeading = "?";
       } else {
@@ -1200,7 +1242,7 @@ void LibraryActivity::provideRow(void* user, const uint16_t row, fui::ListItem& 
   } else if (self->sort == Sort::Series || self->sort == Sort::Genre) {
     if (self->metadataGroupForRow(row, self->groupHeading)) {
       library::foldInto(self->groupHeading, self->groupKeyScratch);
-      if (row == 0 || !self->metadataGroupForRow(row - 1, self->previousGroupScratch)) {
+      if (row == firstSorted || !self->metadataGroupForRow(row - 1, self->previousGroupScratch)) {
         item.sectionHeading = self->groupHeading.c_str();
       } else {
         library::foldInto(self->previousGroupScratch, self->previousGroupKeyScratch);
@@ -1209,7 +1251,7 @@ void LibraryActivity::provideRow(void* user, const uint16_t row, fui::ListItem& 
     }
   } else if (self->sort != Sort::RecentlyRead) {
     const uint32_t initial = self->groupForRow(row);
-    if (row == 0 || initial != self->groupForRow(row - 1)) {
+    if (row == firstSorted || initial != self->groupForRow(row - 1)) {
       self->groupHeading.clear();
       utf8AppendCodepoint(initial ? (initial >= 'a' && initial <= 'z' ? initial - 'a' + 'A' : initial) : '#',
                           self->groupHeading);
@@ -1409,7 +1451,8 @@ void LibraryActivity::buildListScreen(UiApp::ScreenType& screen) {
     const auto& books = RECENT_BOOKS.getBooks();
     const int end = std::min<int>(props.count, props.topIndex + listNav.inputPageRows());
     for (int row = props.topIndex; row < end; ++row) {
-      const auto slot = library::recentHistoryRow(row, books.size(), recentRows, recentCount, descending);
+      const auto slot =
+          library::recentHistoryRow(row, books.size(), recentRows, recentCount, descending, pinnedRowCount);
       if (slot == UINT16_MAX) continue;
       const auto& path = books[slot].path;
       if (UITheme::getFileIcon(path) != UIIcon::Book) continue;
@@ -1782,6 +1825,16 @@ void LibraryActivity::showBookActionMenu(const size_t bookIndex, const bool igno
                                 reloadAfterBookAction();
                               });
                    return;
+                 case FileBrowserAction::TogglePinned: {
+                   bool pinned = false;
+                   const bool ok = BookActions::toggleBookPinned(book.path, book.title, pinned);
+                   BookActions::drawToast(renderer, !ok      ? tr(STR_PIN_LIMIT_REACHED)
+                                                    : pinned ? tr(STR_PINNED_TO_TOP)
+                                                             : tr(STR_UNPINNED_FROM_TOP));
+                   delay(1000);
+                   reloadAfterBookAction();
+                   return;
+                 }
                  case FileBrowserAction::ToggleCompleted: {
                    bool completed = false;
                    if (BookActions::toggleBookCompleted(book.path, book.title, completed)) {

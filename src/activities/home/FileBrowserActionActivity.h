@@ -34,7 +34,8 @@ enum class FileBrowserAction : int {
   UploadFolderProgress = 21,
   SyncProgress = 22,
   // 23-26 were the Notes Keyboard tab menu (now front buttons 2/3).
-  NoteSelect = 27,  // Notes tab note menu: enter selection mode (Delete reuses the value above)
+  NoteSelect = 27,    // Notes tab note menu: enter selection mode (Delete reuses the value above)
+  TogglePinned = 28,  // Book: Pin to Top / Unpin (Library and Home order)
 };
 
 class FileBrowserActionActivity final : public Activity {

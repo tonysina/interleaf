@@ -62,3 +62,15 @@ TEST(LibraryRecentOrder, EmptyAndOutOfRangeRowsAreRejected) {
   EXPECT_EQ(library::recentHistoryRow(0, 1, recents, 2, true), UINT16_MAX);
   EXPECT_EQ(library::recentHistoryRow(0, 2, recents, 2, true), UINT16_MAX);
 }
+
+TEST(LibraryRecentOrder, PinnedRowsStayFirstInBothDirections) {
+  const uint16_t recents[]{4, 1, 3, 0, 2};  // 4 and 1 pinned
+  std::vector<uint16_t> down, up;
+  for (uint16_t row = 0; row < 5; ++row) {
+    down.push_back(library::recentHistoryRow(row, 5, recents, 5, true, 2));
+    up.push_back(library::recentHistoryRow(row, 5, recents, 5, false, 2));
+  }
+  EXPECT_EQ(down, (std::vector<uint16_t>{4, 1, 3, 0, 2}));
+  EXPECT_EQ(up, (std::vector<uint16_t>{4, 1, 2, 0, 3}));
+  EXPECT_EQ(library::recentHistoryRow(0, 5, recents, 2, false, 3), UINT16_MAX);
+}

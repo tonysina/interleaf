@@ -22,9 +22,15 @@ void refreshEpubCoverPath(RecentBook& book) {
     book.coverBmpPath = Epub(book.path, "/.crosspoint").getThumbBmpPath();
   }
 }
+
+// Pinned entries are a prefix of the list, so this is also where the next pin or recent goes.
+std::vector<RecentBook>::iterator firstUnpinned(std::vector<RecentBook>& books) {
+  return std::find_if(books.begin(), books.end(), [](const RecentBook& book) { return !book.pinned; });
+}
 }  // namespace
 
 void RecentBooksStore::toJson(JsonDocument& doc) const {
+  if (!lastOpenedPath.empty()) doc["lastOpened"] = lastOpenedPath;
   JsonArray arr = doc["books"].to<JsonArray>();
   for (const auto& book : recentBooks) {
     JsonObject obj = arr.add<JsonObject>();
@@ -33,6 +39,7 @@ void RecentBooksStore::toJson(JsonDocument& doc) const {
     obj["author"] = book.author;
     obj["coverBmpPath"] = book.coverBmpPath;
     obj["coverState"] = static_cast<uint8_t>(book.coverState);
+    if (book.pinned) obj["pinned"] = true;
   }
 }
 
@@ -40,6 +47,7 @@ bool RecentBooksStore::fromJson(JsonVariantConst doc) {
   // Tolerate a missing/invalid 'books' key (treat as empty list); only a
   // JSON parse error is fatal. A null JsonArray iterates zero times.
   recentBooks.clear();
+  lastOpenedPath = doc["lastOpened"] | "";
   JsonArrayConst arr = doc["books"].as<JsonArrayConst>();
   recentBooks.reserve(std::min(arr.size(), static_cast<size_t>(MAX_RECENT_BOOKS)));
   for (JsonObjectConst obj : arr) {
@@ -53,9 +61,12 @@ bool RecentBooksStore::fromJson(JsonVariantConst doc) {
     if (storedCoverState == static_cast<int>(RecentBook::CoverState::Missing)) {
       book.coverState = RecentBook::CoverState::Missing;
     }
+    book.pinned = obj["pinned"] | false;
     refreshEpubCoverPath(book);
     recentBooks.push_back(book);
   }
+  // Files without "pinned" (before favourites) load unchanged; a hand-edited file still gets pins first.
+  std::stable_partition(recentBooks.begin(), recentBooks.end(), [](const RecentBook& book) { return book.pinned; });
 
   return true;
 }
@@ -74,7 +85,8 @@ void RecentBooksStore::addOrUpdateBook(const std::string& path, const std::strin
   // No-op write suppression adapted from Sichroteph/YACP commit
   // 20af8aee8d3e1d560456753b08d1f52e5488621f (MIT), preserving CrossInk's
   // cover-state metadata.
-  bool changed = pruneMissing();
+  bool changed = pruneMissing() || lastOpenedPath != path;
+  lastOpenedPath = path;
 
   // Remove existing entry if present
   auto it =
@@ -86,15 +98,15 @@ void RecentBooksStore::addOrUpdateBook(const std::string& path, const std::strin
     it->author = author;
     it->coverBmpPath = coverBmpPath;
     it->coverState = coverState;
-    if (it != recentBooks.begin()) {
-      RecentBook book = std::move(*it);
-      recentBooks.erase(it);
-      recentBooks.insert(recentBooks.begin(), std::move(book));
+    const auto slot = firstUnpinned(recentBooks);
+    if (!it->pinned && it != slot) {
+      std::rotate(slot, it, it + 1);
       changed = true;
     }
   } else {
-    recentBooks.insert(recentBooks.begin(), {path, title, author, coverBmpPath, coverState});
+    recentBooks.insert(firstUnpinned(recentBooks), {path, title, author, coverBmpPath, coverState});
     changed = true;
+    // The back is the oldest unpinned entry (the new one itself when every other slot is pinned).
     if (recentBooks.size() > MAX_RECENT_BOOKS) {
       recentBooks.resize(MAX_RECENT_BOOKS);
     }
@@ -139,6 +151,56 @@ bool RecentBooksStore::removeByPath(const std::string& path) {
   return true;
 }
 
+bool RecentBooksStore::pin(const RecentBook& book) {
+  ensureLoaded();
+
+  auto it = std::find_if(recentBooks.begin(), recentBooks.end(),
+                         [&book](const RecentBook& entry) { return entry.path == book.path; });
+  if (it != recentBooks.end() && it->pinned) return true;
+  const auto slot = firstUnpinned(recentBooks);
+  if (it == recentBooks.end()) {
+    if (slot == recentBooks.end() && recentBooks.size() >= MAX_RECENT_BOOKS) return false;
+    it = recentBooks.insert(slot, book);
+    it->pinned = true;
+    // Fewer than MAX entries were pinned, so the back is unpinned.
+    if (recentBooks.size() > MAX_RECENT_BOOKS) recentBooks.pop_back();
+  } else {
+    std::rotate(slot, it, it + 1);
+    slot->pinned = true;
+  }
+  if (!saveToFile()) LOG_ERR("RBS", "Failed to persist pin: %s", book.path.c_str());
+  return true;
+}
+
+bool RecentBooksStore::unpin(const std::string& path) {
+  ensureLoaded();
+
+  const auto it = std::find_if(recentBooks.begin(), recentBooks.end(),
+                               [&path](const RecentBook& book) { return book.path == path; });
+  if (it == recentBooks.end() || !it->pinned) return false;
+  const auto slot = firstUnpinned(recentBooks);
+  it->pinned = false;
+  std::rotate(it, it + 1, slot);
+  if (!saveToFile()) LOG_ERR("RBS", "Failed to persist unpin: %s", path.c_str());
+  return true;
+}
+
+int RecentBooksStore::mostRecentIndex() const {
+  const auto& books = getBooks();
+  if (books.empty()) return -1;
+  auto it =
+      std::find_if(books.begin(), books.end(), [this](const RecentBook& book) { return book.path == lastOpenedPath; });
+  if (it == books.end())
+    it = std::find_if(books.begin(), books.end(), [](const RecentBook& book) { return !book.pinned; });
+  return it == books.end() ? 0 : static_cast<int>(it - books.begin());
+}
+
+bool RecentBooksStore::isPinned(const std::string& path) const {
+  const auto& books = getBooks();
+  return std::any_of(books.begin(), books.end(),
+                     [&path](const RecentBook& book) { return book.pinned && book.path == path; });
+}
+
 bool RecentBooksStore::updatePath(const std::string& oldPath, const std::string& newPath,
                                   const std::string& oldCachePath, const std::string& newCachePath) {
   ensureLoaded();
@@ -149,12 +211,15 @@ bool RecentBooksStore::updatePath(const std::string& oldPath, const std::string&
     return true;
   }
   const RecentBook original = *it;
+  const bool wasLastOpened = lastOpenedPath == oldPath;
+  if (wasLastOpened) lastOpenedPath = newPath;
   it->path = newPath;
   if (!oldCachePath.empty() && !it->coverBmpPath.empty() && it->coverBmpPath.rfind(oldCachePath, 0) == 0) {
     it->coverBmpPath = newCachePath + it->coverBmpPath.substr(oldCachePath.size());
   }
   if (!saveToFile()) {
     *it = original;
+    if (wasLastOpened) lastOpenedPath = oldPath;
     LOG_ERR("RBS", "Failed to persist recent book path update: %s -> %s", oldPath.c_str(), newPath.c_str());
     return false;
   }

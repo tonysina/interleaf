@@ -14,6 +14,8 @@ struct RecentBook {
   std::string author;
   std::string coverBmpPath;
   CoverState coverState = CoverState::Unknown;
+  // Pinned entries come first in the list, in pin order, and are never evicted.
+  bool pinned = false;
 
   bool operator==(const RecentBook& other) const { return path == other.path; }
 };
@@ -21,6 +23,8 @@ struct RecentBook {
 class RecentBooksStore : public PersistableStore<RecentBooksStore> {
  private:
   std::vector<RecentBook> recentBooks;
+  // The book opened last. Opening a pinned book does not move it, so the list order alone cannot tell.
+  std::string lastOpenedPath;
 
   RecentBooksStore() = default;
   ~RecentBooksStore() = default;
@@ -37,8 +41,8 @@ class RecentBooksStore : public PersistableStore<RecentBooksStore> {
   bool saveToFile() const;
   bool loadFromFile();
 
-  // Add a new book to the front, or refresh an existing entry and promote it
-  // to the front.
+  // Add a new book after the pinned books, or refresh an existing entry and promote it
+  // there. Pinned entries keep their place. Past the cap the oldest unpinned entry goes.
   void addOrUpdateBook(const std::string& path, const std::string& title, const std::string& author,
                        const std::string& coverBmpPath,
                        RecentBook::CoverState coverState = RecentBook::CoverState::Unknown);
@@ -60,6 +64,22 @@ class RecentBooksStore : public PersistableStore<RecentBooksStore> {
   [[nodiscard]] bool updatePath(const std::string& oldPath, const std::string& newPath, const std::string& oldCachePath,
                                 const std::string& newCachePath);
 
+  // Pin a book after the books already pinned, adding it if it is not in the list.
+  // Returns false (nothing changes) when every slot is pinned. A failed save is logged.
+  [[nodiscard]] bool pin(const RecentBook& book);
+  // Unpin a book; it becomes the most recent unpinned entry. False if it was not pinned.
+  [[nodiscard]] bool unpin(const std::string& path);
+  bool isPinned(const std::string& path) const;
+
+  // Index of the book opened last (the Continue Reading book), or -1 when the list is empty. Without a
+  // remembered path (older files, or that book was removed) it is the newest unpinned entry.
+  int mostRecentIndex() const;
+  // Home order: slot 0 is the most recent book, then the list order (pins, then recents) without it.
+  // Returns the list index for Home slot n.
+  static size_t homeIndex(const size_t slot, const size_t mostRecent) {
+    return slot == 0 ? mostRecent : (slot <= mostRecent ? slot - 1 : slot);
+  }
+
   // True if the book's backing file is no longer present on the SD card.
   static bool isMissing(const RecentBook& book);
 
@@ -67,7 +87,7 @@ class RecentBooksStore : public PersistableStore<RecentBooksStore> {
   // Returns true if any entry was removed. Does not persist — caller decides.
   bool pruneMissing();
 
-  // Get the list of recent books (most recent first)
+  // Get the list of recent books: pinned books in pin order, then the rest most recent first
   const std::vector<RecentBook>& getBooks() const {
     ensureLoaded();
     return recentBooks;

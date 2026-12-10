@@ -518,13 +518,15 @@ void HomeActivity::loadRecentBooks(int maxBooks) {
   const auto& books = RECENT_BOOKS.getBooks();
   recentBooks.reserve(coverGridUi ? maxBooks : std::min(static_cast<int>(books.size()), maxBooks));
 
-  for (const RecentBook& storedBook : books) {
+  // The Continue Reading book keeps slot 0 even when pinned; pinned books follow, then the other recents.
+  const int mostRecent = RECENT_BOOKS.mostRecentIndex();
+  for (size_t slot = 0; slot < books.size(); ++slot) {
     // Limit to maximum number of recent books
     if (recentBooks.size() >= maxBooks) {
       break;
     }
 
-    RecentBook book = storedBook;
+    RecentBook book = books[RecentBooksStore::homeIndex(slot, static_cast<size_t>(mostRecent))];
     if (RecentBooksStore::isMissing(book)) {
       continue;
     }

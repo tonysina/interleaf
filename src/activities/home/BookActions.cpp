@@ -60,13 +60,17 @@ std::vector<FileBrowserActionActivity::MenuItem> buildBookActionItems(
     const std::string& fullPath, const bool includeRemoveFromRecents,
     const std::optional<FileBrowserActionActivity::MenuItem> sleepImageAction) {
   std::vector<FileBrowserActionActivity::MenuItem> items;
-  items.reserve(11);
+  items.reserve(12);
   const bool hasStats = hasReadingStats(fullPath);
   const bool tracksStats = hasStats && SETTINGS.shouldTrackReadingStats();
   const bool bookStatsEnabled = tracksStats && isBookStatsTrackingEnabled(fullPath);
   if (hasStats) {
     items.push_back({FileBrowserAction::ToggleCompleted,
                      isBookCompleted(fullPath) ? StrId::STR_MARK_UNFINISHED : StrId::STR_MARK_FINISHED});
+  }
+  if (isBookFile(fullPath)) {
+    items.push_back({FileBrowserAction::TogglePinned,
+                     RECENT_BOOKS.isPinned(fullPath) ? StrId::STR_UNPIN_FROM_TOP : StrId::STR_PIN_TO_TOP});
   }
   if (bookStatsEnabled) items.push_back({FileBrowserAction::ReadingStats, StrId::STR_READING_STATS});
   if (hasStats) items.push_back({FileBrowserAction::SyncProgress, StrId::STR_SYNC_BOOK});
@@ -355,6 +359,17 @@ bool toggleBookCompleted(const std::string& fullPath, const std::string& display
   }
 
   return true;
+}
+
+bool toggleBookPinned(const std::string& fullPath, const std::string& displayName, bool& pinned) {
+  if (RECENT_BOOKS.unpin(fullPath)) {
+    pinned = false;
+    return true;
+  }
+  RecentBook book = RECENT_BOOKS.getDataFromBook(fullPath);
+  if (book.title.empty()) book.title = displayName;
+  pinned = RECENT_BOOKS.pin(book);
+  return pinned;
 }
 
 void drawToast(const GfxRenderer& renderer, const char* msg, const char* detail) {

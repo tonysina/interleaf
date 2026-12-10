@@ -89,7 +89,7 @@ class HalStorage {
 
   String readFile(const char* path) const {
     const auto file = files.find(path);
-    return file == files.end() ? String() : String(file->second.c_str());
+    return file == files.end() ? String() : String(file->second);  // keeps binary NUL bytes
   }
 
   bool readFileToString(const char*, const std::string& path, size_t cap, std::string& out) {
