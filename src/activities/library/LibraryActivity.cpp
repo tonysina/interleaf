@@ -20,11 +20,14 @@
 #include <cstdlib>
 #include <functional>
 
+#include "BookmarkStore.h"
+#include "ClippingStore.h"
 #include "CrossPointState.h"
 #include "FilenameFontSystem.h"
 #include "activities/home/BookActions.h"
 #include "activities/home/FileBrowserActionActivity.h"
 #include "activities/home/RecentBookProgress.h"
+#include "activities/home/SavedItemsHomeActivity.h"
 #include "activities/library/LibrarySettingsActivity.h"
 #include "activities/reader/BookReadingStats.h"
 #include "activities/reader/EpubReaderActivity.h"
@@ -114,6 +117,7 @@ void LibraryActivity::onEnter() {
     app.setDevice(uiTarget.deviceContext());
     if (RECENT_BOOKS.pruneMissing()) RECENT_BOOKS.saveToFile();
     applySharedUiTheme(app, uiTarget);
+    refreshSavedItems();
     seriesScratch.reserve(128);
     genreScratch.reserve(128);
     subtitleScratch.reserve(448);
@@ -150,8 +154,8 @@ void LibraryActivity::onEnter() {
     initialScanPending = false;
     resetViewport();
     if (restoreSyncReturn && rowCount() > 0) {
-      selection = std::clamp<int>(resume.selectedIndex, CONTROL_COUNT, CONTROL_COUNT + rowCount() - 1);
-      topIndex = std::clamp<int>(resume.scrollPosition, 0, rowCount() - 1);
+      selection = std::clamp<int>(resume.selectedIndex, CONTROL_COUNT, CONTROL_COUNT + listCount() - 1);
+      topIndex = std::clamp<int>(resume.scrollPosition, 0, listCount() - 1);
       listNav.selected = selection - CONTROL_COUNT;
       listNav.top = topIndex;
       // Touch lists hide selection, so reset()'s first-build follow would
@@ -387,6 +391,25 @@ int LibraryActivity::rowCount() const {
   if (sort == Sort::RecentlyRead) return static_cast<int>(recentCount);
   if (usesFilter()) return pinnedRowCount + filteredCount;
   return index.bookCount();
+}
+
+int LibraryActivity::savedRows() const {
+  // shortcut: no saved-items cell in the cover grid or in search results; add one if grid users need it there.
+  return (savedBookmarks || savedClippings) && query.empty() && !gridEnabled() && rowCount() > 0 ? 1 : 0;
+}
+
+void LibraryActivity::refreshSavedItems() {
+  // Directory checks only, as Home did: no file is parsed.
+  savedBookmarks = BookmarkStore::hasAnyBookmarks();
+  savedClippings = ClippingStore::hasAnyClippings();
+}
+
+void LibraryActivity::openSavedItems() {
+  openDialog(makeUniqueNoThrow<SavedItemsHomeActivity>(renderer, mappedInput), [this](const ActivityResult&) {
+    // Items deleted there can empty the store and hide the row.
+    refreshSavedItems();
+    reloadAfterBookAction();
+  });
 }
 
 bool LibraryActivity::gridEnabled() const {
@@ -628,10 +651,10 @@ void LibraryActivity::resetViewport() {
 void LibraryActivity::reloadAfterBookAction() {
   swipeDelete.close();
   refreshIndexIfNeeded(true);
-  selection = rowCount() ? std::min(selection, CONTROL_COUNT + rowCount() - 1) : SORT_CONTROL;
+  selection = rowCount() ? std::min(selection, CONTROL_COUNT + listCount() - 1) : SORT_CONTROL;
   listNav.selected = selection - CONTROL_COUNT;
   listNav.top = topIndex;
-  listNav.follow(rowCount());
+  listNav.follow(listCount());
   topIndex = listNav.top;
   gridPageStart = ((selection - CONTROL_COUNT) / GRID_PAGE_SIZE) * GRID_PAGE_SIZE;
   loadedGridPageStart = -1;
@@ -772,9 +795,10 @@ void LibraryActivity::activateControl(const int control) {
 
 void LibraryActivity::onDeleteEvent(const fui::ActionEvent& event, void* user) {
   auto* self = static_cast<LibraryActivity*>(user);
-  if (event.value < 0 || event.value != self->swipeDelete.index || event.value >= self->rowCount()) return;
+  if (event.value < self->savedRows() || event.value != self->swipeDelete.index || event.value >= self->listCount())
+    return;
   RecentBook book;
-  if (!self->readBook(event.value, book)) return;
+  if (!self->readBook(self->bookRow(event.value), book)) return;
   self->swipeDelete.close();
   self->app.clearTapFlash();
   self->selection = event.value + CONTROL_COUNT;
@@ -783,13 +807,17 @@ void LibraryActivity::onDeleteEvent(const fui::ActionEvent& event, void* user) {
 
 void LibraryActivity::onRowEvent(const fui::ActionEvent& event, void* user) {
   auto* self = static_cast<LibraryActivity*>(user);
-  if (event.value < 0 || event.value >= self->rowCount()) return;
+  if (event.value < 0 || event.value >= self->listCount()) return;
   self->selection = event.value + CONTROL_COUNT;
   self->showSelection = false;
-  if (event.longPress)
-    self->showBookActionMenu(event.value);
-  else
-    self->openBook(event.value);
+  const int book = self->bookRow(event.value);
+  if (book < 0) {
+    if (!event.longPress) self->openSavedItems();
+  } else if (event.longPress) {
+    self->showBookActionMenu(book);
+  } else {
+    self->openBook(book);
+  }
 }
 
 void LibraryActivity::onControlEvent(const fui::ActionEvent& event, void* user) {
@@ -957,10 +985,10 @@ void LibraryActivity::handleInput(const LibraryInputBuffer::Event& input) {
   if (input.type == Type::ConfirmLongPress) {
     pendingInput.clear();
     ignoreConfirmRelease = mappedInput.isPressed(MappedInputManager::Button::Confirm);
-    if (selection >= CONTROL_COUNT && rowCount() > 0)
-      showBookActionMenu(selection - CONTROL_COUNT, ignoreConfirmRelease);
-    else
+    if (selection < CONTROL_COUNT)
       activateControl(selection);
+    else if (rowCount() > 0 && bookRow(selection - CONTROL_COUNT) >= 0)
+      showBookActionMenu(bookRow(selection - CONTROL_COUNT), ignoreConfirmRelease);
     return;
   }
   if (uiReady &&
@@ -986,8 +1014,10 @@ void LibraryActivity::handleInput(const LibraryInputBuffer::Event& input) {
     pendingInput.clear();
     if (selection < CONTROL_COUNT)
       activateControl(selection);
+    else if (rowCount() > 0 && bookRow(selection - CONTROL_COUNT) < 0)
+      openSavedItems();
     else if (rowCount() > 0)
-      openBook(selection - CONTROL_COUNT);
+      openBook(bookRow(selection - CONTROL_COUNT));
     return;
   }
   if (input.type == Type::BackRelease) {
@@ -1029,8 +1059,8 @@ void LibraryActivity::handleInput(const LibraryInputBuffer::Event& input) {
     } else {
       recentBadgeWork.reset();
       listNav.top = topIndex;
-      const int page = listNav.pageRowsFor(rowCount());
-      listNav.scrollBy(swipe == MappedInputManager::SwipeDir::Up ? page : -page, rowCount());
+      const int page = listNav.pageRowsFor(listCount());
+      listNav.scrollBy(swipe == MappedInputManager::SwipeDir::Up ? page : -page, listCount());
       topIndex = listNav.top;
     }
     requestUpdate();
@@ -1042,12 +1072,12 @@ void LibraryActivity::handleInput(const LibraryInputBuffer::Event& input) {
     if (input.type == Type::LeftRelease) return;
     if (selection < CONTROL_COUNT) {
       openMenu();
-    } else {
-      showBookActionMenu(selection - CONTROL_COUNT);
+    } else if (bookRow(selection - CONTROL_COUNT) >= 0) {
+      showBookActionMenu(bookRow(selection - CONTROL_COUNT));
     }
     return;
   }
-  const int count = rowCount() + CONTROL_COUNT;
+  const int count = listCount() + CONTROL_COUNT;
   const auto move = [this](const int next) {
     recentBadgeWork.reset();
     swipeDelete.close();
@@ -1071,7 +1101,7 @@ void LibraryActivity::handleInput(const LibraryInputBuffer::Event& input) {
     } else if (selection >= CONTROL_COUNT) {
       listNav.selected = selection - CONTROL_COUNT;
       listNav.top = topIndex;
-      listNav.follow(rowCount());
+      listNav.follow(listCount());
       topIndex = listNav.top;
     }
     requestUpdate();
@@ -1079,12 +1109,12 @@ void LibraryActivity::handleInput(const LibraryInputBuffer::Event& input) {
   if (mappedInput.hasTouchHardware()) {
     if (input.type == Type::Next) move(ButtonNavigator::nextIndex(selection, count));
     if (input.type == Type::Previous) move(ButtonNavigator::previousIndex(selection, count));
-    const int page = gridEnabled() ? GRID_PAGE_SIZE : listNav.pageRowsFor(rowCount());
+    const int page = gridEnabled() ? GRID_PAGE_SIZE : listNav.pageRowsFor(listCount());
     if (input.type == Type::NextPage) move(ButtonNavigator::nextPageIndex(selection, count, page));
     if (input.type == Type::PreviousPage) move(ButtonNavigator::previousPageIndex(selection, count, page));
   } else {
-    // The rocker walks a ring: the Sort row (position 0), then the books. A hold pages through the books.
-    const int bookCount = rowCount();
+    // The rocker walks a ring: the Sort row (position 0), then the list rows. A hold pages through them.
+    const int bookCount = listCount();
     const int pos = selection < CONTROL_COUNT ? 0 : selection - CONTROL_COUNT + 1;
     const auto moveTo = [&](const int next) { move(next == 0 ? SORT_CONTROL : CONTROL_COUNT + next - 1); };
     const bool onBook = pos > 0;
@@ -1175,8 +1205,17 @@ void LibraryActivity::listScreen(UiApp::ScreenType& screen, void* user) {
   static_cast<LibraryActivity*>(user)->buildListScreen(screen);
 }
 
-void LibraryActivity::provideRow(void* user, const uint16_t row, fui::ListItem& item) {
+void LibraryActivity::provideRow(void* user, const uint16_t listRow, fui::ListItem& item) {
   auto* self = static_cast<LibraryActivity*>(user);
+  item.actionValue = static_cast<int16_t>(listRow);
+  const int row = self->bookRow(listRow);
+  if (row < 0) {
+    item.label = self->savedBookmarks && self->savedClippings ? tr(STR_BOOKMARKS_AND_CLIPPINGS)
+                 : self->savedClippings                       ? tr(STR_CLIPPINGS)
+                                                              : tr(STR_BOOKMARKS);
+    item.icon = fui::bitmapFromIcon(icon_bookmark_32);
+    return;
+  }
   if (!self->readBook(row, self->rowScratch, false)) {
     item.label = tr(STR_LIBRARY_UNAVAILABLE);
     item.enabled = false;
@@ -1214,7 +1253,6 @@ void LibraryActivity::provideRow(void* user, const uint16_t row, fui::ListItem& 
     const UIIcon icon = self->isFinishedRow(row) ? UIIcon::BookCheck : UITheme::getFileIcon(self->rowScratch.path);
     item.icon = listIconFor(icon, 32);
   }
-  item.actionValue = static_cast<int16_t>(row);
   if (!SETTINGS.libraryListExpanded) return;
   // Index sorts group their rows under headings; the pinned rows above them get their own.
   const int firstSorted = self->sort == Sort::RecentlyRead ? 0 : self->pinnedRowCount;
@@ -1421,7 +1459,7 @@ void LibraryActivity::buildListScreen(UiApp::ScreenType& screen) {
   fui::ListProps props;
   props.rowProvider = &LibraryActivity::provideRow;
   props.rowProviderCtx = this;
-  props.count = static_cast<uint16_t>(rowCount());
+  props.count = static_cast<uint16_t>(listCount());
   props.selectedIndex = showSelection ? static_cast<int16_t>(selection - CONTROL_COUNT) : -1;
   const auto reveal = swipeDelete.reveal(ACTION_DELETE);
   props.reveal = &reveal;
@@ -1438,7 +1476,7 @@ void LibraryActivity::buildListScreen(UiApp::ScreenType& screen) {
   props.subtitleText.maxLines = 3;
   listNav.selected = showSelection ? selection - CONTROL_COUNT : -1;
   listNav.top = topIndex;
-  listNav.syncToProps(screen.body(), props.rowHeight, props.rowGap, rowCount(), props);
+  listNav.syncToProps(screen.body(), props.rowHeight, props.rowGap, listCount(), props);
   topIndex = listNav.top;
   {
     FilenameUiFontScope fonts(uiTarget, renderer);
@@ -1450,7 +1488,7 @@ void LibraryActivity::buildListScreen(UiApp::ScreenType& screen) {
     static_assert(RecentBooksStore::MAX_RECENT_BOOKS <= RecentBadgeWork::CAPACITY);
     const auto& books = RECENT_BOOKS.getBooks();
     const int end = std::min<int>(props.count, props.topIndex + listNav.inputPageRows());
-    for (int row = props.topIndex; row < end; ++row) {
+    for (int row = std::max(0, bookRow(props.topIndex)); row < bookRow(end); ++row) {
       const auto slot =
           library::recentHistoryRow(row, books.size(), recentRows, recentCount, descending, pinnedRowCount);
       if (slot == UINT16_MAX) continue;
@@ -1652,10 +1690,11 @@ void LibraryActivity::render(RenderLock&&) {
   if (actionPopup.processRender(renderer, mappedInput)) return;
   const bool touch = mappedInput.hasTouchHardware();
   const bool onBook = selection >= CONTROL_COUNT;
-  // Buttons only: 2 the row's main action, 3 blank, 4 More...
+  // Buttons only: 2 the row's main action, 3 blank, 4 More... (none on the saved-items row: it has no other action)
   const char* confirmLabel = !onBook ? (touch ? tr(STR_SELECT) : tr(STR_SORT)) : tr(STR_OPEN);
+  const bool hasMore = !touch && (!onBook || bookRow(selection - CONTROL_COUNT) >= 0);
   const auto labels = mappedInput.mapLabels(mappedInput.withBackArrow(query.empty() ? tr(STR_HOME) : tr(STR_BACK)),
-                                            confirmLabel, nullptr, touch ? nullptr : tr(STR_MORE_MENU));
+                                            confirmLabel, nullptr, hasMore ? tr(STR_MORE_MENU) : nullptr);
   GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
   char footer[32];
   snprintf(footer, sizeof(footer), tr(STR_LIBRARY_FILES_COUNT), static_cast<unsigned>(rowCount()));

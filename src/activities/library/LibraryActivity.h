@@ -36,10 +36,10 @@ class LibraryActivity final : public Activity {
   uint8_t simulatorSort() const { return static_cast<uint8_t>(sort); }
   bool simulatorDescending() const { return descending; }
   void simulatorSelectRow(int row) {
-    selection = CONTROL_COUNT + row;
+    selection = CONTROL_COUNT + savedRows() + row;  // a book row
     reloadAfterBookAction();
   }
-  void simulatorOpenContextMenu() { showBookActionMenu(selection - CONTROL_COUNT); }
+  void simulatorOpenContextMenu() { showBookActionMenu(bookRow(selection - CONTROL_COUNT)); }
   bool simulatorReadBook(int row, RecentBook& book) { return readBook(row, book); }
   void simulatorSetView(uint8_t method, bool reverse, const std::string& search = "") {
     sort = static_cast<Sort>(method);
@@ -49,6 +49,7 @@ class LibraryActivity final : public Activity {
     resetViewport();
   }
   void simulatorRefresh() { refreshLibrary(); }
+  void simulatorOpenSavedItems() { openSavedItems(); }
 #endif
 
  private:
@@ -121,6 +122,9 @@ class LibraryActivity final : public Activity {
   uint16_t pinnedOrdinals[RecentBooksStore::MAX_RECENT_BOOKS]{};
   uint8_t pinnedRowCount = 0;
   bool pinnedFilter = false;  // index sorts: pins exist, so rows come from the filter pass
+  // Bookmarks and clippings on the card: list row 0 opens them (list view only), above the pins and books.
+  bool savedBookmarks = false;
+  bool savedClippings = false;
   // SDK rowProvider consumes the strings before asking for the next row.
   // Reuse one row instead of retaining every title/author in the library.
   RecentBook rowScratch;
@@ -155,7 +159,13 @@ class LibraryActivity final : public Activity {
   void buildSortHeader(UiApp::ScreenType& screen);
   const char* sortLabel() const;
   library::SortOrder indexOrder() const;
-  int rowCount() const;
+  int rowCount() const;  // book rows
+  // List rows = the saved-items row (0 or 1) + the book rows; selection - CONTROL_COUNT is a list row.
+  int savedRows() const;
+  int listCount() const { return savedRows() + rowCount(); }
+  int bookRow(int listRow) const { return listRow - savedRows(); }
+  void refreshSavedItems();
+  void openSavedItems();
   uint16_t ordinalForRow(int row);
   uint16_t filteredSourceRow(uint16_t row) const;
   bool readBook(int row, RecentBook& book, bool fullPath = true);

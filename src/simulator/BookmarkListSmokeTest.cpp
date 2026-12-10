@@ -18,8 +18,8 @@
 #include "RecentBooksStore.h"
 #include "activities/ActivityManager.h"
 #include "activities/home/BookActions.h"
-#include "activities/home/HomeActivity.h"
 #include "activities/home/SavedItemsHomeActivity.h"
+#include "activities/library/LibraryActivity.h"
 #include "activities/reader/BookReadingStats.h"
 #include "activities/reader/EpubReaderActivity.h"
 #include "activities/reader/EpubReaderBookmarkListActivity.h"
@@ -86,12 +86,12 @@ struct BookmarkListSmokeTest {
         BOOKMARKS.unload();
         SETTINGS.uiTheme = 4;  // The reported carousel Home stays behind its child screens.
         UITheme::getInstance().reload();
-        activityManager.goHome();
+        activityManager.goToLibrary();  // the saved-items row lives at the top of the Library
         break;
       }
       case 1:
         render();
-        current<HomeActivity>().onSavedItemsOpen();
+        current<LibraryActivity>().simulatorOpenSavedItems();
         break;
       case 2: {
         render();
@@ -392,12 +392,12 @@ struct BookmarkListSmokeTest {
                   "blank metadata fixture save");
           CLIPPINGS.unload();
         }
-        activityManager.goHome();
+        activityManager.goToLibrary();
         break;
       }
       case 1:
         render();
-        current<HomeActivity>().onSavedItemsOpen();
+        current<LibraryActivity>().simulatorOpenSavedItems();
         break;
       case 2: {
         render();

@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Changed
+
+- "Bookmarks & Clippings" moved from Home to the top of the Library: when you have bookmarks or clippings, the Library list starts with that row, above the pinned books, in every sort (not in the cover grid or search results). Button 2 opens it and Back returns to the Library. Home has one row fewer, so on Lyra Extended at large UI scales Settings no longer touches the button hints.
+
 ## [2026.12.7] - 2026-12-10
 
 ### Added
