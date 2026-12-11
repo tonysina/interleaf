@@ -5,12 +5,14 @@
 #include <cstddef>
 #include <cstdint>
 
-// Bump RELEASE_NOTES_REVISION whenever the notes table below changes for a new release.
-// Everyone whose saved revision is lower (including fresh installs) sees What's New once.
-// First published notes revision (v1.6.1 had no notes).
-constexpr uint16_t RELEASE_NOTES_REVISION = 1;
-// Label shown in the header. Deliberately not CROSSINK_VERSION, so a patch build keeps the notes' label.
-constexpr char RELEASE_NOTES_VERSION[] = "2.0.0";
+// Cadence: a release with changes the reader notices gets new notes (3-5 short items, InterLeaf only), a new
+// RELEASE_NOTES_VERSION and a revision bump; a release with only internal fixes leaves this file alone.
+// Everyone whose saved revision is lower (including fresh installs) sees What's New once after updating.
+// Revision 1 was CrossInk 2.0.0's notes; 2 is InterLeaf's first.
+constexpr uint16_t RELEASE_NOTES_REVISION = 2;
+// Label shown in the header: the release that introduced these notes (CHANGELOG heading), not the build version,
+// so a later release without new notes keeps the label of the notes it shows.
+constexpr char RELEASE_NOTES_VERSION[] = "2026.12.12";
 
 constexpr size_t RELEASE_NOTES_MAX_PATH = 5;
 

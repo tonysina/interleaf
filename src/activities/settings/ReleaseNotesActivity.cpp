@@ -285,7 +285,7 @@ void ReleaseNotesActivity::render(RenderLock&&) {
   const int x = contentX;
 
   char version[16];
-  snprintf(version, sizeof(version), "v%s", RELEASE_NOTES_VERSION);
+  snprintf(version, sizeof(version), "%s", RELEASE_NOTES_VERSION);
   const char* title = mode == Mode::FirstRun ? tr(STR_WHATS_NEW) : tr(STR_RELEASE_NOTES);
   const Rect header = headerRect();
   GUI.drawHeader(renderer, header, title, version);
