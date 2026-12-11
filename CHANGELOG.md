@@ -1,5 +1,13 @@
 ## [Unreleased]
 
+## [2026.12.10] - 2026-12-10
+
+### Fixed
+
+- Opening a clipping (Library > Bookmarks & Clippings > clipping > Open, or from the reader) now lands on the page with the clipped words, also after a font size, font or margin change. Before, a clipping saved while the chapter was still being laid out could open many pages too far, on a page without the words.
+- Tilt page turns: the motion sensor is reset at startup. It stays powered through restarts and sleep, and could keep a stuck state in which tilt never responded.
+- Clipping selection uses much less memory. It no longer copies the whole screen (about 52 KB) when it opens or turns a page. It keeps only the page on screen and redraws it on each cursor move, as Lector's quote selection does. Clipping right after opening a book could leave under 8 KB of free memory and reload the page from the SD card on every cursor move. Selection, highlights and saved clippings look the same as before.
+
 ## [2026.12.9] - 2026-12-10
 
 ### Added
