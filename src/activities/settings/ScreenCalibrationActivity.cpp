@@ -90,18 +90,16 @@ void drawKeyLegend(const GfxRenderer& renderer, const fui::Rect& area, const Key
   }
   // Long translations wrap within the action column rather than overflow the screen.
   actionWidth = std::min(actionWidth, std::max(0, area.width - keyWidth - COLUMN_GAP));
-  const bool rtl = I18N.isRightToLeft();
   const int left = area.x + (area.width - keyWidth - COLUMN_GAP - actionWidth) / 2;
   int y = area.y;
   for (int i = 0; i < count; ++i) {
     const auto lines = renderer.wrappedText(UI_10_FONT_ID, hints[i].action, actionWidth, 2);
     if (y + static_cast<int>(lines.size()) * lineHeight > area.bottom()) break;
     const int keyTextWidth = renderer.getTextWidth(UI_10_FONT_ID, hints[i].key, EpdFontFamily::BOLD);
-    const int keyX = rtl ? left + actionWidth + COLUMN_GAP : left + keyWidth - keyTextWidth;
+    const int keyX = left + keyWidth - keyTextWidth;
     renderer.drawText(UI_10_FONT_ID, keyX, y, hints[i].key, true, EpdFontFamily::BOLD);
     for (const auto& line : lines) {
-      const int actionX =
-          rtl ? keyX - COLUMN_GAP - renderer.getTextWidth(UI_10_FONT_ID, line.c_str()) : left + keyWidth + COLUMN_GAP;
+      const int actionX = left + keyWidth + COLUMN_GAP;
       renderer.drawText(UI_10_FONT_ID, actionX, y, line.c_str());
       y += lineHeight;
     }

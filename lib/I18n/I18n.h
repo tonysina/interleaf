@@ -15,7 +15,6 @@ class I18n {
   // shortcut: constant English answers for existing callers; delete them together when those call sites change.
   Language getLanguage() const { return Language::EN; }
   const char* getCode() const { return "EN"; }
-  bool isRightToLeft() const { return false; }
   const char* getLanguageName(Language lang) const;
   static Language languageFromCode(const char* code);
 
