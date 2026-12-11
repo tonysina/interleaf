@@ -190,6 +190,10 @@ add_test(NAME OptimizerCacheSeedRegression
   COMMAND ${Python3_EXECUTABLE} ${REPO_ROOT}/test/scripts/test_optimizer_cache_seed.py)
 add_test(NAME WifiAutoConnectRegression
   COMMAND ${Python3_EXECUTABLE} ${REPO_ROOT}/test/scripts/test_wifi_auto_connect.py)
+# Drives the built simulator's web portal; skipped until .pio/build-sim holds one.
+add_test(NAME WebRenameStateRegression
+  COMMAND ${Python3_EXECUTABLE} ${REPO_ROOT}/scripts/test_web_rename_state.py)
+set_tests_properties(WebRenameStateRegression PROPERTIES SKIP_RETURN_CODE 77)
 add_subdirectory(book_loading_feedback)
 add_subdirectory(otf_fonts)
 add_subdirectory(asset_catalog)

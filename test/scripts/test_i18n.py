@@ -32,8 +32,10 @@ class I18nTest(unittest.TestCase):
             for key, source in english.items():
                 if not key.startswith("STR_"):
                     continue
+                # Community packs may lag English; a missing key falls back to English (docs/languages.md).
+                if key not in data:
+                    continue
                 with self.subTest(language=file.stem, key=key):
-                    self.assertIn(key, data)
                     self.assertTrue(data[key].strip())
                     if specifier.findall(source):
                         self.assertEqual(specifier.findall(source), specifier.findall(data[key]))
@@ -86,7 +88,15 @@ class I18nTest(unittest.TestCase):
 
     def test_all_firmware_strings(self):
         languages, names, keys, translations, inherited = gen_i18n.load_translations(str(ROOT / "lib/I18n/translations"))
-        self.assertFalse(any(inherited))
+        # Only missing keys may inherit English: a present but empty or format-breaking translation must fail.
+        directory = ROOT / "lib/I18n/translations"
+        present = {}
+        for file in directory.glob("*.yaml"):
+            data = gen_i18n.parse_yaml_file(str(file))
+            present[data["_language_code"].upper()] = data
+        for code, keys_inherited in zip(languages, inherited):
+            with self.subTest(language=code):
+                self.assertEqual({key for key in keys_inherited if key in present[code]}, set())
         self.check_runtime(languages, names, keys, translations)
 
     def test_large_blobs_and_english_fallback(self):

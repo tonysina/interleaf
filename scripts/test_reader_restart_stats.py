@@ -22,6 +22,7 @@ FIXTURE = r'''
 #include <cassert>
 #include <iostream>
 #include <limits>
+#include <optional>
 #include "ReadingSessionStats.h"
 #define LOG_ERR(...) ((void)0)
 bool bookFails=false, globalFails=false, dailyFails=false, journalFails=false;
@@ -45,6 +46,8 @@ struct RenderLock {
   template<class T> explicit RenderLock(T&){assert(!lockHeld);lockHeld=true;}
   ~RenderLock(){lockHeld=false;}
 };
+enum class StrId {STR_SAVE_READING_STATS_FAILED,STR_SAVE_PROGRESS_FAILED,STR_SAVE_FOOTNOTE_RETURN_FAILED};
+struct Build {void releaseBuildFile(){assert(lockHeld);}};
 struct Book {std::string getPath()const{return "/book.epub";} std::string getCachePath()const{return "/cache";}};
 struct Journal {bool checkpoint(){assert(lockHeld);return !journalFails;}};
 struct Manager {
@@ -95,7 +98,9 @@ struct Reader {
 };
 struct EpubReaderActivity:Reader {
  bool paceDirty=false;
- bool checkpointReadingStatsBeforeRestart();bool saveProgressBeforeRestart();
+ Build build; Build* section=&build; Build* nextChapterBuild=&build; Build* bookCountBuild=&build;
+ bool checkpointReadingStatsBeforeRestart();std::optional<StrId> checkpointBeforeRestart();
+ bool saveProgressBeforeRestart(){return !checkpointBeforeRestart();}
  bool retryLayout(int targetPage,int savedPage,int pageCount,const char* stage);
  void network0();void network1();void network2();
 };
@@ -215,8 +220,12 @@ def main():
                for reader in ("EpubReaderActivity", "XtcReaderActivity")}
     methods = ""
     for reader, source in sources.items():
-        for name in ("checkpointReadingStatsBeforeRestart", "saveProgressBeforeRestart"):
-            methods += method(source, f"bool {reader}::{name}(")
+        methods += method(source, f"bool {reader}::checkpointReadingStatsBeforeRestart(")
+    methods += method(sources["XtcReaderActivity"], "bool XtcReaderActivity::saveProgressBeforeRestart(")
+    # Since #980 the EPUB reader returns which checkpoint failed; the header keeps the bool wrapper.
+    methods += method(sources["EpubReaderActivity"], "std::optional<StrId> EpubReaderActivity::checkpointBeforeRestart(")
+    header = (ROOT / "src/activities/reader/EpubReaderActivity.h").read_text()
+    assert "bool saveProgressBeforeRestart() { return !checkpointBeforeRestart(); }" in header
     epub = sources["EpubReaderActivity"]
     low_memory = method(epub, "  const auto restartForLowMemoryLayout = [this](")
     methods += "bool EpubReaderActivity::retryLayout(int targetPage,int savedPage,int pageCount,const char* stage) "
