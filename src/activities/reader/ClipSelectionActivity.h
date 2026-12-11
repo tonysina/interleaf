@@ -42,8 +42,6 @@ class ClipSelectionActivity final : public Activity {
   bool handleHomeGesture() override;
 
  private:
-  static constexpr size_t BUFFER_CHUNK_SIZE = 4096;
-  static constexpr size_t MAX_SAVED_BUFFER_CHUNKS = 16;
   static constexpr size_t MAX_READING_ORDER_WORDS = 240;
 
   ClipWordStore wordStore;
@@ -53,16 +51,15 @@ class ClipSelectionActivity final : public Activity {
   int marginTop = 0;
   int marginLeft = 0;
 
-  std::array<std::unique_ptr<uint8_t[]>, MAX_SAVED_BUFFER_CHUNKS> savedBufferChunks;
-  size_t savedBufferChunkCount = 0;
-  size_t savedBufferSize = 0;
+  // The laid-out page on screen (about 3-9 KB), kept so each cursor move redraws it without an SD reload or a
+  // ~52 KB framebuffer snapshot. One page at a time, as in Lector's QuoteSelectActivity (MIT, diogo7dias/lector).
+  std::unique_ptr<Page> displayPage;
   int currentDisplayPage = 0;
   int savedSectionPage = 0;
 
   int cursorIdx = 0;
   int startMarkIdx = -1;
   bool needsPageSwitch = false;
-  bool hasSavedBuffer = false;
   bool usingFallbackFont = false;
   bool touchDragSelecting = false;
   bool touchDragHasMoved = false;
@@ -83,11 +80,8 @@ class ClipSelectionActivity final : public Activity {
 
   void buildReadingOrder();
   void positionCursorAtInitialPageCenter();
-  void resetSavedBufferChunks();
-  void allocateSavedBuffer();
-  void storeCurrentBuffer();
-  void restoreSavedBuffer() const;
-  bool switchToPage(int pageIdx);
+  bool loadDisplayPage(int pageIdx);
+  void drawDisplayPage();
   void drawHighlights();
   ClippingHighlightGeometry::WordRect wordHighlightRect(const WordRef& word) const;
   void applyHighlightStyle(const ClippingHighlightGeometry::WordRect& rect, const ClipWordStyle& style) const;

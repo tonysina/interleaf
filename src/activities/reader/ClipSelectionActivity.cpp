@@ -8,7 +8,6 @@
 #include <MemoryBudget.h>
 
 #include <algorithm>
-#include <cstring>
 
 #include "ClipSelectionPaging.h"
 #include "MappedInputManager.h"
@@ -110,7 +109,7 @@ void ClipSelectionActivity::onEnter() {
     return;
   }
 
-  if (!switchToPage(0)) {
+  if (!loadDisplayPage(0)) {
     ActivityResult result;
     result.isCancelled = true;
     setResult(std::move(result));
@@ -123,8 +122,7 @@ void ClipSelectionActivity::onEnter() {
 void ClipSelectionActivity::onExit() {
   mappedInput.setReaderTouchscreenOverride(false);
   section.currentPage = savedSectionPage;
-  resetSavedBufferChunks();
-  hasSavedBuffer = false;
+  displayPage.reset();
   if (usingFallbackFont) {
     if (auto* fcm = renderer.getFontCacheManager()) {
       fcm->clearCache();
@@ -139,66 +137,6 @@ bool ClipSelectionActivity::handleHomeGesture() {
   setResult(std::move(result));
   finish();
   return true;
-}
-
-void ClipSelectionActivity::allocateSavedBuffer() {
-  savedBufferSize = renderer.getBufferSize();
-  const size_t chunkCount = (savedBufferSize + BUFFER_CHUNK_SIZE - 1) / BUFFER_CHUNK_SIZE;
-  savedBufferChunkCount = 0;
-
-  if (chunkCount > savedBufferChunks.size()) {
-    LOG_ERR("CLIP", "Framebuffer snapshot needs %u chunks; using rerender fallback", static_cast<unsigned>(chunkCount));
-    savedBufferSize = 0;
-    return;
-  }
-
-  for (size_t i = 0; i < chunkCount; i++) {
-    const size_t offset = i * BUFFER_CHUNK_SIZE;
-    const size_t chunkSize = std::min(BUFFER_CHUNK_SIZE, savedBufferSize - offset);
-    auto chunk = makeUniqueNoThrow<uint8_t[]>(chunkSize);
-    if (!chunk) {
-      LOG_ERR("CLIP", "OOM: clipping page snapshot chunk %u (%u bytes); using rerender fallback",
-              static_cast<unsigned>(i), static_cast<unsigned>(chunkSize));
-      resetSavedBufferChunks();
-      savedBufferSize = 0;
-      return;
-    }
-    savedBufferChunks[i] = std::move(chunk);
-  }
-  savedBufferChunkCount = chunkCount;
-}
-
-void ClipSelectionActivity::resetSavedBufferChunks() {
-  for (auto& chunk : savedBufferChunks) {
-    chunk.reset();
-  }
-  savedBufferChunkCount = 0;
-}
-
-void ClipSelectionActivity::storeCurrentBuffer() {
-  if (savedBufferChunkCount == 0) {
-    hasSavedBuffer = false;
-    return;
-  }
-
-  const uint8_t* frameBuffer = renderer.getFrameBuffer();
-  for (size_t i = 0; i < savedBufferChunkCount; i++) {
-    const size_t offset = i * BUFFER_CHUNK_SIZE;
-    const size_t chunkSize = std::min(BUFFER_CHUNK_SIZE, savedBufferSize - offset);
-    memcpy(savedBufferChunks[i].get(), frameBuffer + offset, chunkSize);
-  }
-  hasSavedBuffer = true;
-}
-
-void ClipSelectionActivity::restoreSavedBuffer() const {
-  if (!hasSavedBuffer) return;
-
-  uint8_t* frameBuffer = renderer.getFrameBuffer();
-  for (size_t i = 0; i < savedBufferChunkCount; i++) {
-    const size_t offset = i * BUFFER_CHUNK_SIZE;
-    const size_t chunkSize = std::min(BUFFER_CHUNK_SIZE, savedBufferSize - offset);
-    memcpy(frameBuffer + offset, savedBufferChunks[i].get(), chunkSize);
-  }
 }
 
 void ClipSelectionActivity::buildReadingOrder() {
@@ -544,14 +482,12 @@ bool ClipSelectionActivity::finishDictionarySelection() {
 
 void ClipSelectionActivity::render(RenderLock&&) {
   if (needsPageSwitch) {
-    switchToPage(wordStore.words[readingOrder[cursorIdx]].pageIdx);
+    loadDisplayPage(wordStore.words[readingOrder[cursorIdx]].pageIdx);
     needsPageSwitch = false;
-  } else if (hasSavedBuffer) {
-    restoreSavedBuffer();
-  } else if (!switchToPage(currentDisplayPage)) {
-    return;
   }
+  if (!displayPage) return;
 
+  drawDisplayPage();
   drawHighlights();
   if (textBuildMemoryError) {
     GUI.drawPopup(renderer, tr(STR_MEMORY_ERROR));
@@ -569,38 +505,41 @@ void ClipSelectionActivity::render(RenderLock&&) {
   renderer.displayBuffer();
 }
 
-bool ClipSelectionActivity::switchToPage(const int pageIdx) {
-  const int oldPage = section.currentPage;
+bool ClipSelectionActivity::loadDisplayPage(const int pageIdx) {
+  // Free the page on screen first so two pages are never in RAM together.
+  displayPage.reset();
   section.currentPage = startPageInSection + pageIdx;
-  auto page = section.loadPageFromSectionFile();
-  if (!page) {
-    section.currentPage = oldPage;
+  displayPage = section.loadPageFromSectionFile();
+  if (!displayPage) {
     LOG_ERR("CLIP", "Failed to load selection page %d", pageIdx);
+    // Keep showing the previous page (a failure in onEnter() finds no page and cancels).
+    section.currentPage = startPageInSection + currentDisplayPage;
+    displayPage = section.loadPageFromSectionFile();
     return false;
   }
 
-  // The snapshot is almost a full framebuffer. Release it before SD-font
-  // prewarming so its chunks do not crowd out the contiguous glyph bitmap.
-  resetSavedBufferChunks();
-  hasSavedBuffer = false;
-
-  if (page->hasImages()) {
+  if (displayPage->hasImages()) {
     GfxRenderer::FrameBufferLoan loan(renderer);
-    page->prepareImageCaches(/*grayscale=*/false);
+    displayPage->prepareImageCaches(/*grayscale=*/false);
   }
+  currentDisplayPage = pageIdx;
+  return true;
+}
 
+void ClipSelectionActivity::drawDisplayPage() {
+  Page& page = *displayPage;
   const auto drawPage = [&]() {
     renderer.clearScreen(ReaderUtils::readerBackgroundColor());
     const GfxRenderer::TextDarknessScope pageText(renderer, 0);  // book page text, not the UI level (as before)
-    page->renderText(renderer, renderFontId, marginLeft, marginTop, ReaderUtils::readerForegroundBlack());
-    ReaderRuling::drawSelectionPage(renderer, *page, renderFontId, marginLeft, marginTop);
-    page->renderImages(renderer, renderFontId, marginLeft, marginTop, ReaderUtils::readerForegroundBlack(), false);
+    page.renderText(renderer, renderFontId, marginLeft, marginTop, ReaderUtils::readerForegroundBlack());
+    ReaderRuling::drawSelectionPage(renderer, page, renderFontId, marginLeft, marginTop);
+    page.renderImages(renderer, renderFontId, marginLeft, marginTop, ReaderUtils::readerForegroundBlack(), false);
   };
   if (auto* fcm = renderer.getFontCacheManager()) {
     bool renderWithFallback = false;
     {
       auto scope = fcm->createPrewarmScope();
-      page->renderText(renderer, renderFontId, marginLeft, marginTop, ReaderUtils::readerForegroundBlack());
+      page.renderText(renderer, renderFontId, marginLeft, marginTop, ReaderUtils::readerForegroundBlack());
       if (!scope.endScanAndPrewarm() && renderer.isSdCardFont(renderFontId)) {
         useFallbackFont("page prewarm");
         renderWithFallback = true;
@@ -610,21 +549,13 @@ bool ClipSelectionActivity::switchToPage(const int pageIdx) {
     }
     if (renderWithFallback) {
       auto fallbackScope = fcm->createPrewarmScope();
-      page->renderText(renderer, renderFontId, marginLeft, marginTop, ReaderUtils::readerForegroundBlack());
+      page.renderText(renderer, renderFontId, marginLeft, marginTop, ReaderUtils::readerForegroundBlack());
       fallbackScope.endScanAndPrewarm();
       drawPage();
     }
   } else {
     drawPage();
   }
-
-  // The rendered page is now in the framebuffer, so its deserialized objects
-  // no longer need to overlap with the snapshot allocation.
-  page.reset();
-  allocateSavedBuffer();
-  storeCurrentBuffer();
-  currentDisplayPage = pageIdx;
-  return true;
 }
 
 ClippingHighlightGeometry::WordRect ClipSelectionActivity::wordHighlightRect(const WordRef& word) const {
