@@ -7,7 +7,7 @@
 ### Removed
 
 - Interface languages: InterLeaf's menus are English only. Settings > Language, installing interface languages from the SD card (`/.crossink/languages`), Download Languages (it had no download server) and the language-update prompts are gone. A device set to another language starts in English; settings and reading data are kept.
-- Hyphenation Packs install only from the SD card (`/.crossink/hyphenation`); the download option is gone. English hyphenation stays built in, and books in other languages open and read as before.
+- Hyphenation Packs install only from the SD card (`/.crossink/hyphenation`); the download option is gone, and the screen lists only English and the packs on the card. English hyphenation stays built in, and books in other languages open and read as before.
 - The firmware is 118 KB smaller and uses 2,384 bytes less static RAM, which leaves that much more free memory on every screen.
 
 ## [2026.12.11] - 2026-12-11
