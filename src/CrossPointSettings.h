@@ -663,11 +663,10 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
   uint8_t tiltPageTurnDirection = TILT_LEFT_RIGHT;
   uint8_t tiltNextPageOnly = 0;
   uint8_t tiltSensitivity = TiltSensitivity::NORMAL;
-  // Language setting (Language enum index, default 0 = EN)
   char filenameFallbackFont[64] = "";  // Folder name under /.crossink/languages/fonts; empty disables fallback.
-  char languageCode[32] = "EN";        // Preferred identity survives temporary English fallback.
-  uint64_t languageCacheGeneration = 0;
-  // Enabled keyboard layouts. Zero derives a default from the UI language;
+  // The interface is English only. Old files may still hold "language" and "languageCacheGeneration": they load
+  // and are ignored.
+  // Enabled keyboard layouts. Zero derives a default from the UI language (English);
   // non-zero bits follow KeyboardLayoutSet::ALL table order.
   uint16_t keyboardLayouts = 0;
   // Notes editor (Bluetooth keyboard mode): text size 0 Small, 1 Medium (the size before there was a choice),
@@ -785,7 +784,6 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
 
  private:
   bool loadFromBinaryFile();
-  bool migrateLanguageBinaryFile();
 
  public:
   float getReaderLineCompression() const;

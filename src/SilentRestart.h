@@ -10,14 +10,14 @@
 // the caller must remain usable. No destination token is armed on failure.
 
 enum class NetworkBootTarget : uint32_t {
-  // 2 was the over-the-air update screen (removed: InterLeaf updates by USB only). Values are kept so a target
+  // 2 was the over-the-air update screen (removed: InterLeaf updates by USB only) and 8 the language and
+  // hyphenation downloads (removed: English-only interface). Values are kept so a target
   // stored before a silent restart keeps its meaning.
   OPDS = 3,
   KOREADER_SYNC = 4,
   KOREADER_AUTH = 5,
   FILE_TRANSFER = 6,
   MANAGE_FONTS = 7,
-  DOWNLOAD_ASSETS = 8,
   // Not network at all, but it rides the same minimal-boot path: no reader
   // fonts and the smaller render stack, which is exactly what the ~49 KB
   // Bluetooth stack needs to fit (PLAN.md phase 4).
@@ -31,7 +31,6 @@ constexpr bool isNetworkBootTargetValue(const uint32_t value) {
     case NetworkBootTarget::KOREADER_AUTH:
     case NetworkBootTarget::FILE_TRANSFER:
     case NetworkBootTarget::MANAGE_FONTS:
-    case NetworkBootTarget::DOWNLOAD_ASSETS:
     case NetworkBootTarget::KEYBOARD:
       return true;
   }
@@ -43,7 +42,6 @@ static_assert(isNetworkBootTargetValue(static_cast<uint32_t>(NetworkBootTarget::
                   isNetworkBootTargetValue(static_cast<uint32_t>(NetworkBootTarget::KOREADER_AUTH)) &&
                   isNetworkBootTargetValue(static_cast<uint32_t>(NetworkBootTarget::FILE_TRANSFER)) &&
                   isNetworkBootTargetValue(static_cast<uint32_t>(NetworkBootTarget::MANAGE_FONTS)) &&
-                  isNetworkBootTargetValue(static_cast<uint32_t>(NetworkBootTarget::DOWNLOAD_ASSETS)) &&
                   isNetworkBootTargetValue(static_cast<uint32_t>(NetworkBootTarget::KEYBOARD)),
               "Every network boot target must pass RTC target validation");
 

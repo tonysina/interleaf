@@ -144,7 +144,6 @@ def get_dev_version(project_dir):
 def inject_download_endpoints(env):
     # Explicit build configuration only; never read an endpoint from SD/catalogs.
     for variable, define, scheme in (
-        ('CROSSINK_ASSET_BASE_URL', 'ASSET_DOWNLOAD_BASE_URL', 'https'),
         ('CROSSINK_FONT_BASE_URL', 'FONT_DOWNLOAD_BASE_URL', 'https?'),
     ):
         base = os.environ.get(variable, '')

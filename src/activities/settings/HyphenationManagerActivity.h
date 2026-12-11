@@ -22,12 +22,10 @@ class HyphenationManagerActivity final : public Activity {
 #endif
 
  private:
-#ifdef SIMULATOR
-  friend struct AssetDownloadSmokeTest;
-#endif
   static constexpr size_t LOCAL_CAPACITY = 16;
   struct Catalog {
     bool installed[HYPHENATION_LANGUAGE_COUNT] = {};
+    bool onSd[HYPHENATION_LANGUAGE_COUNT] = {};
     HyphenationPackStore::LocalPack local[LOCAL_CAPACITY] = {};
     size_t localCount = 0;
   };
@@ -36,7 +34,7 @@ class HyphenationManagerActivity final : public Activity {
   mutable char label_[128] = {};
   char wanted_[3] = {};
   int selected_ = 0;
-  enum class Pending { None, List, Select, Install, Remove, Connect, SaveError };
+  enum class Pending { None, List, Select, Install, Remove };
   Pending pending_ = Pending::None;
   void showLanguages();
   const char* labelAt(size_t index) const;
@@ -44,5 +42,4 @@ class HyphenationManagerActivity final : public Activity {
   const char* nameAt(size_t index) const;
   void select();
   void apply(bool remove);
-  void connect();
 };

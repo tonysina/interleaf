@@ -38,9 +38,9 @@ class CrossPointState : public PersistableStore<CrossPointState> {
   // One-shot marker set when a Quick Lock timeout puts the device to sleep.
   // The next boot uses it only to discard Quick Lock's temporary frontlight state.
   bool quickLockResumePending = false;
-  // Release notes revision the user has dismissed / last auto-tried a language pack update for (0 = never).
+  // Release notes revision the user has dismissed (0 = never). Old files may hold releaseNotesUpdateTried
+  // (the removed language-pack offer): it loads and is ignored.
   uint16_t releaseNotesSeen = 0;
-  uint16_t releaseNotesUpdateTried = 0;
   PendingOverlayResume pendingOverlayResume{};
 
   void setPendingOverlayResume(PendingOverlayResume value);

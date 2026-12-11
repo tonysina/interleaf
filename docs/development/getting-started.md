@@ -83,8 +83,6 @@ should also point at your own font files.
 For GitHub release and release-candidate builds, add `CROSSINK_FONT_BASE_URL`
 under **Settings → Secrets and variables → Actions → Variables**. For local
 builds, export the same environment variable before running PlatformIO.
-The separate `CROSSINK_ASSET_BASE_URL` setting controls language and hyphenation
-downloads.
 
 HTTP remains supported for public font hosting. HTTPS font downloads use the
 streaming wolfSSL transport already used by other network features, avoiding

@@ -124,3 +124,13 @@ TEST_F(CrossPointStateTest, RetiredFrontlightDrawerOverlayLoadsAsNone) {
   ASSERT_TRUE(APP_STATE.loadFromFile());
   EXPECT_EQ(APP_STATE.pendingOverlayResume.overlay, PendingOverlayType::ReaderDrawer);
 }
+
+// A state.json written by 2026.12.11 holds the removed language-pack offer field; it must still load.
+TEST_F(CrossPointStateTest, LoadsStateWithRemovedLanguageOfferField) {
+  Storage.put(STATE_PATH, R"({"openEpubPath":"/book.epub","releaseNotesSeen":1,"releaseNotesUpdateTried":2,)"
+                          R"("readerActivityLoadCount":1})");
+  ASSERT_TRUE(APP_STATE.loadFromFile());
+  EXPECT_EQ(APP_STATE.openEpubPath, "/book.epub");
+  EXPECT_EQ(APP_STATE.releaseNotesSeen, 1);
+  EXPECT_EQ(APP_STATE.readerActivityLoadCount, 1);
+}

@@ -32,7 +32,6 @@
 #include <memory>
 #include <vector>
 
-#include "AssetDownloadSmokeTest.h"
 #include "BookmarkListSmokeTest.h"
 #include "ClippingStore.h"
 #include "CrossPointSettings.h"
@@ -92,7 +91,6 @@
 #include "activities/reader/XtcReaderActivity.h"
 #include "activities/reader/XtcReaderMenuActivity.h"
 #include "activities/settings/AboutActivity.h"
-#include "activities/settings/AssetDownloadActivity.h"
 #include "activities/settings/DictionarySelectActivity.h"
 #include "activities/settings/FontDownloadActivity.h"
 #include "activities/settings/FontSelectionActivity.h"
@@ -5260,8 +5258,6 @@ class SimulatorSmokeTest {
         }
       }
     }
-    // Cached languages stay pinned until reboot. Run the same render matrix
-    // for each language through the runner's --language-file boot fixture.
     const auto language = I18N.getLanguage();
     for (uint8_t theme = 0; theme < CrossPointSettings::UI_THEME_COUNT; ++theme) {
       if (theme == CrossPointSettings::COVER_GRID && !UITheme::supportsCoverGrid()) continue;
@@ -6734,10 +6730,7 @@ class SimulatorSmokeTest {
         auto* notes = dynamic_cast<ReleaseNotesActivity*>(activityManager.simulatorCurrentActivity());
         if (!notes) fail("What's New activity type mismatch");
         if (APP_STATE.releaseNotesSeen != 0) fail("What's New was marked seen before it was dismissed");
-        if (std::strcmp(I18N.getCode(), "EN")) fail("Release notes smoke expects the English UI");
-        if (!I18N.hasTranslation(StrId::STR_WHATS_NEW) || releaseNotesNeedLanguageUpdate() ||
-            notes->simulatorUpdateOffered())
-          fail("English must offer Install Languages, not Update");
+        checkOldLanguageFilesLoad();
         if (notes->simulatorPageCount() < 1) fail("What's New has no pages");
         if (notes->simulatorPageCount() > 1) {
           addTap(MappedInputManager::Button::Down);
@@ -6761,6 +6754,7 @@ class SimulatorSmokeTest {
         JsonDocument doc;
         if (deserializeJson(doc, saved) || doc["releaseNotesSeen"].as<int>() != RELEASE_NOTES_REVISION)
           fail("Close did not save releaseNotesSeen");
+        if (!doc["releaseNotesUpdateTried"].isNull()) fail("Saved state still holds the removed language-offer field");
         if (++releaseNotesWait < 60) return;  // Stay on Home long enough for a repeat push to show up.
         if (!activityManager.isCurrentActivityNamed("Home")) fail("Expected Home after closing What's New");
         // Reopen from Settings with an unseen revision: it must not touch the stored value.
@@ -6775,10 +6769,12 @@ class SimulatorSmokeTest {
         if (settings.size() < 2 || settings[settings.size() - 2].action != SettingAction::ReleaseNotes ||
             settings.back().action != SettingAction::About)
           fail("Release Notes row is not directly above About");
-        for (int i = 0; i < 3; ++i) addTap(MappedInputManager::Button::Confirm);
+        for (int i = 0; i < 3; ++i) addTap(MappedInputManager::Button::Down);  // the category list: System is the 4th
+        addTap(MappedInputManager::Button::Confirm);
         inputScript.push_back(render("Release Notes System tab", 3));
-        for (size_t i = 0; i < settings.size(); ++i) addTap(MappedInputManager::Button::Down);
-        addTap(MappedInputManager::Button::Up);
+        // Rows count from 1 on the System page, so Release Notes (second to last) is size - 2 steps down.
+        for (size_t i = 0; i + 2 < settings.size(); ++i) addTap(MappedInputManager::Button::Down);
+        inputScript.push_back(assertSettingsNavigation(3, static_cast<int>(settings.size()) - 1));
         addTap(MappedInputManager::Button::Confirm);
         inputScript.push_back(render("Release Notes opened from Settings", 4));
         inputScript.push_back(assertActivity("ReleaseNotes"));
@@ -6795,102 +6791,14 @@ class SimulatorSmokeTest {
         break;
       case 5:
         if (APP_STATE.releaseNotesSeen != 0) fail("Leaving Release Notes from Settings changed the seen revision");
-        // Saved German that is not installed (upgrade from built-in translations) gets one-click Update,
-        // until an update was tried for this revision. English and unknown custom codes never do.
-        if (!releaseNotesOfferLanguageUpdate("DE", "EN", 0)) fail("Saved but inactive German should offer Update");
-        if (releaseNotesOfferLanguageUpdate("DE", "EN", RELEASE_NOTES_REVISION))
-          fail("Update must not be offered again after it was tried");
-        if (releaseNotesOfferLanguageUpdate("EN", "EN", 0)) fail("English must not offer Update");
-        if (releaseNotesOfferLanguageUpdate("XX-CUSTOM", "EN", 0)) fail("Custom languages must not offer Update");
         activityManager.goHome();
-        queueStep("Home before What's New Install Languages", SmokeStep::Start, 4);
-        releaseNotesPhase = 6;
-        break;
-      case 6:
-        // FirstRun Install Languages: Settings > System > Device with the Download Languages popup, and the notes seen.
-        if (!activityManager.isCurrentActivityNamed("Home")) fail("Expected Home before What's New Install Languages");
-        saveReleaseNotesState(0, RELEASE_NOTES_REVISION);
-        openFirstRunReleaseNotes("What's New for Install Languages");
-        releaseNotesPhase = 7;
-        break;
-      case 7:
-        if (currentReleaseNotes().simulatorUpdateOffered()) fail("English What's New must offer Install Languages");
-        addTap(MappedInputManager::Button::Confirm);
-        inputScript.push_back(render("What's New Install Languages", 6));
-        inputScript.push_back(assertActivity("Settings"));
-        releaseNotesPhase = 8;
-        break;
-      case 8: {
-        auto* settings = dynamic_cast<SettingsActivity*>(activityManager.simulatorCurrentActivity());
-        if (!settings) fail("Install Languages did not open Settings");
-        if (settings->simulatorActiveSubmenu() != SettingAction::SystemDevice)
-          fail("Install Languages did not land in System > Device");
-        if (!settings->simulatorLanguageDownloadsOpen()) fail("Install Languages did not open Download Languages");
-        if (APP_STATE.releaseNotesSeen != RELEASE_NOTES_REVISION ||
-            savedStateValue("releaseNotesSeen") != RELEASE_NOTES_REVISION)
-          fail("Install Languages did not save releaseNotesSeen");
-        {
-          RenderLock lock;
-          captureStatusBarScreen("release-notes-download-languages");
-        }
-        activityManager.goHome();
-        queueStep("Home before What's New Update", SmokeStep::Start, 4);
-        releaseNotesPhase = 9;
-        break;
-      }
-      case 9:
-        // Update: a saved German preference that is not active offers the one-click language download.
-        if (!activityManager.isCurrentActivityNamed("Home")) fail("Expected Home before What's New Update");
-        std::snprintf(SETTINGS.languageCode, sizeof(SETTINGS.languageCode), "%s", "DE");
-        saveReleaseNotesState(0, 0);
-        capturedNetworkRestart = CapturedNetworkRestart{};
-        capturedNetworkRestart.armed = true;
-        openFirstRunReleaseNotes("What's New for Update");
-        releaseNotesPhase = 10;
-        break;
-      case 10:
-        if (!currentReleaseNotes().simulatorUpdateOffered()) fail("Saved inactive German must offer Update");
-        {
-          RenderLock lock;
-          captureStatusBarScreen("release-notes-update-offered");
-        }
-        addTap(MappedInputManager::Button::Confirm);
-        inputScript.push_back(render("What's New Update", 4));
-        releaseNotesPhase = 11;
-        break;
-      case 11: {
-        const uint32_t payload = AssetDownloadActivity::bootPayload(AssetCatalog::Kind::Translation,
-                                                                    static_cast<uint8_t>(I18n::languageFromCode("DE")));
-        if (capturedNetworkRestart.count != 1 ||
-            capturedNetworkRestart.target != static_cast<uint32_t>(NetworkBootTarget::DOWNLOAD_ASSETS) ||
-            capturedNetworkRestart.payload != payload)
-          fail("Update did not request one German language download reboot (count=%d target=%u payload=%u)",
-               capturedNetworkRestart.count, capturedNetworkRestart.target, capturedNetworkRestart.payload);
-        if (APP_STATE.releaseNotesUpdateTried != RELEASE_NOTES_REVISION ||
-            savedStateValue("releaseNotesUpdateTried") != RELEASE_NOTES_REVISION)
-          fail("Update did not save releaseNotesUpdateTried");
-        if (APP_STATE.releaseNotesSeen != 0 || savedStateValue("releaseNotesSeen") != 0)
-          fail("Update marked What's New seen before the translated notes were shown");
-        // A real device has rebooted by now; leaving must still not mark the notes seen.
-        addTap(MappedInputManager::Button::Back);
-        inputScript.push_back(render("What's New closed after Update", 4));
-        releaseNotesPhase = 12;
-        break;
-      }
-      case 12:
-        if (APP_STATE.releaseNotesSeen != 0 || savedStateValue("releaseNotesSeen") != 0)
-          fail("Leaving after Update marked What's New seen");
-        capturedNetworkRestart.armed = false;
-        std::snprintf(SETTINGS.languageCode, sizeof(SETTINGS.languageCode), "%s", "EN");
-        if (!SETTINGS.saveToFile()) fail("Cannot restore the English language setting");
+        queueStep("Home after Release Notes from Settings", SmokeStep::Start, 4);
         releaseNotesPhase = 17;
-        activityManager.goHome();
-        queueStep("Home after What's New Update", SmokeStep::Start, 4);
         break;
       case 17:
         // Landscape: rotating an open What's New rebuilds its pages, and every page stays clear of the hints.
         if (!activityManager.isCurrentActivityNamed("Home")) fail("Expected Home before What's New landscape checks");
-        saveReleaseNotesState(0, RELEASE_NOTES_REVISION);
+        saveReleaseNotesState(0);
         openFirstRunReleaseNotes("What's New for landscape");
         releaseNotesPhase = 18;
         break;
@@ -6944,25 +6852,44 @@ class SimulatorSmokeTest {
         LOG_INF(
             "SMOKE",
             "Simulator smoke test passed: release notes shown once over Home, Close saves seen, Settings row "
-            "opens notes without changing seen, English offers Install Languages, saved inactive language offers "
-            "Update, "
-            "Install Languages opens Download Languages, Update reboots to the language download without marking seen"
+            "opens notes without changing seen, 2026.12.11 settings and state with UI language fields load in English"
             ", landscape rebuilds pages clear of the button hints");
         std::_Exit(0);
     }
   }
 
-  static void saveReleaseNotesState(const uint16_t seen, const uint16_t updateTried) {
-    APP_STATE.releaseNotesSeen = seen;
-    APP_STATE.releaseNotesUpdateTried = updateTried;
-    if (!APP_STATE.saveToFile()) fail("Cannot save release notes state");
+  // Files as 2026.12.11 wrote them: settings with a German UI language and a state with the removed
+  // language-offer field. Both must still load, and the interface stays English.
+  static void checkOldLanguageFilesLoad() {
+    const auto rewrite = [](const char* path, const char* name, const auto& addOldFields) {
+      JsonDocument doc;
+      if (deserializeJson(doc, Storage.readFile(path))) fail("Cannot parse saved %s", name);
+      addOldFields(doc);
+      String text;
+      serializeJson(doc, text);
+      if (!Storage.writeFile(path, text)) fail("Cannot write old %s", name);
+    };
+    if (!SETTINGS.saveToFile() || !APP_STATE.saveToFile()) fail("Cannot save settings before the old-files check");
+    const uint8_t hyphenation = SETTINGS.hyphenationEnabled;
+    rewrite(CrossPointSettings::getFilePath(), "settings", [hyphenation](JsonDocument& doc) {
+      doc["language"] = "DE";
+      doc["languageCacheGeneration"] = 3;
+      doc["hyphenationEnabled"] = hyphenation ? 0 : 1;
+    });
+    rewrite(CrossPointState::getFilePath(), "state", [](JsonDocument& doc) { doc["releaseNotesUpdateTried"] = 2; });
+    if (!SETTINGS.loadFromFile() || SETTINGS.hyphenationEnabled == hyphenation)
+      fail("Settings with an old UI language field did not load");
+    if (!APP_STATE.loadFromFile() || APP_STATE.releaseNotesSeen != 0)
+      fail("State with the removed language-offer field did not load");
+    if (std::strcmp(I18N.getCode(), "EN") || std::strcmp(tr(STR_WHATS_NEW), "What's New"))
+      fail("Release notes smoke expects the English UI");
+    SETTINGS.hyphenationEnabled = hyphenation;
+    if (!SETTINGS.saveToFile()) fail("Cannot restore settings after the old-files check");
   }
 
-  static int savedStateValue(const char* key) {
-    const String saved = Storage.readFile(CrossPointState::getFilePath());
-    JsonDocument doc;
-    if (deserializeJson(doc, saved)) fail("Cannot parse saved state");
-    return doc[key] | -1;
+  static void saveReleaseNotesState(const uint16_t seen) {
+    APP_STATE.releaseNotesSeen = seen;
+    if (!APP_STATE.saveToFile()) fail("Cannot save release notes state");
   }
 
   static ReleaseNotesActivity& currentReleaseNotes() {
@@ -7012,12 +6939,6 @@ class SimulatorSmokeTest {
         fail("What's New content escaped the hint-safe area (%d,%d %dx%d vs %d,%d %dx%d)", r.x, r.y, r.width, r.height,
              safe.x, safe.y, safe.width, safe.height);
     }
-    // Touch devices and, since the Install Languages button, button devices both draw an on-screen action.
-    const Rect action = notes.simulatorActionRect(0);
-    if (action.width <= 0 || action.x < safe.x || action.x + action.width > safe.x + safe.width ||
-        action.y + action.height > safe.y + safe.height)
-      fail("What's New action button escaped the hint-safe area in landscape");
-    if (body.y + body.height > action.y) fail("What's New text overlaps the action button in landscape");
 
     std::vector<uint8_t> strip;
     {
@@ -7675,7 +7596,6 @@ class SimulatorSmokeTest {
       return;
     }
     if (tickUpstreamFeatureSmokeTest()) return;
-    if (tickAssetDownloadSmokeTest()) return;
     if (tickOpdsCatalogSmokeTest()) return;
     if (tickBookmarkListSmokeTest()) return;
 

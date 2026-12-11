@@ -50,8 +50,6 @@ enum class SettingAction {
   BackupStats,
   ResetGlobalStats,
   ClearCache,
-  Language,
-  DownloadLanguages,
   ManageHyphenation,
   KeyboardLayouts,
   DownloadFonts,
@@ -232,7 +230,6 @@ class SettingsActivity final : public Activity {
   friend struct ReaderDrawerLayoutSmokeTest;
 #endif
 #ifdef SIMULATOR
-  friend struct AssetDownloadSmokeTest;
 #endif
  public:
   enum class View : uint8_t { Root, FileBrowser };
@@ -281,18 +278,6 @@ class SettingsActivity final : public Activity {
   SettingAction parentSubmenu = SettingAction::None;
 
   OptionPopup optionPopup;
-  HeapObject<I18n::Catalog> languageCatalog;
-  I18n::Option pendingLanguage;
-  bool languageDownloadsOpen = false;
-  bool languageRestartRequired = false;
-  bool pendingLanguageDownloads = false;
-  bool openLanguageDownloadsPending = false;
-  bool pendingLanguageDownloadConnect = false;
-  bool pendingLanguageDownloadAction = false;
-  uint8_t languageDownloadRow = 0;  // Index into LANGUAGE_CODES of the tapped download row.
-  mutable char languageDownloadLabel[256] = {};
-  char languageRuntimeNote[96] = {};
-  StrId languageError = StrId::_COUNT;
   MenuNavigationNote menuNavigationNote;
 
   static constexpr int categoryCount = 4;
@@ -323,12 +308,6 @@ class SettingsActivity final : public Activity {
   void openScreenMarginPicker(const SettingInfo& setting);
   void openWordSpacingPicker();
   void openCharacterSpacingPicker();
-  void openLanguagePicker();
-  void openLanguageDownloads();
-  void selectLanguageDownload();
-  void startLanguageDownload();
-  int languageSourceIndex(const char* code) const;
-  void applyLanguage(const I18n::Option& selected);
   void openIdleTimeThresholdPicker();
   void toggleCurrentSetting();
   void stepCurrentSetting(int direction);
@@ -349,8 +328,6 @@ class SettingsActivity final : public Activity {
   explicit SettingsActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, bool returnToParentOnClose = false,
                             View view = View::Root);
   bool handleHomeGesture() override;
-  // Opens System > Device with the Download Languages popup once the activity enters.
-  void openLanguageDownloadsOnEnter() { openLanguageDownloadsPending = true; }
 #ifdef SIMULATOR
   void simulatorOpenFrontButtons();
   int simulatorCategoryIndex() const { return selectedCategoryIndex; }
@@ -358,7 +335,6 @@ class SettingsActivity final : public Activity {
   bool simulatorOptionPopupActive() const { return optionPopup.isActive(); }
   freeink::ui::Rect simulatorSafeRect() const { return app.device().safeRect(); }
   SettingAction simulatorActiveSubmenu() const { return activeSubmenu; }
-  bool simulatorLanguageDownloadsOpen() const { return languageDownloadsOpen && optionPopup.isActive(); }
 #endif
   void onEnter() override;
   void onExit() override;

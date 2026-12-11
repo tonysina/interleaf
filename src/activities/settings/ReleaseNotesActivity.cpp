@@ -8,13 +8,9 @@
 #include <cstdio>
 #include <cstring>
 
-#include "AssetDownloadActivity.h"
-#include "CrossPointSettings.h"
 #include "CrossPointState.h"
 #include "MappedInputManager.h"
-#include "SilentRestart.h"
 #include "activities/ActivityManager.h"
-#include "components/TouchActionButtons.h"
 #include "components/TouchHeaderBackButton.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
@@ -36,44 +32,9 @@ Rect ReleaseNotesActivity::headerRect() const {
   return UITheme::getHeaderRect(renderer, UITheme::getInstance().getMetrics().headerHeight, safe);
 }
 
-const char* ReleaseNotesActivity::primaryLabel() const { return primaryText; }
-
-int ReleaseNotesActivity::actionCount() const {
-  // Back closes the notes, so only the main action is on screen.
-  return 1;
-}
-
-namespace {
-// On-screen action buttons sit at the bottom of the content area, above the button hints when present.
-TouchActionButtons::Layout actionLayout(const GfxRenderer& renderer, const int count) {
-  auto& theme = UITheme::getInstance();
-  const auto& metrics = theme.getMetrics();
-  const Rect screen = theme.getScreenSafeArea(renderer, true, false);
-  const int totalHeight =
-      TouchActionButtons::kDefaultHeight * count + TouchActionButtons::kDefaultGap * std::max(0, count - 1);
-  const Rect container{screen.x + metrics.contentSidePadding,
-                       screen.y + screen.height - metrics.verticalSpacing - totalHeight,
-                       std::max(1, screen.width - metrics.contentSidePadding * 2), totalHeight};
-  return TouchActionButtons::vertical(container, static_cast<uint8_t>(count));
-}
-}  // namespace
-
-#ifdef SIMULATOR
-Rect ReleaseNotesActivity::simulatorActionRect(const int index) const {
-  const auto actions = actionLayout(renderer, actionCount());
-  return index >= 0 && index < actions.count ? actions.buttons[index] : Rect();
-}
-#endif
-
 void ReleaseNotesActivity::onEnter() {
   Activity::onEnter();
   if (mode == Mode::FirstRun) activityManager.markReleaseNotesShown();
-
-  // Use the saved preference, not the active code: after upgrading from firmware with built-in
-  // translations, a saved non-English language with no installed pack runs as English.
-  const char* code = SETTINGS.languageCode;
-  updateOffered = releaseNotesOfferLanguageUpdate(code, I18N.getCode(), APP_STATE.releaseNotesUpdateTried);
-  languageIndex = static_cast<int>(I18n::languageFromCode(code));
   page = 0;
   layout();
   requestUpdate();
@@ -85,7 +46,7 @@ void ReleaseNotesActivity::onExit() {
 }
 
 void ReleaseNotesActivity::markSeen() {
-  if (mode != Mode::FirstRun || leavingForUpdate || seenMarked) return;
+  if (mode != Mode::FirstRun || seenMarked) return;
   seenMarked = true;
   if (APP_STATE.releaseNotesSeen >= RELEASE_NOTES_REVISION) return;
   APP_STATE.releaseNotesSeen = RELEASE_NOTES_REVISION;
@@ -155,20 +116,12 @@ void ReleaseNotesActivity::layout() {
   contentWidth = std::max(1, safe.width - 2 * metrics.contentSidePadding);
   const int width = contentWidth;
 
-  if (updateOffered) {
-    snprintf(primaryText, sizeof(primaryText), tr(STR_UPDATE_LANGUAGE_FORMAT),
-             I18N.getLanguageName(static_cast<Language>(languageIndex)));
-  } else {
-    snprintf(primaryText, sizeof(primaryText), "%s", tr(STR_INSTALL_LANGUAGES));
-  }
-
   const Rect header = headerRect();
   bodyTop = header.y + header.height + metrics.verticalSpacing;
-  bodyBottom = actionLayout(renderer, actionCount()).container.y;
-  bodyBottom -= lineHeight + metrics.verticalSpacing;  // Reserved row for the page indicator, clear of the buttons.
+  bodyBottom = safe.y + safe.height - metrics.verticalSpacing;
+  bodyBottom -= lineHeight + metrics.verticalSpacing;  // Reserved row for the page indicator.
 
   lines.reserve(48);
-  if (updateOffered) addItem(primaryText, tr(STR_LANGUAGE_PACK_OUTDATED), nullptr, 0, nullptr, width);
   for (size_t i = 0; i < RELEASE_NOTES_COUNT; ++i) {
     const ReleaseNoteItem& item = RELEASE_NOTES[i];
     addItem(I18N.get(item.title), item.body == StrId::_COUNT ? nullptr : I18N.get(item.body), item.path,
@@ -222,41 +175,6 @@ void ReleaseNotesActivity::previousPage() {
 
 void ReleaseNotesActivity::close() { finish(); }
 
-void ReleaseNotesActivity::onPrimaryAction() {
-  if (updateOffered) {
-    startUpdate();
-    return;
-  }
-  if (mode == Mode::FromSettings) {
-    MenuResult result;
-    result.action = RESULT_OPEN_LANGUAGE_DOWNLOADS;
-    setResult(std::move(result));
-    finish();
-    return;
-  }
-  markSeen();
-  activityManager.goToSettings(true);
-}
-
-// Mirrors SettingsActivity::startLanguageDownload(): persist, then reboot into the network downloader.
-void ReleaseNotesActivity::startUpdate() {
-  const uint16_t previousTried = APP_STATE.releaseNotesUpdateTried;
-  APP_STATE.releaseNotesUpdateTried = RELEASE_NOTES_REVISION;
-  APP_STATE.pendingOverlayResume.clear();
-  if (APP_STATE.saveToFile() && SETTINGS.saveToFile()) {
-    RenderLock restartLock(*this);
-    leavingForUpdate = true;  // releaseNotesSeen stays unset so the translated notes show after the download.
-    silentRestartToNetwork(
-        NetworkBootTarget::DOWNLOAD_ASSETS,
-        AssetDownloadActivity::bootPayload(AssetCatalog::Kind::Translation, static_cast<uint8_t>(languageIndex)));
-  } else {
-    LOG_ERR("NOTES", "Cannot save state before network restart");
-    APP_STATE.releaseNotesUpdateTried = previousTried;
-    errorText = StrId::STR_LANGUAGE_SAVE_FAILED;
-    requestUpdate();
-  }
-}
-
 void ReleaseNotesActivity::loop() {
   if (renderer.getScreenWidth() != layoutWidth || renderer.getScreenHeight() != layoutHeight ||
       renderer.getOrientation() != layoutOrientation) {
@@ -270,10 +188,6 @@ void ReleaseNotesActivity::loop() {
   buttonNavigator.onNextRelease([this] { nextPage(); });
   buttonNavigator.onPreviousRelease([this] { previousPage(); });
 
-  if (mappedInput.wasReleased(MappedInputManager::Button::Confirm)) {
-    onPrimaryAction();
-    return;
-  }
   if (mappedInput.wasReleased(MappedInputManager::Button::Back)) {
     close();
   }
@@ -322,9 +236,7 @@ void ReleaseNotesActivity::render(RenderLock&&) {
   closeBox();
 
   const int footerY = bodyBottom;
-  if (errorText != StrId::_COUNT) {
-    renderer.drawText(UI_10_FONT_ID, x, footerY, I18N.get(errorText), true, EpdFontFamily::BOLD);
-  } else if (pageStarts.size() > 1) {
+  if (pageStarts.size() > 1) {
     char indicator[32];
     snprintf(indicator, sizeof(indicator), tr(STR_SYNC_PAGE_TOTAL_FORMAT), page + 1,
              static_cast<int>(pageStarts.size()));
@@ -332,12 +244,8 @@ void ReleaseNotesActivity::render(RenderLock&&) {
     renderer.drawText(UI_10_FONT_ID, x + contentWidth - width, footerY, indicator);
   }
 
-  const char* labels[2] = {primaryLabel(), tr(STR_LATER)};
-  // The on-screen action is the only focusable element, so it is always selected and Confirm presses it.
-  TouchActionButtons::draw(renderer, actionLayout(renderer, actionCount()), labels, 0, 0, UI_10_FONT_ID);
-  const auto hints =
-      mappedInput.mapLabels(mappedInput.withBackArrow(mode == Mode::FirstRun ? tr(STR_DONE) : tr(STR_BACK)),
-                            tr(STR_CONFIRM), nullptr, nullptr);
+  const auto hints = mappedInput.mapLabels(
+      mappedInput.withBackArrow(mode == Mode::FirstRun ? tr(STR_DONE) : tr(STR_BACK)), nullptr, nullptr, nullptr);
   GUI.drawButtonHints(renderer, hints.btn1, hints.btn2, hints.btn3, hints.btn4);
 
   renderer.displayBuffer();

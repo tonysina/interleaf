@@ -7,7 +7,6 @@
 #include <cstdio>
 #include <cstring>
 
-#include "AssetDownloadActivity.h"
 #include "CrossPointState.h"
 #include "HyphenationPackStore.h"
 #include "SilentRestart.h"
@@ -46,6 +45,7 @@ void HyphenationManagerActivity::showLanguages() {
   for (size_t i = 0; i < languages.size; ++i) {
     const auto& entry = languages.data[i];
     catalog_->installed[i] = HyphenationPackStore::isInstalled(entry.primaryTag);
+    catalog_->onSd[i] = !entry.hyphenator && HyphenationPackStore::hasSource(entry.primaryTag);
     if (entry.hyphenator) builtInIndex = static_cast<int>(i);
     if (!std::strcmp(wanted_, entry.primaryTag)) selected_ = static_cast<int>(i);
   }
@@ -93,9 +93,12 @@ const char* HyphenationManagerActivity::labelAt(size_t index) const {
   const bool builtIn = index < languages.size && languages.data[index].hyphenator;
   const bool installed =
       index < languages.size ? catalog_->installed[index] : catalog_->local[index - languages.size].installed;
+  // Packs install from their SD copy only: a registry row without one shows Unavailable.
+  const bool onSd = index >= languages.size || catalog_->onSd[index];
   const char* status = builtIn     ? tr(STR_HYPHENATION_BUILT_IN)
                        : installed ? tr(STR_INSTALLED)
-                                   : tr(STR_HYPHENATION_INSTALL_ACTION);
+                       : onSd      ? tr(STR_HYPHENATION_INSTALL_ACTION)
+                                   : tr(STR_UNAVAILABLE);
   // This is a normal borrowed list, not a paired action popup. It measures
   // and draws each label immediately under the activity's render lock.
   const char* name = nameAt(index);
@@ -109,28 +112,24 @@ void HyphenationManagerActivity::select() {
   const char* code = selected_ < 0 ? nullptr : codeAt(size_t(selected_));
   const auto* entry = findLanguageEntry(code);
   if (!code || (entry && entry->hyphenator)) return;
-  const bool localOnly = !entry;
   const bool hasSource = HyphenationPackStore::hasSource(code);
   if (!HyphenationPackStore::isInstalled(code)) {
-    // An SD copy installs offline; otherwise the Wi-Fi screen downloads and installs it.
     if (hasSource)
       apply(false);
-    else if (localOnly)
-      showLanguages();
     else
-      connect();
+      showLanguages();
     return;
   }
   RenderLock lock(*this);
-  const bool canUpdate = !localOnly || hasSource;
+  const bool canUpdate = hasSource;
   const char* options[] = {tr(STR_UPDATE), tr(STR_DELETE), tr(STR_CANCEL)};
   const int firstOption = canUpdate ? 0 : 1;
   popup_.show(
       nameAt(size_t(selected_)), options + firstOption, 3 - firstOption, 2 - firstOption,
-      [this, firstOption, localOnly](int index) {
+      [this, firstOption](int index) {
         switch (index + firstOption) {
           case 0:
-            pending_ = localOnly ? Pending::Install : Pending::Connect;
+            pending_ = Pending::Install;
             break;
           case 1:
             pending_ = Pending::Remove;
@@ -144,18 +143,6 @@ void HyphenationManagerActivity::select() {
   if (!canUpdate) popup_.setConfirmationActionIndex(0);
   popup_.setCancelCallback([this] { pending_ = Pending::List; });
   requestUpdate();
-}
-void HyphenationManagerActivity::connect() {
-  if (selected_ < 0 || size_t(selected_) >= getLanguageEntries().size) return;
-  APP_STATE.pendingOverlayResume.clear();
-  if (APP_STATE.saveToFile() && SETTINGS.saveToFile()) {
-    RenderLock restartLock(*this);
-    silentRestartToNetwork(NetworkBootTarget::DOWNLOAD_ASSETS,
-                           AssetDownloadActivity::bootPayload(AssetCatalog::Kind::Hyphenation, selected_));
-    return;
-  }
-  LOG_ERR("ASSET", "Cannot save state before network restart");
-  pending_ = Pending::SaveError;
 }
 void HyphenationManagerActivity::apply(bool remove) {
   RenderLock lock(*this);
@@ -197,19 +184,6 @@ void HyphenationManagerActivity::loop() {
       return;
     case Pending::Select:
       select();
-      return;
-    case Pending::SaveError: {
-      RenderLock lock(*this);
-      const StrId options[] = {StrId::STR_OK};
-      popup_.show(
-          StrId::STR_HYPHENATION_PACKS, options, 1, 0, [this](int) { pending_ = Pending::List; },
-          OptionPopup::Note(tr(STR_ASSET_WIFI_DOWNLOAD), tr(STR_LANGUAGE_SAVE_FAILED)));
-      popup_.setCancelCallback([this] { pending_ = Pending::List; });
-      requestUpdate();
-      return;
-    }
-    case Pending::Connect:
-      connect();
       return;
     case Pending::Install:
       apply(false);

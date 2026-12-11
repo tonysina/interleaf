@@ -4,7 +4,6 @@
 #include <AssetCacheStorage.h>
 #include <AssetFlashLayout.h>
 #include <HalStorage.h>
-#include <LanguageCache.h>
 #include <Logging.h>
 
 #include <algorithm>
@@ -18,9 +17,9 @@ AssetCacheStorage::Mapping mapping;
 hyphenation_pack::Store store;
 bool initialized = false;
 
-// Same partition, separate ownership: the last two slots belong to UI I18n.
+// Same partition: the tail that held UI language slots stays reserved so pack banks never move.
 size_t capacity() {
-  return flash.size() < 2 * language_cache::SLOT_SIZE ? 0 : language_cache::slotOffset(flash.size(), 0);
+  return flash.size() < asset_flash_layout::LanguageBytes ? 0 : flash.size() - asset_flash_layout::LanguageBytes;
 }
 bool contains(size_t offset, size_t size) { return offset <= capacity() && size <= capacity() - offset; }
 bool readFlash(void*, size_t offset, void* bytes, size_t size) {

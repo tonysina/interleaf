@@ -13,8 +13,8 @@
 #define CROSSINK_SHAPING_FLASH_CACHE 0
 #endif
 
-// Language slots retain their existing positions at the end of the partition.
-// Indic shaping uses a reserved tail of hyphenation bank 1 on C3 devices.
+// The last LanguageBytes held the old UI language slots; they stay reserved and unused so
+// hyphenation banks keep their positions. Indic shaping uses a reserved tail of hyphenation bank 1 on C3 devices.
 namespace asset_flash_layout {
 constexpr size_t LanguageBytes = 2 * 65536;
 constexpr size_t ShapingBytes = 3 * 128 * 1024;

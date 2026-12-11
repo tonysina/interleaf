@@ -9,11 +9,10 @@ nav_order: 2
 
 - Xteink X3
 
-## Languages and hyphenation
+## Hyphenation packs
 
-You can add menu languages and hyphenation packs without erasing your reader.
-Some devices keep installed packs on the SD card, so keep that card in the
-reader. See [Languages](./languages.md) for setup and recovery.
+The interface is English. You can add hyphenation packs for books in other
+languages without erasing your reader. See [Hyphenation packs](./hyphenation-catalogs.md).
 
 ## Flashing InterLeaf
 

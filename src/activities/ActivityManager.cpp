@@ -527,7 +527,7 @@ void ActivityManager::goToNearbyStatsSync() {
   replaceActivity(std::make_unique<NearbyStatsSyncActivity>(renderer, mappedInput));
 }
 
-void ActivityManager::goToSettings(const bool openLanguageDownloads) {
+void ActivityManager::goToSettings() {
   preferredHomeBookPath.clear();
   returningHomeThroughSettings = false;
   if (currentActivity && currentActivity->isHomeActivity()) {
@@ -537,9 +537,7 @@ void ActivityManager::goToSettings(const bool openLanguageDownloads) {
     preferredHomeBookPath = stackActivities.back()->getCurrentBookPath();
     returningHomeThroughSettings = true;
   }
-  auto settings = std::make_unique<SettingsActivity>(renderer, mappedInput);
-  if (openLanguageDownloads) settings->openLanguageDownloadsOnEnter();
-  replaceActivity(std::move(settings));
+  replaceActivity(std::make_unique<SettingsActivity>(renderer, mappedInput));
 }
 
 void ActivityManager::goToFileBrowser(std::string path) {

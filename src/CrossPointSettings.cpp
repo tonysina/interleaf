@@ -49,8 +49,6 @@ constexpr char SETTINGS_FILE_JSON[] = "/.crosspoint/crossink-settings.json";
 constexpr char SETTINGS_FILE_JSON_BAK[] = "/.crosspoint/crossink-settings.json.bak";
 constexpr char LEGACY_SETTINGS_FILE_JSON[] = "/.crosspoint/settings.json";
 constexpr char SETTINGS_FILE_BAK[] = "/.crosspoint/settings.bin.bak";
-constexpr char LANG_FILE_BIN[] = "/.crosspoint/language.bin";
-constexpr char LANG_FILE_BAK[] = "/.crosspoint/language.bin.bak";
 constexpr uint8_t INVALID_READER_FONT_SIZE = 0xFF;
 constexpr uint8_t TILT_DIRECTION_SCHEMA_CURRENT = 2;
 // X3 hardware predates this migration by less than a year. Reject the RTC's
@@ -461,8 +459,6 @@ void CrossPointSettings::toJson(JsonDocument& doc) const {
   }
   doc["quickActionsTrigger"] = quickActionsTrigger;
   doc["filenameFallbackFont"] = filenameFallbackFont;
-  doc["language"] = languageCode;
-  doc["languageCacheGeneration"] = languageCacheGeneration;
   if (keyboardLayouts != 0) doc["keyboardLayouts"] = keyboardLayouts;
   doc["noteFontSize"] = noteFontSize;
   doc["noteWritingMode"] = noteWritingMode;
@@ -895,18 +891,6 @@ bool CrossPointSettings::fromJson(JsonVariantConst doc, bool importingCrossPoint
     if (doc["screenMarginHorizontal"].isNull()) screenMarginHorizontal = legacyScreenMargin;
     needsResave = true;
   }
-  if (doc["language"].is<const char*>()) {
-    const char* code = doc["language"].as<const char*>();
-    if (language_cache::validCode(code)) {
-      std::strcpy(languageCode, code);
-      for (char* p = languageCode; *p; ++p)
-        if (*p >= 'a' && *p <= 'z') *p -= 'a' - 'A';
-    }
-  } else if (doc["language"].is<uint8_t>()) {
-    const auto legacy = doc["language"].as<uint8_t>();
-    if (legacy < getLanguageCount()) std::strcpy(languageCode, LANGUAGE_CODES[legacy]);
-  }
-  languageCacheGeneration = doc["languageCacheGeneration"] | uint64_t{0};
   const char* filenameFont = doc["filenameFallbackFont"] | "";
   if (std::strlen(filenameFont) < sizeof(filenameFallbackFont) && !std::strchr(filenameFont, '/') &&
       !std::strchr(filenameFont, '\\') && std::strcmp(filenameFont, ".") != 0 && std::strcmp(filenameFont, "..") != 0) {
@@ -971,7 +955,6 @@ bool CrossPointSettings::loadFromFile() {
                                               : "Failed to resave settings after format update");
         }
       }
-      migrateLanguageBinaryFile();
       return result ? JsonLoadStatus::Loaded : JsonLoadStatus::Failed;
     }
     return JsonLoadStatus::MissingOrEmpty;
@@ -1002,7 +985,6 @@ bool CrossPointSettings::loadFromFile() {
       topReaderStatusBar.batteryStyle = legacyBatteryStyle(hideBatteryPercentage, false);
       bottomReaderStatusBar.batteryStyle = legacyBatteryStyle(hideBatteryPercentage, false);
       displayStatusBar.batteryStyle = legacyBatteryStyle(hideBatteryPercentage, true);
-      migrateLanguageBinaryFile();
       if (saveToFile()) {
         Storage.rename(SETTINGS_FILE_BIN, SETTINGS_FILE_BAK);
         LOG_DBG("CPS", "Migrated settings.bin to crossink-settings.json");
@@ -1014,33 +996,8 @@ bool CrossPointSettings::loadFromFile() {
     }
   }
 
-  // No settings files at all -- check for standalone language.bin
-  return migrateLanguageBinaryFile();
-}
-
-bool CrossPointSettings::migrateLanguageBinaryFile() {
-  // V1_LANGUAGES / V1_LANGUAGE_COUNT are emitted by gen_i18n.py with the
-  // frozen enum order from 2f969a9.
-  if (!Storage.exists(LANG_FILE_BIN)) return false;
-
-  FsFile f;
-  if (Storage.openFileForRead("CPS", LANG_FILE_BIN, f)) {
-    uint8_t version;
-    serialization::readPod(f, version);
-    if (version == 1) {
-      uint8_t oldIndex;
-      serialization::readPod(f, oldIndex);
-      if (oldIndex < V1_LANGUAGE_COUNT) {
-        std::strcpy(languageCode, LANGUAGE_CODES[static_cast<uint8_t>(V1_LANGUAGES[oldIndex])]);
-        languageCacheGeneration = 0;
-      }
-    }
-  }
-  f.close();
-  Storage.rename(LANG_FILE_BIN, LANG_FILE_BAK);
-  saveToFile();
-  LOG_DBG("CPS", "Migrated language.bin into crossink-settings.json");
-  return true;
+  // No settings files at all. A standalone language.bin from old firmware only held the UI language: ignore it.
+  return false;
 }
 
 bool CrossPointSettings::loadFromBinaryFile() {

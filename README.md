@@ -118,7 +118,7 @@ Nix/NixOS users can use `nix develop -f nix` or `nix-shell nix`.
 - [Dictionary](docs/dictionary.md).
 - [Reading Stats and Sync](docs/reading-stats-sync.md).
 - [Troubleshooting](docs/troubleshooting.md).
-- [Installation](docs/installation.md) and [Languages](docs/languages.md).
+- [Installation](docs/installation.md) and [Hyphenation packs](docs/hyphenation-catalogs.md).
 
 ## Credits
 

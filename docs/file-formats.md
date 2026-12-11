@@ -2234,44 +2234,20 @@ existing page estimates or measured daily time on the server. A missing `daily`
 field means no daily measurements in that request, not zero time for its flagged
 dates. Old aggregate totals cannot recover unknown historical daily durations.
 
-## Internal language cache (v1)
+## Reserved partition tail (former UI language cache)
 
-The last 128 KiB of the existing `spiffs` data partition contains two 64 KiB
-slots. No application partition or partition-table entry changes. All integer
-fields are explicitly serialized little-endian; no packed C++ structs are cast
-onto flash bytes.
-
-A slot begins with a 256-byte header: a 16-byte `CILANG` v1 ownership marker,
-commit word at offset 16, 64-bit generation at 20, total used bytes at 28,
-16-bit record count at 32, RTL flag at 34, and CRC32 at 36. Fixed NUL-terminated
-UTF-8/ASCII metadata fields are code[32] at 40, name[96] at 72, and keyboard[32]
-at 168. Reserved header bytes are zero. CRC32 covers bytes 20 through the end
-of used data with the checksum field treated as zero. The commit word is
-written last. The marker identifies language-cache contents; permission to use
-the region comes from its firmware data-partition role. Applying a language may
-replace previous filesystem contents in the target slot. Other partition bytes
-and the pinned language slot remain unchanged. Interrupted initial provisioning
-can be retried without needing an intact prior ownership marker.
-
-Records follow sequentially: 64-bit FNV-1a key identity, 64-bit FNV-1a English
-reference signature, 16-bit string length including NUL, then the UTF-8 string.
-Only translated entries known at installation are stored. Firmware matches
-stable identities/signatures at startup and builds a uint16_t offset per current
-StrId; 0xffff means English fallback. Numeric StrId order is not an on-flash ABI.
-Checksums, lengths, UTF-8, metadata, and current-key duplicates are validated
-before a mapping is exposed. The mapping remains pinned until restart.
-
-Settings keep the preferred code in the existing `language` JSON key and the
-selected generation in `languageCacheGeneration`. A zero generation permits a
-legacy preference to find the newest matching valid slot. Normal saves use a
-synced `.tmp` and recoverable `.bak`; a remaining backup denotes an unfinished
-publication and is restored before settings are loaded or saved.
+The last 128 KiB of the `spiffs` data partition held two 64 KiB `CILANG` v1
+interface-language slots until 2026.12.11. The interface is now English only:
+firmware never reads or writes this tail, and hyphenation banks keep their
+addresses before it (`asset_flash_layout::LanguageBytes`). Old bytes there are
+left as they are. Settings files that still hold `language` and
+`languageCacheGeneration` load and ignore them.
 
 ### SD-backed cache on PSRAM devices
 
 On PSRAM devices with a missing or undersized `spiffs` partition, including the
 stock Picco layout, CrossInk uses `/.crosspoint/asset-cache.bin`. The image is
-`0x360000` bytes. The two UI language slots occupy its last 128 KiB. Two
+`0x360000` bytes. Its last 128 KiB (the former UI language slots) stay unused. Two
 equal-sized hyphenation banks occupy the preceding bytes.
 
 Until the SD image exists, startup reads existing slots and banks from compatible
@@ -2287,10 +2263,9 @@ normal reader or USB activity, and writes are rejected while a read session is
 active. No additional PSRAM buffer is needed for this read optimization.
 
 Each selected mapping is copied to a fallible PSRAM allocation and kept immutable
-until reboot, without retaining an SD file handle. Language slots are 64 KiB;
-the active hyphenation mapping uses only the bank's used bytes, bounded by
+until reboot, without retaining an SD file handle. The active hyphenation mapping uses only the bank's used bytes, bounded by
 `0x1a0000`. There is no internal-RAM allocation fallback. Missing/corrupt data or
-allocation failure leaves the built-in language/patterns available.
+allocation failure leaves the built-in patterns available.
 
 ## SD hyphenation packs and flash banks
 
@@ -2312,10 +2287,10 @@ removed, unchanged from the firmware table. The root offset excludes that prefix
 The header language must match the filename chosen by the manager.
 
 CrossInk bank format is independent of upstream's internal flash bank format.
-Two 64 KiB-aligned banks occupy the partition before the UI-language slots.
+Two 64 KiB-aligned banks occupy the partition before the reserved 128 KiB tail.
 For the current 0x360000-byte partition they begin at 0 and 0x1a0000 and each
-hold 0x1a0000 bytes. Only the inactive bank is erased/written; language slots at
-0x340000 and 0x350000 are never touched.
+hold 0x1a0000 bytes. Only the inactive bank is erased/written; the reserved tail at
+0x340000 is never touched.
 
 Each bank starts with a 256-byte header. Bytes 0-7 are `CIHP`, version byte 1,
 and three zero bytes. Little-endian u32 fields at offsets 8, 12, 16 and 20 hold
@@ -2582,7 +2557,7 @@ The layout font that follows is an OpenType font holding only `head`, `hhea`,
 128 KB flash slot) `CPac`. Its glyph order is the one the style's glyph tokens
 (U+F0000 + glyph ID) index.
 
-On the standard C3 flash layout, the shaper can map two 128 KiB blobs from the last 384 KiB of hyphenation bank 1. The first 128 KiB region holds the directory. Bank starts and language slots retain their addresses. If an existing pack occupies the tail, the cache leaves it alone. New pack installs reserve the tail when it is free.
+On the standard C3 flash layout, the shaper can map two 128 KiB blobs from the last 384 KiB of hyphenation bank 1. The first 128 KiB region holds the directory. Bank starts and the reserved tail keep their addresses. If an existing pack occupies the tail, the cache leaves it alone. New pack installs reserve the tail when it is free.
 
 ### `CPac`: lookup filters
 

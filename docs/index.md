@@ -23,11 +23,10 @@ Welcome to InterLeaf, a fork of CrossInk (itself a fork of CrossPoint Reader) fo
 - [EPUB Indexing Methods](./epub-indexing.md)
 - [EPUB Render Modes](./epub-render-modes.md)
 - [Data Cache](./data-cache.md)
-- [Languages](./languages.md)
+- [Hyphenation Packs](./hyphenation-catalogs.md)
 - [Web Server Guide](./webserver.md)
 - [Troubleshooting](./troubleshooting.md)
 
 ## Developer Docs
 
 - [Development guides](./development/README.md)
-- [Translation reference](./translators.md)

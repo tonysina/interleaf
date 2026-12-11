@@ -5,7 +5,7 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
   enable_testing()
 endif()
 add_executable(AssetCacheNoPsramTest AssetCacheStorageTest.cpp ${REPO_ROOT}/lib/HalFlashPartition/HalFlashPartition.cpp)
-target_include_directories(AssetCacheNoPsramTest PRIVATE ${REPO_ROOT}/test/language_cache/stubs
+target_include_directories(AssetCacheNoPsramTest PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/stubs
   ${REPO_ROOT}/lib/AssetCacheStorage ${REPO_ROOT}/lib/HalFlashPartition)
 target_compile_definitions(AssetCacheNoPsramTest PRIVATE SIMULATOR)
 target_compile_features(AssetCacheNoPsramTest PRIVATE cxx_std_20)

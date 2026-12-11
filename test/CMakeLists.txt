@@ -173,7 +173,6 @@ add_test(NAME WebDavGetRegression
 add_test(NAME ImageProbeFramebufferRegression
   COMMAND ${Python3_EXECUTABLE} ${REPO_ROOT}/scripts/test_image_probe_framebuffer.py)
 add_subdirectory(asset_cache_storage)
-add_subdirectory(language_cache)
 add_subdirectory(hyphenation_pack)
 add_test(NAME UploadFailureRegression
   COMMAND ${Python3_EXECUTABLE} ${REPO_ROOT}/test/scripts/test_upload_cancellation.py)
@@ -193,10 +192,6 @@ add_test(NAME WebRenameStateRegression
 set_tests_properties(WebRenameStateRegression PROPERTIES SKIP_RETURN_CODE 77)
 add_subdirectory(book_loading_feedback)
 add_subdirectory(otf_fonts)
-add_subdirectory(asset_catalog)
-add_subdirectory(asset_download)
-add_subdirectory(asset_companion_index)
-add_subdirectory(asset_companion_store)
 add_subdirectory(http_header)
 add_subdirectory(websocket_origin)
 add_subdirectory(touch_action_buttons)

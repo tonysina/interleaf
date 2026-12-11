@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import argparse
 import copy
-import hashlib
 import json
 import os
 import re
@@ -116,160 +115,6 @@ def prepare_css_retry_fixtures(temp_root: Path, book: Path) -> tuple[Path, Path,
         write_fixture(failed_path, include_extra_css=False)
         write_fixture(repaired_path, include_extra_css=True)
     return failed_path, repaired_path, css_path
-
-
-def prepare_asset_mock(temp_root: Path, snapshot: str | None, hyphenation_only: bool = False) -> Path:
-    """Copy immutable producer bytes into a disposable mock, or make local fixtures.
-
-    Preserve full snapshot paths for companions and provide scoped translation
-    discovery for the running firmware. Never mutate
-    the supplied snapshot and never qualify TLS/publication with this transport.
-    """
-    mock = temp_root / "asset-http-mock"
-    mock.mkdir()
-    if snapshot:
-        source = Path(snapshot).resolve()
-        if source.is_file():
-            source = source.parent
-        if not (source / "snapshot.json").is_file():
-            raise ValueError("--asset-snapshot must name one snapshot directory or snapshot.json")
-        kinds = (("hyphenation", "cphyph"),) if hyphenation_only else (("hyphenation", "cphyph"), ("translation", "yaml"))
-        for kind, extension in kinds:
-            filename = "hyphenation-v2.json" if kind == "hyphenation" else f"{kind}.json"
-            catalog_file = source / "catalogs" / "stable" / filename
-            if kind == "hyphenation" and not catalog_file.is_file():
-                # Archived fixtures predate extended catalog discovery. Adapt
-                # protocol version only; leave their payloads and digests intact.
-                catalog_file = catalog_file.with_name("hyphenation.json")
-            catalog_data = catalog_file.read_bytes()
-            catalog = json.loads(catalog_data)
-            if kind == "hyphenation" and catalog_file.name == "hyphenation.json":
-                catalog["schema"] = 2
-                catalog_data = json.dumps(catalog, ensure_ascii=False, separators=(",", ":")).encode()
-            for entry in catalog["entries"]:
-                if not re.fullmatch(r"[0-9a-f]{64}", entry["sha256"]) or not 0 < entry["bytes"] <= 262144:
-                    raise ValueError("Snapshot contains an invalid digest or payload size")
-                payload = source / kind / f"{entry['sha256']}.{extension}"
-                data = payload.read_bytes()
-                if len(data) != entry["bytes"] or hashlib.sha256(data).hexdigest() != entry["sha256"]:
-                    raise ValueError(f"Snapshot payload mismatch: {payload}")
-                destination = mock / "snapshots" / catalog["revision"] / kind / payload.name
-                destination.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(payload, destination)
-            (mock / filename).write_bytes(catalog_data)
-        # Derive each recipient closure from both exact indexes, including
-        # opaque source archives. This fixture validator never approves a release.
-        indexes = {}
-        for name in ("notices.json", "sources.json"):
-            raw = (source / name).read_bytes()
-            if not 0 < len(raw) <= 2097152:
-                raise ValueError("Companion index exceeds bound")
-            indexes[name] = json.loads(raw)
-        for kind, _ in kinds:
-            filename = "hyphenation-v2.json" if kind == "hyphenation" else f"{kind}.json"
-            catalog = json.loads((mock / filename).read_bytes())
-            prefix = f"snapshots/{catalog['revision']}/"
-            for name in indexes:
-                target = mock / prefix / name
-                target.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(source / name, target)
-            for entry in catalog["entries"]:
-                references = {}
-                total = 0
-                for index in indexes.values():
-                    files = index[kind][entry["code"]]["files"]
-                    if not 0 < len(files) <= 16:
-                        raise ValueError("Selected companion list exceeds bound")
-                    for ref in files:
-                        path = ref["path"]
-                        if (len(path) > 240 or not path.startswith(prefix + "source/") or
-                            not re.fullmatch(r"[A-Za-z0-9._/-]+", path) or
-                            any(part in ("", ".", "..") for part in path.split("/")) or
-                            not re.fullmatch(r"[0-9a-f]{64}", ref["sha256"]) or
-                            not 0 < ref["bytes"] <= 2097152):
-                            raise ValueError("Invalid companion reference")
-                        total += ref["bytes"]
-                        if path in references and references[path] != ref:
-                            raise ValueError("Conflicting companion references")
-                        references[path] = ref
-                if len(references) > 32 or total > 8388608:
-                    raise ValueError("Companion closure exceeds bound")
-                expected = temp_root / "asset-expected" / f"{kind}-{entry['code']}.txt"
-                expected.parent.mkdir(exist_ok=True)
-                lines = []
-                for path, ref in references.items():
-                    original = source / path.removeprefix(prefix)
-                    data = original.read_bytes()
-                    if len(data) != ref["bytes"] or hashlib.sha256(data).hexdigest() != ref["sha256"]:
-                        raise ValueError(f"Companion mismatch: {original}")
-                    target = mock / path
-                    target.parent.mkdir(parents=True, exist_ok=True)
-                    shutil.copy2(original, target)
-                    lines.append(path.removeprefix(prefix))
-                expected.write_text("\n".join([*lines, "notices.json", "sources.json"]) + "\n")
-        print(f"Asset smoke uses copied, unpublished snapshot and complete indexed companions: {source}", flush=True)
-    else:
-        from generate_language_template import generate
-        from package_hyphenation_v2 import CODES, artifacts as hyphenation_artifacts
-        packs = hyphenation_artifacts()
-        generated = generate("simulator-local-fixture")
-        contract = json.loads(generated["language-template.json"])
-        common = {"schema": 1, "channel": "stable", "revision": contract["sourceCommit"],
-                  "format": 1, "requires": 0, "notices": "notices.json", "sources": "sources.json"}
-        hyphenation = dict(common, schema=2, kind="hyphenation", entries=[])
-        for code in CODES:
-            data = packs[f".crossink/hyphenation/hyph-{code}.cphyph"]
-            digest = hashlib.sha256(data).hexdigest()
-            (mock / f"{digest}.cphyph").write_bytes(data)
-            hyphenation["entries"].append({"code": code, "bytes": len(data), "sha256": digest})
-        translation = dict(common, kind="translation", source=contract["englishSourceSha256"],
-                           keyset=contract["keysetSha256"], entries=[])
-        for language in contract["languages"]:
-            if "translation" not in language:
-                continue
-            reference = language["translation"]
-            data = generated[reference["filename"]]
-            (mock / f"{reference['sha256']}.yaml").write_bytes(data)
-            translation["entries"].append({"code": language["code"], "name": language["name"],
-                                            "bytes": len(data), "sha256": reference["sha256"]})
-        for kind, catalog in (("hyphenation", hyphenation), ("translation", translation)):
-            filename = "hyphenation-v2.json" if kind == "hyphenation" else f"{kind}.json"
-            (mock / filename).write_text(json.dumps(catalog, ensure_ascii=False, separators=(",", ":")))
-        revision = common["revision"]
-        prefix = f"snapshots/{revision}/"
-        notice = b"TEST-ONLY functional fixture; not a distributable source/license arrangement.\n"
-        path = prefix + "source/TEST-ONLY.txt"
-        target = mock / path
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_bytes(notice)
-        ref = {"path": path, "bytes": len(notice), "sha256": hashlib.sha256(notice).hexdigest()}
-        index = {kind: {entry["code"]: {"files": [ref]} for entry in catalog["entries"]}
-                 for kind, catalog in (("hyphenation", hyphenation), ("translation", translation))}
-        for name in ("notices.json", "sources.json"):
-            (mock / prefix / name).write_text(json.dumps(index, separators=(",", ":")))
-        for kind, catalog in (("hyphenation", hyphenation), ("translation", translation)):
-            extension = "cphyph" if kind == "hyphenation" else "yaml"
-            for entry in catalog["entries"]:
-                payload = mock / f"{entry['sha256']}.{extension}"
-                destination = mock / prefix / kind / payload.name
-                destination.parent.mkdir(parents=True, exist_ok=True)
-                shutil.move(payload, destination)
-                expected = temp_root / "asset-expected" / f"{kind}-{entry['code']}.txt"
-                expected.parent.mkdir(exist_ok=True)
-                expected.write_text("source/TEST-ONLY.txt\nnotices.json\nsources.json\n")
-        print("Asset smoke uses disposable working-source fixtures, not a release snapshot", flush=True)
-    translation_file = mock / "translation.json"
-    if translation_file.is_file():
-        from generate_language_template import generate
-        contract = json.loads(generate("simulator-local-fixture")["language-template.json"])
-        # Obsolete-snapshot tests intentionally serve mismatched bytes at the
-        # running firmware's lookup path, so parser rejection is still exercised.
-        lookup = dict(json.loads(translation_file.read_bytes()),
-                      source=contract["englishSourceSha256"], keyset=contract["keysetSha256"])
-        destination = mock / "catalogs" / lookup.get("channel", "rc") / "translation" / lookup["source"] / f"{lookup['keyset']}.json"
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(translation_file, destination)
-    return mock
 
 
 def run_smoke(args: argparse.Namespace) -> int:
@@ -393,51 +238,9 @@ def run_smoke(args: argparse.Namespace) -> int:
             factory_flash = temp_root / "language-flash.bin"
             factory_flash.write_bytes(b"\xa5" * 0x14000)
             env["CROSSINK_LANGUAGE_FLASH"] = str(factory_flash)
-        if args.asset_downloads:
-            env["CROSSINK_SIMULATOR_SMOKE_ASSET_DOWNLOADS"] = "1"
-            env["CROSSINK_ASSET_SMOKE_STAGE"] = "0"
-            env.pop("CROSSINK_ASSET_SMOKE_HYPHENATION_ONLY", None)
-            env.pop("CROSSINK_ASSET_SMOKE_EXPECT_TRANSLATION_REJECTION", None)
-            env.pop("CROSSINK_ASSET_SMOKE_EMPTY_CATALOG", None)
-            env.pop("CROSSINK_ASSET_SMOKE_SAVE_FAILURE", None)
-            if args.asset_save_failure:
-                env["CROSSINK_ASSET_SMOKE_SAVE_FAILURE"] = "1"
-            if args.asset_expect_translation_rejection:
-                env["CROSSINK_ASSET_SMOKE_EXPECT_TRANSLATION_REJECTION"] = "1"
-            env["CROSSINK_SIM_HTTP_MOCK_ROOT"] = str(prepare_asset_mock(temp_root, args.asset_snapshot, args.asset_hyphenation_only))
-            if args.asset_empty_catalog:
-                catalog_path = Path(env["CROSSINK_SIM_HTTP_MOCK_ROOT"]) / "hyphenation-v2.json"
-                catalog = json.loads(catalog_path.read_bytes())
-                catalog["entries"] = []
-                catalog_path.write_text(json.dumps(catalog, ensure_ascii=False, separators=(",", ":")))
-                env["CROSSINK_ASSET_SMOKE_EMPTY_CATALOG"] = "1"
-            env["CROSSPOINT_SIM_WIFI_NETWORKS"] = "asset-smoke:-40:open"
-            env["CROSSINK_LANGUAGE_FLASH"] = str(temp_root / "language-flash.bin")
-            if args.asset_hyphenation_only:
-                env["CROSSINK_ASSET_SMOKE_HYPHENATION_ONLY"] = "1"
-            if args.asset_captures:
-                env["CROSSINK_SIMULATOR_SMOKE_STATUS_BAR_CAPTURES"] = str(Path(args.asset_captures).resolve())
-        if args.language_file:
-            language_path = temp_root / "fs_" / ".crossink" / "languages" / "smoke.yaml"
-            language_path.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(Path(args.language_file), language_path)
-            env["CROSSINK_LANGUAGE_FLASH"] = str(temp_root / "language-flash.bin")
-            installer_env = dict(env, CROSSINK_TEST_SD=str(temp_root / "fs_"))
-            installed = subprocess.run(
-                [str(Path(args.language_installer).resolve()), "install", "EN", "0",
-                 "/.crossink/languages/smoke.yaml"],
-                cwd=temp_root, env=installer_env, text=True, capture_output=True, check=True, timeout=30,
-            )
-            code, generation = installed.stdout.strip().split("|")
-            settings = temp_root / "fs_" / ".crosspoint" / "crossink-settings.json"
-            settings.parent.mkdir(parents=True, exist_ok=True)
-            settings.write_text(
-                json.dumps({"language": code, "languageCacheGeneration": int(generation)})
-            )
         if args.hyphenation:
             from package_hyphenation import pack_bytes
-            # Only the disposable fixture changes: exercise the reader's book
-            # language independently of the selected interface language.
+            # Only the disposable fixture changes: exercise the reader's book language.
             target = temp_root / "fs_" / simulator_book_path.lstrip("/")
             updated = target.with_suffix(".hyphenation.epub")
             languages = 0
@@ -460,7 +263,7 @@ def run_smoke(args: argparse.Namespace) -> int:
             (packs / "hyph-zz.cphyph").write_bytes(data[:5] + b"zz" + data[7:])
             (packs / "hyph-zy.cphyph").write_bytes(data)  # mismatched community pack
             env["CROSSINK_SIMULATOR_SMOKE_HYPHENATION"] = "1"
-            env["CROSSINK_HYPHENATION_SMOKE_UI"] = code if args.language_file else "EN"
+            env["CROSSINK_HYPHENATION_SMOKE_UI"] = "EN"
         if args.hyphenation_captures:
             env["CROSSINK_SIMULATOR_SMOKE_STATUS_BAR_CAPTURES"] = str(Path(args.hyphenation_captures).resolve())
         if args.screen_calibration or args.theme_calibration:
@@ -626,7 +429,7 @@ def run_smoke(args: argparse.Namespace) -> int:
             text=True,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
-            timeout=args.timeout if args.timeout is not None else (300 if args.asset_downloads else 180 if args.about or args.support_export else 120),
+            timeout=args.timeout if args.timeout is not None else (180 if args.about or args.support_export else 120),
         )
 
         if factory_flash and factory_flash.read_bytes() != b"\xa5" * 0x14000:
@@ -663,10 +466,6 @@ def run_smoke(args: argparse.Namespace) -> int:
         return 2
     if args.css_toggle and "Partial CSS retry preserved cache/layout bytes" not in proc.stdout:
         print("Simulator did not verify CSS cache/layout preservation and completion", file=sys.stderr)
-        return 2
-
-    if args.language_file and f"Mapped {code} " not in proc.stdout:
-        print(f"Simulator did not boot with cached language {code}", file=sys.stderr)
         return 2
 
     for pattern in CRASH_PATTERNS:
@@ -713,17 +512,6 @@ def run_smoke(args: argparse.Namespace) -> int:
 
     if args.read_folder and f"Simulator smoke test passed: read folder {args.read_folder}" not in proc.stdout:
         print("Simulator did not complete the read folder checks", file=sys.stderr)
-        return 2
-
-    asset_marker = ("Simulator smoke test passed: empty catalog" if args.asset_empty_catalog else
-                    "Simulator smoke test passed: language save failure" if args.asset_save_failure else
-                    "Simulator smoke test passed: asset downloads")
-    if args.asset_downloads and asset_marker not in proc.stdout:
-        print("Simulator did not complete asset download integration checks", file=sys.stderr)
-        return 2
-
-    if args.asset_expect_translation_rejection and "obsolete translation catalog rejected" not in proc.stdout:
-        print("Simulator did not reject the obsolete translation contract", file=sys.stderr)
         return 2
 
     if args.font_recovery and "Simulator smoke test passed: font recovery" not in proc.stdout:
@@ -798,15 +586,6 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--receive-folder", action="store_true", help="Check receive folder selection, navigation and cancellation")
     parser.add_argument("--receive-folder-captures", help="Directory for receive folder picker framebuffer captures (PGM)")
     parser.add_argument("--status-bar-captures", help="Directory for status bar feature framebuffer captures (PGM)")
-    parser.add_argument("--language-file", help="SD language YAML installed before boot for localized smoke checks")
-    parser.add_argument("--language-installer", help="Native I18nIntegrationTool built from the same source (required with --language-file)")
-    parser.add_argument("--asset-downloads", action="store_true", help="Check mocked online catalog/download/explicit activation across minimal-boot reboots (requires test-only .invalid compiled endpoint)")
-    parser.add_argument("--asset-snapshot", help="Producer snapshot directory or snapshot.json copied read-only into disposable HTTP fixtures")
-    parser.add_argument("--asset-hyphenation-only", action="store_true", help="Run first-phase hyphenation without requiring a matching translation contract")
-    parser.add_argument("--asset-expect-translation-rejection", action="store_true", help="Require supplied obsolete translation catalog to be rejected after hyphenation succeeds")
-    parser.add_argument("--asset-empty-catalog", action="store_true", help="Verify a valid empty catalog exits without a transfer or network-error retry")
-    parser.add_argument("--asset-save-failure", action="store_true", help="Force settings publication failure after language preparation and verify explicit recovery restart")
-    parser.add_argument("--asset-captures", help="Directory for asset-download framebuffer captures (PGM)")
     parser.add_argument("--hyphenation", action="store_true", help="Check SD pack management, pinned flash banks, restart activation and deletion")
     parser.add_argument("--hyphenation-captures", help="Directory for hyphenation manager framebuffer captures (PGM)")
     parser.add_argument("--dictionary", action="store_true", help="Check French contractions and exact dictionary matches")
@@ -824,7 +603,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--font-recovery", action="store_true", help="Check reader selection recovery after font catalog memory pressure")
     parser.add_argument("--font-browser-return", action="store_true", help="Check SD font lookup and book rendering after leaving a minimal-network font browser boot")
     parser.add_argument("--font-family", help="Exercise custom-font size and dictionary lifecycle")
-    parser.add_argument("--timeout", type=int, help="Seconds before the simulator run is treated as hung (default: 120; 180 for about, support export or filename fonts; 300 for frontlight layout or asset downloads)")
+    parser.add_argument("--timeout", type=int, help="Seconds before the simulator run is treated as hung (default: 120; 180 for about, support export or filename fonts; 300 for frontlight layout)")
     parser.add_argument("--page-turns", type=int, default=2, help="Number of EPUB page-forward taps to run")
     parser.add_argument("--theme", choices=sorted(THEMES), help="UI theme to use during the smoke test")
     parser.add_argument("--opds-catalog", action="store_true", help="Check OPDS catalog release and download return flows")
@@ -846,16 +625,6 @@ def parse_args() -> argparse.Namespace:
         args.book = str(ROOT / "test" / "epubs" / "font-prewarm-benchmark.epub")
     if args.font_browser_return and (not args.font_dir or not args.font_family):
         parser.error("--font-browser-return requires --font-dir and --font-family")
-    if (args.asset_snapshot or args.asset_hyphenation_only or args.asset_captures or args.asset_expect_translation_rejection or args.asset_empty_catalog or args.asset_save_failure) and not args.asset_downloads:
-        parser.error("asset fixture/capture options require --asset-downloads")
-    if args.asset_expect_translation_rejection and (args.asset_hyphenation_only or not args.asset_snapshot):
-        parser.error("--asset-expect-translation-rejection requires a snapshot and the translation stage")
-    if args.asset_empty_catalog and (args.asset_expect_translation_rejection or args.asset_hyphenation_only):
-        parser.error("--asset-empty-catalog is a separate scenario")
-    if args.asset_save_failure and (args.asset_expect_translation_rejection or args.asset_hyphenation_only or args.asset_empty_catalog):
-        parser.error("--asset-save-failure requires a successful translation stage")
-    if args.asset_downloads and args.hyphenation:
-        parser.error("--asset-downloads and --hyphenation are separate smoke scenarios")
     if args.c3_font_sizes and args.env not in ("simulator", "simulator-X3") and not (args.font_dir and args.font_family):
         parser.error("--bitmap-font-sizes on S3 requires --font-dir and --font-family with cpfont fixtures")
     if args.cpfont_heading_sizes and not (args.c3_font_sizes and args.font_dir and args.font_family):
@@ -864,8 +633,6 @@ def parse_args() -> argparse.Namespace:
         parser.error("--font-cache-identity requires --font-dir and --font-family with 14/17/21pt cpfonts")
     if args.font_size_book and not args.c3_font_sizes:
         parser.error("--font-size-book requires --c3-font-sizes")
-    if args.language_file and not args.language_installer:
-        parser.error("--language-file requires --language-installer")
     return args
 
 
