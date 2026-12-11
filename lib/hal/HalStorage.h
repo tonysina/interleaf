@@ -55,6 +55,8 @@ class HalStorage {
   // SDK-managed saves reserve <path>.tmp and <path>.bak. Recovery can restore
   // the backup over the current file. Stores that manage their own backups
   // (e.g. settings.bin.bak) must use their own save and recovery routines.
+  // Simulator tests only: after a power cut the SDK recovery can restore an older .bak over a newer
+  // file (issue #8). Firmware saves go through AtomicFile / OwnedFileSwap.
   bool writeFile(const char* path, const String& content);
   // Ensure a directory exists, creating it if necessary. Returns true on success.
   bool ensureDirectoryExists(const char* path);
