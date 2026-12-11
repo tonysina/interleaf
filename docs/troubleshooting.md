@@ -24,11 +24,11 @@ This document shows common issues and possible solutions while using the device 
 1. Verify both devices are on the correct network (it must be a 2.4 GHz network; 5 GHz is not supported)
    - Check your computer/phone Wi-Fi settings
    - In **Join a Network** mode, your computer/phone and InterLeaf must be on the same Wi-Fi network
-   - In **Create Hotspot** mode, your computer/phone must be connected to the `CrossPoint-Reader` hotspot
+   - In **Create Hotspot** mode, your computer/phone must be connected to the `InterLeaf` hotspot
 2. Double-check the IP address
    - Make sure you typed it correctly
    - Include `http://` at the beginning
-   - If `http://crosspoint.local/` does not work, type the numeric address shown on the reader instead
+   - If `http://interleaf.local/` does not work, type the numeric address shown on the reader instead
 3. Try disabling VPN if you're using one
 4. Some networks have "client isolation" enabled, which stops devices on the same Wi-Fi from talking to each other. Use **Create Hotspot** mode or ask your network administrator
 

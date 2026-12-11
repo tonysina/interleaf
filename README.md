@@ -130,4 +130,6 @@ Upstream credits for individual ports are in [`CHANGELOG.md`](CHANGELOG.md).
 
 ## Licence
 
-MIT. See [`LICENSE`](LICENSE). Copyright (c) 2025 Dave Allie; Copyright (c) 2025 CrossPoint Reader organization.
+MIT. See [`LICENSE`](LICENSE). InterLeaf's changes are Copyright (c) 2026 Tony Sina. InterLeaf builds on code that is
+Copyright (c) 2025 Dave Allie and Copyright (c) 2025 CrossPoint Reader organization; the MIT licence requires those
+notices to stay in every copy. Licences of borrowed code and fonts are in [`licenses/`](licenses/).

@@ -28,27 +28,29 @@ Use one library per manifest and generated header. Each manifest maps a C++
 alias to an SVG filename without `.svg`:
 
 ```ini
-tabler-settings = settings
+tabler-lock = lock
 ```
 
 Generate it with the firmware wrapper, which selects the SVG source and calls
-the existing FreeInk icon generator:
+the existing FreeInk icon generator. The generator needs Pillow and CairoSVG:
 
 ```sh
-python3 scripts/generate_icons.py --library tabler \
-  --manifest src/components/icons/tablerIcons.manifest \
-  --sizes 28 --out src/components/icons/tablerIcons.h
-clang-format -i src/components/icons/tablerIcons.h
+uv run --no-project --with pillow --with cairosvg \
+  python3 scripts/generate_icons.py --library tabler-filled \
+  --manifest src/components/icons/tablerFilledIcons.manifest \
+  --sizes 28 --out src/components/icons/tablerFilledIcons.h
+clang-format -i src/components/icons/tablerFilledIcons.h
 ```
 
-Use `--library lucide` for existing Lucide manifests. The generated `Icon`
+Use `--library lucide` for the Lucide manifests (`listIcons`, `libraryIcons`,
+`keyboardIcons`, `selectionIcons`, `touchHeaderIcons`) and `--library tabler`
+for the outline Tabler manifests (`syncIcons`, `readingStatsIcons`). Each
+manifest's header comment holds its exact command. The generated `Icon`
 objects are library-neutral FreeInk assets, so use them with
-`freeink::ui::bitmapFromIcon()` exactly like the existing Lucide icons:
-
-Use `--library tabler-filled` for filled Tabler icons:
+`freeink::ui::bitmapFromIcon()`:
 
 ```cpp
-target.bitmap(rect, freeink::ui::bitmapFromIcon(icon_tabler_settings_28));
+target.bitmap(rect, freeink::ui::bitmapFromIcon(icon_tabler_lock_28));
 ```
 
 Do not edit generated `.h` files by hand. Add the SVG alias to its manifest,
