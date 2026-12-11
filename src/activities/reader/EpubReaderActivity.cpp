@@ -908,47 +908,56 @@ bool findClippingPageNear(Section& section, const std::string& clippingText, con
 
 uint16_t resolveClippingJumpPage(Section& section, const Clipping& clipping, const std::string& clippingText,
                                  const uint16_t fallbackPage) {
-  if (clippingHasSourceRange(clipping)) {
-    const uint16_t center = approximateRelayoutPage(clipping, section.pageCount);
-    // Source positions are separate from the older visible-text progress LUT.
-    // Verify nearby pages by their actual word ranges, never by repeated text.
-    for (int distance = 0; distance <= 8; ++distance) {
-      for (const int direction : {-1, 1}) {
-        if (distance == 0 && direction == 1) continue;
-        const int candidate = static_cast<int>(center) + direction * distance;
-        if (candidate < 0 || candidate >= section.pageCount) continue;
-        auto page = section.loadPage(candidate);
-        ClippingPageMatch match;
-        if (page && findClippingSourceRangeOnPage(*page, clipping, match)) return candidate;
-      }
-    }
-    return fallbackPage;
-  }
   constexpr uint16_t SEARCH_RADIUS = 8;
   if (section.pageCount == 0) return fallbackPage;
 
   const uint16_t pageCount = static_cast<uint16_t>(section.pageCount);
-  const uint8_t expectedTableColumn = tableColumnForSelection(clipping.tableSelection);
-  uint16_t resolvedPage = clampSectionPage(fallbackPage, pageCount);
   const uint16_t approximatePage = approximateRelayoutPage(clipping, pageCount);
-  if (!clippingText.empty() &&
-      findClippingPageNear(section, clippingText, approximatePage, SEARCH_RADIUS, resolvedPage, expectedTableColumn)) {
-    return resolvedPage;
-  }
+  // The stored page count can be a partial count from incremental layout, which
+  // scales the stored page far off. The paragraph start survives any relayout.
+  std::optional<uint16_t> paragraphPage;
+  if (clipping.paragraphIndex != UINT16_MAX) paragraphPage = section.getPageForParagraphIndex(clipping.paragraphIndex);
+  const uint16_t anchorPage = paragraphPage.has_value() ? clampSectionPage(*paragraphPage, pageCount) : approximatePage;
 
-  if (clipping.paragraphIndex != UINT16_MAX) {
-    const auto paragraphPage = section.getPageForParagraphIndex(clipping.paragraphIndex);
-    if (paragraphPage.has_value() && !clippingText.empty() &&
-        findClippingPageNear(section, clippingText, clampSectionPage(*paragraphPage, pageCount), SEARCH_RADIUS,
-                             resolvedPage, expectedTableColumn)) {
-      return resolvedPage;
+  if (clippingHasSourceRange(clipping)) {
+    // Source positions are separate from the older visible-text progress LUT.
+    // Verify nearby pages by their actual word ranges, never by repeated text.
+    const auto findSourceRangeNear = [&](const uint16_t center, uint16_t& outPage) {
+      for (int distance = 0; distance <= SEARCH_RADIUS; ++distance) {
+        for (const int direction : {-1, 1}) {
+          if (distance == 0 && direction == 1) continue;
+          const int candidate = static_cast<int>(center) + direction * distance;
+          if (candidate < 0 || candidate >= section.pageCount) continue;
+          auto page = section.loadPage(candidate);
+          ClippingPageMatch match;
+          if (page && findClippingSourceRangeOnPage(*page, clipping, match)) {
+            outPage = static_cast<uint16_t>(candidate);
+            return true;
+          }
+        }
+      }
+      return false;
+    };
+    uint16_t sourcePage = anchorPage;
+    if (findSourceRangeNear(anchorPage, sourcePage) ||
+        (anchorPage != approximatePage && findSourceRangeNear(approximatePage, sourcePage))) {
+      return sourcePage;
+    }
+  } else if (!clippingText.empty()) {
+    const uint8_t expectedTableColumn = tableColumnForSelection(clipping.tableSelection);
+    uint16_t textPage = anchorPage;
+    if (findClippingPageNear(section, clippingText, approximatePage, SEARCH_RADIUS, textPage, expectedTableColumn) ||
+        (paragraphPage.has_value() &&
+         findClippingPageNear(section, clippingText, anchorPage, SEARCH_RADIUS, textPage, expectedTableColumn)) ||
+        findClippingPageNear(section, clippingText, clampSectionPage(fallbackPage, pageCount), SEARCH_RADIUS, textPage,
+                             expectedTableColumn)) {
+      return textPage;
     }
   }
 
-  if (!clippingText.empty()) {
-    findClippingPageNear(section, clippingText, resolvedPage, SEARCH_RADIUS, resolvedPage, expectedTableColumn);
-  }
-  return resolvedPage;
+  LOG_DBG("ERS", "Clipping not found near page %u (estimate %u); using page %u", anchorPage, approximatePage,
+          anchorPage);
+  return anchorPage;
 }
 
 ToastRect computeToastRect(const GfxRenderer& renderer, const char* msg) {
