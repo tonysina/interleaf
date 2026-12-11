@@ -64,9 +64,10 @@ jobs:
         with:
           submodules: recursive
 
-      - uses: actions/setup-python@v6
+      # Python 3.14 plus the pinned PlatformIO Core: TlsFragmentConfigRegression reads `pio project config`.
+      - uses: $/.github/actions/setup-platformio
         with:
-          python-version: "3.14"
+          cache-scope: host-tests
 
       - name: Build and run host tests
         run: |
