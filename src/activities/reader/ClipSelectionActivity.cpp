@@ -527,7 +527,7 @@ bool ClipSelectionActivity::loadDisplayPage(const int pageIdx) {
 }
 
 void ClipSelectionActivity::drawDisplayPage() {
-  Page& page = *displayPage;
+  const Page& page = *displayPage;
   const auto drawPage = [&]() {
     renderer.clearScreen(ReaderUtils::readerBackgroundColor());
     const GfxRenderer::TextDarknessScope pageText(renderer, 0);  // book page text, not the UI level (as before)
