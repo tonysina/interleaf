@@ -22,6 +22,12 @@
 # with the frame buffer and an 8 KB render stack in use (keyboard mode entry, interleaf_device6_cpulock.log
 # 11:53:17: free 127,296, largest 114,676), yet at Home (16 KB render stack) its largest block is 73,716: the
 # stack no longer fits B and takes 16 KB out of the span. B must hold 60.5 KB but not 68.7 KB; 62,000 is inside.
+# 2026-12-11 (InterLeaf 2026.12.11, interleaf_2026.12.11_calib_20261211-1004.log): the device boots 194,948 B free
+# (largest 114,676), Home 97,796/73,716, reader enter 115,848/94,196, reading 114,500/94,196. The simulator read boot
+# 191,948, so A grows by 2,800 (128,028 -> 130,828): boot 194,748, Home 94,480, both still below the device.
+# Open gap: Home largest reads 77,812 vs the device's 73,716 (4 KB optimistic). No B size reproduces it (B < 62 KB
+# gives 90,100, B >= 63 KB gives 77,812): the device allocates ~4 KB in A's span after boot that the simulator
+# does not model (suspect the USB serial driver while a host is connected). Treat Home largest as 4 KB optimistic.
 # The allocator takes the smallest pool first and, inside a pool, the smallest fitting block (TLSF good fit).
 # The allocator now tries A, then B, then C, and takes the smallest fitting block (as ESP-IDF does:
 # memory_layout.c soc_memory_types, TLSF good fit). That alone reproduces the device's Home largest
@@ -45,5 +51,5 @@ if [ ! "$prog" -ef "$link" ]; then
   ln -f "$prog" "$link.$$" && mv -f "$link.$$" "$link" || exit 1
 fi
 CROSSINK_SIMULATOR_RESOURCE_MODE=on CROSSINK_SIMULATOR_RESOURCE_CALIBRATED=boot_20261128 \
-CROSSINK_SIMULATOR_INTERNAL_POOLS=128028,62000,2044 \
+CROSSINK_SIMULATOR_INTERNAL_POOLS=130828,62000,2044 \
 .pio/build-sim/simulator-X3/"InterLeaf X3" "$@"
