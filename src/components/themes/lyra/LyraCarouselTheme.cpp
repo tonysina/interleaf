@@ -15,7 +15,6 @@
 
 #include "RecentBooksStore.h"
 #include "activities/reader/BookReadingStats.h"
-#include "components/TouchRegistry.h"
 #include "components/UITheme.h"
 #include "components/UiAppHelpers.h"
 #include "components/icons/cover.h"
@@ -132,76 +131,6 @@ Rect computeCenterCoverSlotRect(const GfxRenderer& renderer, Rect rect, const st
   return Rect{centerX, centerDrawY, kDisplayCenterW, kDisplayCenterH};
 }
 
-void registerCoverTarget(const GfxRenderer& renderer, int bookIdx, Rect rect, int bookCount, int* registeredIds,
-                         int& registeredCount) {
-  if (bookIdx < 0 || bookIdx >= bookCount || rect.width <= 0 || rect.height <= 0) return;
-  for (int i = 0; i < registeredCount; ++i) {
-    if (registeredIds[i] == bookIdx) return;
-  }
-  if (registeredCount < LyraCarouselMetrics::values.homeRecentBooksCount) {
-    registeredIds[registeredCount++] = bookIdx;
-  }
-  const auto safe = UITheme::getInstance().getScreenSafeArea(renderer, true, false);
-  const int right = std::min(rect.x + rect.width, safe.x + safe.width);
-  const int bottom = std::min(rect.y + rect.height, safe.y + safe.height);
-  rect.x = std::max(rect.x, safe.x);
-  rect.y = std::max(rect.y, safe.y);
-  rect.width = right - rect.x;
-  rect.height = bottom - rect.y;
-  if (rect.width > 0 && rect.height > 0) TouchRegistry::getInstance().add(rect, bookIdx, TouchRegistry::Cover);
-}
-
-void registerCarouselCoverTouchTargets(const GfxRenderer& renderer, Rect rect,
-                                       const std::vector<RecentBook>& recentBooks, int centerIdx) {
-  const int bookCount = static_cast<int>(recentBooks.size());
-  if (bookCount <= 0 || centerIdx < 0 || centerIdx >= bookCount) return;
-
-  const int screenW = renderer.getScreenWidth();
-  const Rect centerCoverSlotRect = computeCenterCoverSlotRect(renderer, rect, recentBooks);
-  const int centerX = centerCoverSlotRect.x;
-  const int sideMaxHeight = std::max(kNearSideInnerH, kNearSideOuterH);
-  const int sideTileY = centerCoverSlotRect.y + (kDisplayCenterH - sideMaxHeight) / 2;
-  const int nearOverlap = 4;
-  const int farOverlap = 2;
-  constexpr int nearCoverInset = 10;
-  const int baseLeftNearX = centerX - kNearSideW + nearOverlap;
-  const int baseRightNearX = centerX + kDisplayCenterW - nearOverlap;
-  const int leftNearX = baseLeftNearX + nearCoverInset;
-  const int rightNearX = baseRightNearX - nearCoverInset;
-  const int leftFarX = std::max(0, baseLeftNearX - kFarSideW + farOverlap);
-  const int rightFarX = std::min(screenW - kFarSideW, baseRightNearX + kNearSideW - farOverlap);
-  int registeredIds[LyraCarouselMetrics::values.homeRecentBooksCount] = {-1, -1, -1};
-  int registeredCount = 0;
-
-  const int leftNearIdx = (centerIdx + bookCount - 1) % bookCount;
-  const int leftFarIdx = (centerIdx + bookCount - 2) % bookCount;
-  const int rightNearIdx = (centerIdx + 1) % bookCount;
-  const int rightFarIdx = (centerIdx + 2) % bookCount;
-
-  if (bookCount >= 5) {
-    registerCoverTarget(renderer, leftFarIdx,
-                        Rect{leftFarX, sideTileY, kFarSideW, std::max(kFarSideInnerH, kFarSideOuterH)}, bookCount,
-                        registeredIds, registeredCount);
-  }
-  if (bookCount >= 4) {
-    registerCoverTarget(renderer, rightFarIdx,
-                        Rect{rightFarX, sideTileY, kFarSideW, std::max(kFarSideOuterH, kFarSideInnerH)}, bookCount,
-                        registeredIds, registeredCount);
-  }
-  if (bookCount >= 2) {
-    registerCoverTarget(renderer, leftNearIdx,
-                        Rect{leftNearX, sideTileY, kNearSideW, std::max(kNearSideInnerH, kNearSideOuterH)}, bookCount,
-                        registeredIds, registeredCount);
-  }
-  if (bookCount >= 3) {
-    registerCoverTarget(renderer, rightNearIdx,
-                        Rect{rightNearX, sideTileY, kNearSideW, std::max(kNearSideOuterH, kNearSideInnerH)}, bookCount,
-                        registeredIds, registeredCount);
-  }
-  registerCoverTarget(renderer, centerIdx, shrinkCenterCoverRect(centerCoverSlotRect), bookCount, registeredIds,
-                      registeredCount);
-}
-
 void drawPerspectiveOutline(const GfxRenderer& renderer, int x, int y, int width, int leftHeight, int rightHeight) {
   const int maxHeight = std::max(leftHeight, rightHeight);
   const int topLeft = (maxHeight - leftHeight) / 2;
@@ -258,7 +187,6 @@ void LyraCarouselTheme::setPreRenderIndex(int idx) {
 void LyraCarouselTheme::drawCarouselBorder(GfxRenderer& renderer, Rect coverRect,
                                            const std::vector<RecentBook>& recentBooks, int centerIdx,
                                            bool inCarouselRow) const {
-  registerCarouselCoverTouchTargets(renderer, coverRect, recentBooks, centerIdx);
   if (!inCarouselRow) return;
   Rect borderRect = shrinkCenterCoverRect(computeCenterCoverSlotRect(renderer, coverRect, recentBooks));
   renderer.drawRoundedRect(borderRect.x, borderRect.y, borderRect.width, borderRect.height, kSelectionLineW,
@@ -488,7 +416,6 @@ void LyraCarouselTheme::drawRecentBookCover(GfxRenderer& renderer, Rect rect,
 
   // Always outline the centre cover at its own edge (white ring sits outside the black line);
   // thicker when the carousel row is active
-  registerCarouselCoverTouchTargets(renderer, rect, recentBooks, centerIdx);
   const int outlineW = inCarouselRow ? kSelectionLineW : kThinOutlineW;
   renderer.drawRoundedRect(lastCenterCoverRect.x, lastCenterCoverRect.y, lastCenterCoverRect.width,
                            lastCenterCoverRect.height, outlineW, kCornerRadius, true);
@@ -547,7 +474,6 @@ void LyraCarouselTheme::drawButtonMenu(GfxRenderer& renderer, Rect rect, int but
   // Rect is retained by the BaseTheme interface; this carousel menu anchors to the screen bottom.
 
   const MenuLayoutMetrics metrics = computeMenuLayout(renderer, buttonCount);
-  registerButtonMenuTouchTargets(renderer, buttonCount);
 
   for (int i = 0; i < buttonCount; ++i) {
     const int tileX = metrics.x + i * metrics.tileW;
@@ -580,22 +506,6 @@ void LyraCarouselTheme::drawButtonMenu(GfxRenderer& renderer, Rect rect, int but
       renderer.drawText(fontId, metrics.x + (metrics.width - labelWidth) / 2, metrics.labelY, visible.c_str());
     }
   }
-}
-
-void LyraCarouselTheme::registerButtonMenuTouchTargets(const GfxRenderer& renderer, int buttonCount) const {
-  if (buttonCount <= 0) return;
-  const MenuLayoutMetrics metrics = computeMenuLayout(renderer, buttonCount);
-  const Rect touchRect = buttonMenuTouchRect(renderer, buttonCount);
-  for (int i = 0; i < buttonCount; ++i) {
-    TouchRegistry::getInstance().add(Rect{metrics.x + i * metrics.tileW, touchRect.y, metrics.tileW, touchRect.height},
-                                     i, TouchRegistry::Item);
-  }
-}
-
-Rect LyraCarouselTheme::buttonMenuTouchRect(const GfxRenderer& renderer, const int buttonCount) {
-  if (buttonCount <= 0) return Rect{0, 0, 0, 0};
-  const MenuLayoutMetrics metrics = computeMenuLayout(renderer, buttonCount);
-  return Rect{metrics.x, metrics.labelY, metrics.width, metrics.rowY + metrics.tileH - metrics.labelY};
 }
 
 // ---------------------------------------------------------------------------

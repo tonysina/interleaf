@@ -4,7 +4,6 @@
 #include <BoardConfig.h>
 #include <HalClock.h>
 #include <HalDisplay.h>
-#include <HalFrontlight.h>
 #include <HalGPIO.h>
 #include <HalStorage.h>
 #include <HalTiltSensor.h>
@@ -53,8 +52,7 @@ Snapshot capture() {
 #ifdef SIMULATOR
   info.simulated = true;
   info.sdmmc = FREEINK_SD_SDMMC;
-  info.touch = gpio.hasTouch() ? Presence::Simulated : Presence::Absent;
-  info.frontlight = Frontlight.present() ? Presence::Simulated : Presence::Absent;
+  info.touch = Presence::Absent;
   info.rtc = halClock.isAvailable() ? Presence::Simulated : Presence::Absent;
   info.imu = halTiltSensor.isAvailable() ? Presence::Simulated : Presence::Absent;
 #else
@@ -64,8 +62,7 @@ Snapshot capture() {
   info.displayPanel = display.getPanelName();
   info.touchController = touchName(board.touch.controller);
   info.sdmmc = board.sdmmc.busWidth != 0;
-  info.touch = presence(board.touch.controller != BoardConfig::TouchController::None, gpio.hasTouch());
-  info.frontlight = Frontlight.present() ? Presence::Available : Presence::Absent;
+  info.touch = presence(board.touch.controller != BoardConfig::TouchController::None, false);
   info.rtc = presence(board.sensors.rtcType != BoardConfig::RtcType::None, halClock.isAvailable());
   info.imu = presence(board.sensors.imuType != BoardConfig::ImuType::None, halTiltSensor.isAvailable());
   info.chip = ESP.getChipModel();

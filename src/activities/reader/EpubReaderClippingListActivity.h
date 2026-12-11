@@ -37,20 +37,17 @@ class EpubReaderClippingListActivity final : public Activity {
   static constexpr size_t CLIPPING_WINDOW_SIZE = 20;
   freeink::ui::GfxRendererTarget uiTarget;
   UiApp app;
-  std::atomic<bool> uiReady{false};
   int visibleRows = 1;
   int topIndex = 0;
   std::vector<freeink::ui::ListItem> uiItems;
   std::array<std::string, CLIPPING_WINDOW_SIZE> uiLabels;
 
   static void listScreen(UiApp::ScreenType& screen, void* user);
-  static void onRowEvent(const freeink::ui::ActionEvent& event, void* user);
   void buildListScreen(UiApp::ScreenType& screen);
   int getDetailTextWidth() const;
   int getDetailLinesPerPage() const;
   int getDetailPageCount() const;
   void deleteSelectedClipping();
-  bool canDeleteFromDetail() const;
   void closeDetail();
   void jumpToSelectedClipping();
   void openSelectedDetail();

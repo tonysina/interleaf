@@ -36,17 +36,10 @@ DictionaryLookupController::DictionaryLookupController(GfxRenderer& renderer, Ma
 DictionaryLookupController::~DictionaryLookupController() { onExit(); }
 
 namespace {
-constexpr int kDictionarySwitchTouchHeight = 56;
 constexpr size_t kDictionaryNotFoundTitleCapacity = 96;
 
 void dictionaryNotFoundTitle(char (&title)[kDictionaryNotFoundTitleCapacity]) {
   snprintf(title, sizeof(title), "%s: %s", tr(STR_DICTIONARY), tr(STR_NOT_FOUND));
-}
-
-Rect dictionarySwitchTouchRect(const GfxRenderer& renderer) {
-  const int buttonHintsHeight = UITheme::getButtonHintsReserve(renderer);
-  return Rect{0, renderer.getScreenHeight() - buttonHintsHeight - kDictionarySwitchTouchHeight,
-              renderer.getScreenWidth(), kDictionarySwitchTouchHeight};
 }
 
 void logDictionaryLookupTaskEnd() {

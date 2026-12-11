@@ -17,10 +17,11 @@ endforeach()
 add_executable(FlashBlobCachePartitionTest FlashBlobCachePartitionTest.cpp
   ${REPO_ROOT}/lib/EpdFont/FlashBlobCache.cpp
   ${REPO_ROOT}/lib/HalFlashPartition/HalFlashPartition.cpp
-  ${REPO_ROOT}/lib/HyphenationPack/HyphenationPack.cpp)
+  ${REPO_ROOT}/lib/HyphenationPack/HyphenationPack.cpp
+  ${REPO_ROOT}/lib/uzlib/src/uzlib_checksums.c)
 target_include_directories(FlashBlobCachePartitionTest PRIVATE stubs
   ${REPO_ROOT}/lib/EpdFont ${REPO_ROOT}/lib/HalFlashPartition
-  ${REPO_ROOT}/lib/HyphenationPack ${REPO_ROOT}/lib/Memory)
+  ${REPO_ROOT}/lib/HyphenationPack ${REPO_ROOT}/lib/Memory ${REPO_ROOT}/lib/uzlib/src)
 target_compile_features(FlashBlobCachePartitionTest PRIVATE cxx_std_20)
 target_compile_definitions(FlashBlobCachePartitionTest PRIVATE SIMULATOR=1)
 target_compile_options(FlashBlobCachePartitionTest PRIVATE -UNDEBUG)

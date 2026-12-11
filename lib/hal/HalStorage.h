@@ -10,16 +10,6 @@
 
 class HalFile;
 
-enum class UsbDriveState : uint8_t {
-  Unsupported,
-  WaitingForHost,
-  Connected,
-  Accessed,
-  Ejected,
-  Disconnected,
-  IoError,
-};
-
 class HalStorage {
  public:
   enum class StartupError : uint8_t {
@@ -63,12 +53,6 @@ class HalStorage {
   // Install SdFat timestamp support when an RTC-backed clock is available.
   void installDateTimeCallback(const uint8_t* utcOffsetQuarterHoursBiased);
 
-  bool beginUsbDrive();
-  bool disconnectUsbDriveHost();
-  bool endUsbDrive();
-  UsbDriveState usbDriveState() const;
-  bool usbDriveHostSuspended() const;
-
   HalFile open(const char* path, const oflag_t oflag = O_RDONLY);
   bool mkdir(const char* path, const bool pFlag = true);
   bool exists(const char* path);
@@ -89,16 +73,10 @@ class HalStorage {
   class StorageLock;  // private class, used internally
 
  private:
-#if FREEINK_CAP_USB_MSC
-  class UsbDriveContext;
-#endif
   static HalStorage instance;
 
   bool initialized = false;
   SemaphoreHandle_t storageMutex = nullptr;
-#if FREEINK_CAP_USB_MSC
-  std::unique_ptr<UsbDriveContext> usbDriveContext;
-#endif
 };
 
 #define Storage HalStorage::getInstance()

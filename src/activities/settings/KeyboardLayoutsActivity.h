@@ -28,7 +28,6 @@ class KeyboardLayoutsActivity final : public Activity {
 
   freeink::ui::GfxRendererTarget uiTarget;
   UiApp app;
-  std::atomic<bool> uiReady{false};
   int visibleRows = 1;
   int topIndex = 0;
   freeink::ui::ListItem rowItems[keyboard_layouts::COUNT]{};
@@ -36,6 +35,5 @@ class KeyboardLayoutsActivity final : public Activity {
   bool isLocked(uint8_t index) const;
   void toggleSelected();
   static void listScreen(UiApp::ScreenType& screen, void* user);
-  static void onRowEvent(const freeink::ui::ActionEvent& event, void* user);
   void buildListScreen(UiApp::ScreenType& screen);
 };

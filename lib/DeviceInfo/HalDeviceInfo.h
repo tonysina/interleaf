@@ -32,7 +32,6 @@ struct Snapshot {
   bool sdReady = false;
   Presence psram = Presence::Absent;
   Presence touch = Presence::Absent;
-  Presence frontlight = Presence::Absent;
   Presence rtc = Presence::Absent;
   Presence imu = Presence::Absent;
 };

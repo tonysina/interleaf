@@ -16,11 +16,8 @@
 namespace {
 using ButtonIndex = uint8_t;
 constexpr ButtonIndex kNoButton = UINT8_MAX;
-constexpr float LEFT_EDGE_BACK_GESTURE_FRAC_X = 0.25f;
 constexpr float BOTTOM_EDGE_HOME_GESTURE_FRAC_Y = 0.06f;
 constexpr float READER_BOTTOM_EDGE_HOME_GESTURE_FRAC_Y = 0.12f;
-constexpr float TOP_EDGE_MENU_GESTURE_FRAC_Y = 0.14f;
-constexpr unsigned long TOUCH_HELD_OVERRIDE_WINDOW_MS = 250;
 
 constexpr float bottomEdgeHomeGestureFraction(const bool readerMode) {
   return readerMode ? READER_BOTTOM_EDGE_HOME_GESTURE_FRAC_Y : BOTTOM_EDGE_HOME_GESTURE_FRAC_Y;
@@ -318,9 +315,6 @@ bool MappedInputManager::wasPressed(const Button button) const {
     if (mapButton(button, &HalGPIO::wasPressed)) {
       return true;
     }
-    if (wasFrontButtonHintTouchedDown(mappedFrontButtonFor(button))) {
-      return true;
-    }
 
     if (releaseSuppression.isPowerReleaseSuppressed()) return false;
 
@@ -337,13 +331,7 @@ bool MappedInputManager::wasPressed(const Button button) const {
            gpio.wasPressed(HalGPIO::BTN_POWER);
   }
 
-  if (button == Button::Back && wasBackGesture()) {
-    return true;
-  }
-
-  const uint8_t frontButton = mappedFrontButtonFor(button);
-  return mapButton(button, &HalGPIO::wasPressed) ||
-         (frontButton != kNoButton && wasFrontButtonHintTouchedDown(frontButton));
+  return mapButton(button, &HalGPIO::wasPressed);
 }
 
 bool MappedInputManager::wasReleased(const Button button) const {
@@ -358,10 +346,6 @@ bool MappedInputManager::wasReleased(const Button button) const {
 #endif
 
   if (button == Button::Back) {
-    if (wasBackGesture()) {
-      return true;
-    }
-
     if (!simulatedRelease && !mapButton(button, &HalGPIO::wasReleased)) {
       return false;
     }
@@ -374,8 +358,7 @@ bool MappedInputManager::wasReleased(const Button button) const {
   }
 
   if (button == Button::Confirm) {
-    if (simulatedRelease || mapButton(button, &HalGPIO::wasReleased) ||
-        wasFrontButtonHintTapped(mappedFrontButtonFor(button))) {
+    if (simulatedRelease || mapButton(button, &HalGPIO::wasReleased)) {
       if (releaseSuppression.consumeConfirmRelease()) {
         return false;
       }
@@ -428,9 +411,7 @@ bool MappedInputManager::wasReleased(const Button button) const {
   }
 #endif
 
-  const uint8_t frontButton = mappedFrontButtonFor(button);
-  return simulatedRelease || mapButton(button, &HalGPIO::wasReleased) ||
-         (frontButton != kNoButton && wasFrontButtonHintTapped(frontButton));
+  return simulatedRelease || mapButton(button, &HalGPIO::wasReleased);
 }
 
 bool MappedInputManager::isPressed(const Button button) const {

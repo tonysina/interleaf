@@ -36,8 +36,6 @@
 //   arena.clear();   // all nodes gone, no per-object free needed
 //   arena.release(); // done with the arena entirely (onExit)
 
-enum class ArenaBacking : uint8_t { Default, PsramOnly, PsramPreferred };
-
 struct alignas(std::max_align_t) ArenaSlab {
   ArenaSlab* next;
   size_t capacity;
@@ -57,7 +55,7 @@ struct Arena {
   ArenaSlab* current = nullptr;
   size_t slabSize = 0;
 
-  explicit Arena(const ArenaBacking backing = ArenaBacking::Default) : backing_(backing) {}
+  Arena() = default;
   ~Arena() { release(); }
   Arena(const Arena&) = delete;
   Arena& operator=(const Arena&) = delete;
@@ -156,21 +154,10 @@ struct Arena {
   }
 
  private:
-  ArenaBacking backing_ = ArenaBacking::Default;
-
   ArenaSlab* allocSlab(const size_t dataSize) {
     if (dataSize > SIZE_MAX - sizeof(ArenaSlab)) return nullptr;
     const size_t bytes = sizeof(ArenaSlab) + dataSize;
-    HeapByteBuffer storage;
-    if (backing_ == ArenaBacking::Default) {
-      storage = makeAlignedByteBufferNoThrow(bytes);
-    } else {
-      if (MemoryBudget::canAllocatePsram(bytes)) storage = makeAlignedByteBufferNoThrow(bytes, MemoryPool::Psram);
-      if (!storage && backing_ == ArenaBacking::PsramPreferred &&
-          MemoryBudget::canAllocateInternal(bytes, MemoryBudget::EPUB_LAYOUT_INTERNAL_RESERVE, 8U * 1024U)) {
-        storage = makeAlignedByteBufferNoThrow(bytes, MemoryPool::Internal);
-      }
-    }
+    HeapByteBuffer storage = makeAlignedByteBufferNoThrow(bytes);
     if (!storage) return nullptr;
     const auto pool = byteBufferPool(storage.get());
     // Ownership transfers to the slab chain; release/clear/restore use the

@@ -169,6 +169,10 @@ class DictHtmlRenderer {
   void normalizeHtmlChunk(const char* buf, int len, bool isLast);
 
   std::vector<StackEntry> tagStack;
+  // Untrusted entries can nest without end. Past MAX_TAG_DEPTH, tags are counted here
+  // (to keep open/close balanced) and do not change formatting, so the stack stays small.
+  static constexpr size_t MAX_TAG_DEPTH = 32;
+  uint32_t ignoredDepth = 0;
 
   FormatState fmt;
 

@@ -102,7 +102,6 @@ TEST_F(EpubGrayscaleTest, CachedPixelsMatchReferenceAcrossRotationsModesOffsetsA
     for (int width : {792, 800})
       for (int orientation = 0; orientation < 4; ++orientation)
         for (int mode = 0; mode < 3; ++mode) {
-          ImageBlock::releaseSessionPixelCache();
           fakeheap::reset(psram);
           GfxRenderer r(width, 481);
           r.orientation = GfxRenderer::Orientation(orientation);
@@ -141,7 +140,6 @@ TEST_F(EpubGrayscaleTest, MonochromeCachedPixelsKeepFinalPatternAcrossRotationsA
   static constexpr int samples[] = {0, 32, 64, 96, 128, 160, 192, 224, 255};
   for (bool psram : {false, true}) {
     for (int orientation = 0; orientation < 4; ++orientation) {
-      ImageBlock::releaseSessionPixelCache();
       fakeheap::reset(psram);
       GfxRenderer r;
       r.orientation = GfxRenderer::Orientation(orientation);
@@ -195,8 +193,7 @@ TEST_F(EpubGrayscaleTest, EachTargetRequiresItsOwnCacheAndNightSharesMonochromeP
   EXPECT_EQ(r.bw, explicitMono);
 }
 
-TEST_F(EpubGrayscaleTest, NoStripUsesFullScreenAndRetainedHitAvoidsReads) {
-  fakeheap::reset(true);
+TEST_F(EpubGrayscaleTest, NoStripUsesFullScreen) {
   GfxRenderer r;
   const int w = 479, h = 789;
   Storage.put("image.pxc", cache(w, h));
@@ -205,7 +202,6 @@ TEST_F(EpubGrayscaleTest, NoStripUsesFullScreenAndRetainedHitAvoidsReads) {
     r.clearScreen(mode == 0 ? 255 : 0);
     ASSERT_TRUE(renderFromCache(r, "image.pxc", -3, -5, w, h));
     EXPECT_EQ(r.bw, reference(r, w, h, -3, -5, 0, r.height));
-    EXPECT_EQ(Storage.data("image.pxc").readCalls, 3u);
   }
 }
 
@@ -280,19 +276,6 @@ TEST_F(EpubGrayscaleTest, RowAllocationFallsBackAndFailuresCloseCache) {
   EXPECT_FALSE(renderFromCache(r, "image.pxc", 0, 0, 479, 789));
 }
 
-TEST_F(EpubGrayscaleTest, RetentionFailureFallsBackWithoutOverrunningOldBuffer) {
-  fakeheap::reset(true);
-  GfxRenderer r;
-  Storage.put("small.pxc", cache(11, 13));
-  ASSERT_TRUE(renderFromCache(r, "small.pxc", 0, 0, 11, 13));
-  Storage.put("large.pxc", cache(479, 789));
-  fakeheap::external.fail = 1;
-  r.clearScreen(255);
-  ASSERT_TRUE(renderFromCache(r, "large.pxc", 0, 0, 479, 789));
-  EXPECT_EQ(r.bw, reference(r, 479, 789, 0, 0, 0, r.height));
-  EXPECT_EQ(retainedPxcCapacity, 39u);
-}
-
 TEST_F(EpubGrayscaleTest, ImageBlockPreservesScanAndFailureFallback) {
   GfxRenderer r;
   ImageBlock block("image.jpg", "", 21, 23);
@@ -314,13 +297,12 @@ TEST_F(EpubGrayscaleTest, PlanePathsProduceIdenticalBytesAndRestoreBw) {
     for (bool text : {false, true}) {
       std::vector<uint8_t> expectedLsb, expectedMsb;
       for (int path = 0; path < 5; ++path) {
-        ImageBlock::releaseSessionPixelCache();
         fakeheap::reset(path != 0);
         GfxRenderer r;
         r.orientation = GfxRenderer::Orientation(orientation);
         // Strips, async allocation failures, two async planes, retained full scratch.
-        if (path == 1) fakeheap::external.failOnAttempt = 1;
-        if (path == 2) fakeheap::external.failOnAttempt = 2;
+        if (path == 1) fakeheap::internal.failOnAttempt = 1;
+        if (path == 2) fakeheap::internal.failOnAttempt = 2;
         int w = r.getScreenWidth() - 7, h = r.getScreenHeight() - 11;
         Storage.put("one_gray_v4.pxc", cache(w, h));
         Storage.put("two_gray_v4.pxc", cache(21, 23));
@@ -355,52 +337,25 @@ TEST_F(EpubGrayscaleTest, PlanePathsProduceIdenticalBytesAndRestoreBw) {
     }
 }
 
-TEST_F(EpubGrayscaleTest, ScratchAllocationKeepsFullPlanesInPsramAndFallsBackToSmallStrips) {
-  constexpr size_t planeBytes = 96 * 552;
+TEST_F(EpubGrayscaleTest, ScratchAllocationUsesOneInternalStripEvenWithPsram) {
   constexpr size_t stripBytes = 96 * 80;
-  for (int scenario = 0; scenario < 7; ++scenario) {
+  for (int scenario = 0; scenario < 3; ++scenario) {
     SCOPED_TRACE(scenario);
-    fakeheap::reset(scenario != 1);
-    if (scenario == 2) fakeheap::external.free = planeBytes + 128 * 1024 - 1;
-    if (scenario == 3) fakeheap::external.largest = stripBytes;
-    if (scenario >= 4) fakeheap::external.fail = scenario == 4 ? 1 : 2;
-    if (scenario == 6) fakeheap::internal.fail = 1;
+    fakeheap::reset(scenario == 1);
+    if (scenario == 2) fakeheap::internal.fail = 1;
     size_t size = 123;
-    bool inPsram = true;
-    auto scratch = EpubGrayscale::allocateScratch(96, 552, size, inPsram);
-    if (scenario == 6) {
+    auto scratch = EpubGrayscale::allocateScratch(96, 552, size);
+    if (scenario == 2) {
       EXPECT_FALSE(scratch);
       EXPECT_EQ(size, 0u);
-      EXPECT_FALSE(inPsram);
     } else {
       ASSERT_TRUE(scratch);
-      EXPECT_EQ(size, scenario == 0 ? planeBytes : stripBytes);
-      EXPECT_EQ(inPsram, scenario != 1 && scenario != 5);
-      EXPECT_EQ(fakeheap::live.at(scratch.get()).bytes, size);
-      EXPECT_EQ(fakeheap::live.at(scratch.get()).external, inPsram);
+      EXPECT_EQ(size, stripBytes);
+      EXPECT_EQ(fakeheap::live.at(scratch.get()).bytes, stripBytes);
+      EXPECT_FALSE(fakeheap::live.at(scratch.get()).external);
     }
-    EXPECT_EQ(fakeheap::internal.attempts, scenario == 1 || scenario >= 5 ? 1u : 0u);
-  }
-}
-
-TEST_F(EpubGrayscaleTest, RetainedEegoPlaneReusesStorageAndPreservesPixelsWithoutAllocations) {
-  fakeheap::reset(true);
-  size_t size = 0;
-  bool inPsram = false;
-  auto scratch = EpubGrayscale::allocateScratch(96, 552, size, inPsram);
-  ASSERT_TRUE(scratch);
-  ASSERT_EQ(size, 52992u);
-  const auto attempts = fakeheap::external.attempts;
-  for (int turn = 0; turn < 3; ++turn) {
-    GfxRenderer r(768, 552);
-    Page page;
-    const auto live = r.bw;
-    ASSERT_TRUE(EpubGrayscale::runTiledGrayscalePass(r, page, 1, 0, 0, true, true, false, scratch.get(), size, false));
-    EXPECT_EQ(page.allVisits, 2);
-    EXPECT_EQ(r.bw, live);
-    EXPECT_EQ(r.events, (std::vector<std::string>{"lsb", "msb", "gray", "cleanup"}));
-    EXPECT_EQ(fakeheap::external.attempts, attempts);
-    EXPECT_EQ(fakeheap::internal.attempts, 0u);
+    EXPECT_EQ(fakeheap::internal.attempts, 1u);
+    EXPECT_EQ(fakeheap::external.attempts, 0u);
   }
 }
 
@@ -408,8 +363,8 @@ TEST_F(EpubGrayscaleTest, DisabledImageGrayscaleNeverVisitsImagesWithTextAaOrWit
   for (bool text : {false, true}) {
     for (int path = 0; path < 4; ++path) {
       fakeheap::reset(path != 0);
-      if (path == 1) fakeheap::external.failOnAttempt = 1;
-      if (path == 2) fakeheap::external.failOnAttempt = 2;
+      if (path == 1) fakeheap::internal.failOnAttempt = 1;
+      if (path == 2) fakeheap::internal.failOnAttempt = 2;
       GfxRenderer r;
       ImageBlock image("disabled.jpg", "", 21, 23);
       Page page;
@@ -420,9 +375,8 @@ TEST_F(EpubGrayscaleTest, DisabledImageGrayscaleNeverVisitsImagesWithTextAaOrWit
                                                      scratch.size(), path != 0),
                 text);
       EXPECT_EQ(page.imageVisits, 0);
-      // Disabled images are never visited; when both PSRAM masks fit, the
-      // allowed text-only overlay needs just one traversal.
-      const int expectedTextVisits = path < 2 ? 14 : path == 2 ? 2 : 1;
+      // Disabled images are never visited; whole planes need one traversal each.
+      const int expectedTextVisits = path < 2 ? 14 : 2;
       EXPECT_EQ(page.allVisits, text ? expectedTextVisits : 0);
       EXPECT_EQ(r.bw, live);
       EXPECT_EQ(r.mode, GfxRenderer::BW);

@@ -1,6 +1,5 @@
 #include "I18n.h"
 
-#include <AssetCacheReadSession.h>
 #include <HalStorage.h>
 #include <I18nStrings.h>
 #include <Logging.h>
@@ -37,9 +36,6 @@ bool writeFlash(void* context, size_t offset, const void* bytes, size_t count) {
 }
 bool eraseFlash(void* context, size_t offset, size_t count) {
   return static_cast<AssetCacheStorage*>(context)->erase(offset, count);
-}
-bool verifyFlash(void* context, size_t offset, const void* bytes, size_t count) {
-  return static_cast<AssetCacheStorage*>(context)->verify(offset, bytes, count);
 }
 uint64_t microseconds() {
 #if defined(SIMULATOR)
@@ -94,11 +90,6 @@ void I18n::begin(const char* preferredCode, uint64_t generation) {
     LOG_ERR("LANG", "Cannot open cached language %s; using %s", preferredCode, active_.name);
     return;
   }
-  AssetCacheReadSession reads(flash_);
-  if (!reads) {
-    LOG_ERR("LANG", "Cannot read cached language %s; using %s", preferredCode, active_.name);
-    return;
-  }
   Installed selected;
   for (int slot = 0; slot < 2; ++slot) {
     AssetCacheStorage::Mapping candidate;
@@ -125,17 +116,6 @@ void I18n::begin(const char* preferredCode, uint64_t generation) {
     return;
   }
   activeData_ = mapping_.data;
-#if defined(CROSSINK_LANGUAGE_BACKEND_PSRAM)
-  // Explicit diagnostic selection, never an implicit C3 internal-heap fallback.
-  psram_ = makePsramByteBufferNoThrow(SLOT_SIZE);
-  if (psram_) {
-    std::memcpy(psram_.get(), mapping_.data, SLOT_SIZE);
-    activeData_ = psram_.get();
-    LOG_INF("LANG", "Diagnostic PSRAM backend active (%u bytes)", unsigned(SLOT_SIZE));
-  } else {
-    LOG_ERR("LANG", "Diagnostic PSRAM allocation unavailable; retaining mapped flash");
-  }
-#endif
   active_ = selected.metadata;
   generation_ = selected.generation;
   LOG_INF("LANG", "Mapped %s in %llu us; index=%u bytes, generation=%llu", active_.code,
@@ -386,25 +366,10 @@ Result I18n::prepare(const char* path, Installed& result) {
     LOG_ERR("LANG", "Language flash unavailable");
     return Result::StorageUnavailable;
   }
-  // One temporary 64 KiB PSRAM slot avoids per-string SD writes/flushes.
-  // Too large for the stack; C3 and compatible-flash installs keep their old path.
-  HeapByteBuffer staging;
-  if (flash_.usesSd()) {
-#if defined(SIMULATOR)
-    staging = makeHeapByteBufferNoThrow(SLOT_SIZE);
-#else
-    staging = makePsramByteBufferNoThrow(SLOT_SIZE);
-#endif
-    if (!staging) {
-      LOG_ERR("LANG", "Cannot allocate %u bytes of PSRAM for language install", unsigned(SLOT_SIZE));
-      file.close();
-      return Result::Memory;
-    }
-  }
   const uint64_t start = microseconds();
-  const Flash flash{&flash_, flash_.size(), readFlash, writeFlash, eraseFlash, flash_.usesSd() ? verifyFlash : nullptr};
+  const Flash flash{&flash_, flash_.size(), readFlash, writeFlash, eraseFlash, nullptr};
   const auto status = install({&file, readInput, [](void* context) { return static_cast<HalFile*>(context)->seek(0); }},
-                              SCHEMA, flash, slot_, result, staging.get());
+                              SCHEMA, flash, slot_, result, nullptr);
   if (status == Result::Ok) prepared_ = true;
   file.close();
   if (status == Result::Unchanged)
@@ -424,15 +389,11 @@ void I18n::benchmark() const {
   bool matchesEnglish = true;
   for (size_t i = 0; i < KEY_COUNT; ++i)
     if (std::strcmp(get(static_cast<StrId>(i)), english(static_cast<uint16_t>(i))) != 0) matchesEnglish = false;
-  // One diagnostic-only 64 KiB PSRAM buffer, automatically released. Never
-  // allocate this in internal RAM or in ordinary production lookup/rendering.
-  auto psram = makePsramByteBufferNoThrow(SLOT_SIZE);
-  if (psram) std::memcpy(psram.get(), mapping_.data, SLOT_SIZE);
   volatile uint32_t sink = 0;
-  for (int mode = 0; mode < 3; ++mode) {
-    if ((mode == 0 && !matchesEnglish) || (mode == 2 && !psram)) continue;
+  for (int mode = 0; mode < 2; ++mode) {
+    if (mode == 0 && !matchesEnglish) continue;
     uint32_t samples[SAMPLES];
-    const uint8_t* data = mode == 2 ? psram.get() : mapping_.data;
+    const uint8_t* data = mapping_.data;
     for (size_t sample = 0; sample < SAMPLES; ++sample) {
       const uint64_t start = microseconds();
       for (size_t round = 0; round < ROUNDS; ++round) {
@@ -454,11 +415,8 @@ void I18n::benchmark() const {
     }
     std::sort(std::begin(samples), std::end(samples));
     LOG_INF("LANG-BENCH", "backend=%s median_us=%u p95_us=%u rounds=%u strings=%u sink=%u",
-            mode == 0   ? "embedded"
-            : mode == 1 ? "mapped"
-                        : "psram",
-            unsigned(samples[SAMPLES / 2]), unsigned(samples[29]), unsigned(ROUNDS), unsigned(KEY_COUNT),
-            unsigned(sink));
+            mode == 0 ? "embedded" : "mapped", unsigned(samples[SAMPLES / 2]), unsigned(samples[29]), unsigned(ROUNDS),
+            unsigned(KEY_COUNT), unsigned(sink));
   }
   if (!matchesEnglish) LOG_INF("LANG-BENCH", "Install English benchmark to compare identical embedded/mapped strings");
 }

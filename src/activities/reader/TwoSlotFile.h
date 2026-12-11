@@ -69,31 +69,6 @@ inline SlotRead readSlot(const char* tag, const char* path, size_t payloadSize, 
   return result;
 }
 
-// Copies the newest slot that `accept` takes into out (MAX_PAYLOAD_BYTES) and
-// returns its size, or 0 when neither slot is usable. `accept` sees the slot's
-// bytes and size (a legacy size may exceed the bytes read). payloadSize is the
-// current format's payload; only a file of that size plus the trailer is a slot record.
-// Two bounded 184-byte buffers avoid heap churn; 368 bytes is intentional on
-// the main/render tasks and independent of book/file size.
-inline size_t read(const char* tag, const char* path, const char* backupPath, const size_t payloadSize,
-                   bool (*accept)(const uint8_t* data, size_t size), uint8_t* out) {
-  uint8_t primaryBuf[MAX_FILE_BYTES] = {};
-  uint8_t backupBuf[MAX_FILE_BYTES] = {};
-  SlotRead primary = readSlot(tag, path, payloadSize, primaryBuf);
-  SlotRead backup = readSlot(tag, backupPath, payloadSize, backupBuf);
-  if (accept && !accept(primaryBuf, primary.size)) primary.slot.kind = progress_record::SlotKind::Invalid;
-  if (accept && !accept(backupBuf, backup.size)) backup.slot.kind = progress_record::SlotKind::Invalid;
-  const bool backupFirst = progress_record::newest(primary.slot, backup.slot) == progress_record::BACKUP;
-  for (const bool useBackup : {backupFirst, !backupFirst}) {
-    const SlotRead& slot = useBackup ? backup : primary;
-    const uint8_t* data = useBackup ? backupBuf : primaryBuf;
-    if (slot.slot.kind == progress_record::SlotKind::Invalid || !accept(data, slot.size)) continue;
-    memcpy(out, data, std::min(slot.size, MAX_PAYLOAD_BYTES));
-    return slot.size;
-  }
-  return 0;
-}
-
 // Saves payload into the older slot in place. Returns true without writing when
 // the newest slot already holds these bytes.
 inline bool write(const char* tag, const char* path, const char* backupPath, const uint8_t* payload,

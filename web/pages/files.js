@@ -1561,12 +1561,11 @@ const WS_CHUNK_SIZE = 4096; // 4KB chunks - smaller for ESP32 stability
 
 // Device profiles (short edge × long edge in portrait orientation)
 const DEVICE_PROFILES = {
-  X4: { width: 480, height: 800, label: "X4" },
   X3: { width: 528, height: 792, label: "X3" },
 };
 
 // Default conversion settings
-const DEFAULT_DEVICE = "X4";
+const DEFAULT_DEVICE = "X3";
 const DEFAULT_MAX_WIDTH = DEVICE_PROFILES[DEFAULT_DEVICE].width;
 const DEFAULT_MAX_HEIGHT = DEVICE_PROFILES[DEFAULT_DEVICE].height;
 const DEFAULT_JPEG_QUALITY = 85;
@@ -1577,7 +1576,7 @@ const X_DEFAULT_REFERENCE_CHARACTERS_PER_PAGE = 1500;
 // Note: Overlap is now always centered distribution (min 5%)
 
 // Dynamic conversion settings (updated by UI)
-let DEVICE_TARGET = "auto"; // 'auto' | 'X4' | 'X3'
+let DEVICE_TARGET = "auto"; // 'auto' | 'X3'
 let DETECTED_DEVICE = null; // populated from /api/status
 let ACTIVE_DEVICE = DEFAULT_DEVICE;
 let MAX_WIDTH = DEFAULT_MAX_WIDTH;
@@ -1637,7 +1636,7 @@ function applyUploadSettings(settings = {}) {
     );
 
     setQualityPreset(Math.max(1, Math.min(95, parseInt(merged.quality, 10) || DEFAULT_JPEG_QUALITY)));
-    setDeviceTarget(["auto", "X3", "X4"].includes(merged.deviceTarget) ? merged.deviceTarget : "auto");
+    setDeviceTarget(["auto", "X3"].includes(merged.deviceTarget) ? merged.deviceTarget : "auto");
     setHandedness(merged.handedness === "left" ? "left" : "right");
     setOverlap([5, 10, 15].includes(Number(merged.overlap)) ? Number(merged.overlap) : 5);
     toggleConvertOptions();
@@ -1707,7 +1706,7 @@ async function fetchVersion() {
     if (response.ok) {
       const data = await response.json();
       crosspointVersion = data.version || "Unknown";
-      if (data.device === "X3" || data.device === "X4") {
+      if (data.device === "X3") {
         DETECTED_DEVICE = data.device;
         applyDeviceTarget();
       }
@@ -1717,7 +1716,7 @@ async function fetchVersion() {
   }
 }
 
-// Resolve DEVICE_TARGET ('auto' | 'X4' | 'X3') to a concrete profile and update UI.
+// Resolve DEVICE_TARGET ('auto' | 'X3') to a concrete profile and update UI.
 function applyDeviceTarget() {
   const resolved = DEVICE_TARGET === "auto" ? DETECTED_DEVICE || DEFAULT_DEVICE : DEVICE_TARGET;
   const profile = DEVICE_PROFILES[resolved] || DEVICE_PROFILES[DEFAULT_DEVICE];

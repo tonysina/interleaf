@@ -10,18 +10,8 @@
 namespace fui = freeink::ui;
 
 void HomeCoverCache::begin() {
-  // Cover regions do not overlap. Each may widen by one physical byte per row.
-  coverCacheCapacity = renderer.getRegionByteSize(0, 0, renderer.getScreenWidth(), renderer.getScreenHeight()) +
-                       MAX_COVERS * std::max(renderer.getScreenWidth(), renderer.getScreenHeight());
-  coverCache = makePsramByteBufferNoThrow(coverCacheCapacity);
-  if (!coverCache) {
-#if defined(SIMULATOR)
-    LOG_DBG("HOME", "PSRAM cover cache unavailable in simulator; rendering uncached");
-#else
-    LOG_ERR("HOME", "PSRAM cover cache unavailable (%u bytes); rendering uncached", unsigned(coverCacheCapacity));
-#endif
-    coverCacheCapacity = 0;
-  }
+  // The cover cache needs PSRAM, which the X3 lacks: covers render uncached.
+  coverCacheCapacity = 0;
 }
 
 void HomeCoverCache::invalidate() {

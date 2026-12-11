@@ -50,11 +50,7 @@ void ClearCacheActivity::render(RenderLock&&) {
   renderer.clearScreen();
 
   const Rect header = TouchHeaderBackButton::headerRect(renderer, mappedInput);
-  if (mappedInput.hasTouchHardware()) {
-    TouchHeaderBackButton::draw(renderer, header, tr(STR_CLEAR_READING_CACHE), false);
-  } else {
-    GUI.drawHeader(renderer, header, tr(STR_CLEAR_READING_CACHE));
-  }
+  GUI.drawHeader(renderer, header, tr(STR_CLEAR_READING_CACHE));
 
   if (state == WARNING) {
     renderer.drawCenteredText(UI_10_FONT_ID, pageHeight / 2 - 60, tr(STR_CLEAR_CACHE_WARNING_1), true);
@@ -168,27 +164,7 @@ void ClearCacheActivity::startClearing() {
 }
 
 void ClearCacheActivity::loop() {
-  if (state != CLEARING && TouchHeaderBackButton::wasTapped(mappedInput, renderer)) {
-    goBack();
-    return;
-  }
   if (state == WARNING) {
-    int x = 0;
-    int y = 0;
-    if (mappedInput.hasTouch() && mappedInput.wasScreenTouchDown(x, y)) {
-      const int action = TouchActionButtons::indexAt(touchActionLayout(renderer), x, y);
-      if (action == 0) {
-        mappedInput.suppressNextTouchTap();
-        startClearing();
-        return;
-      }
-      if (action == 1) {
-        mappedInput.suppressNextTouchTap();
-        goBack();
-        return;
-      }
-    }
-
     if (OptionPopup::confirmationMoveReleased(mappedInput)) {
       confirmSelected = !confirmSelected;
       requestUpdate();
@@ -209,9 +185,7 @@ void ClearCacheActivity::loop() {
   }
 
   if (state == SUCCESS || state == FAILED) {
-    int x = 0;
-    int y = 0;
-    if (mappedInput.wasPressed(MappedInputManager::Button::Back) || mappedInput.wasScreenTapped(x, y)) {
+    if (mappedInput.wasPressed(MappedInputManager::Button::Back)) {
       goBack();
     }
     return;

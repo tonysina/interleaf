@@ -2,10 +2,6 @@
 
 #include <cstdint>
 
-// Convert SDL window coordinates back into the panel-native normalized frame
-// expected by the firmware's GfxRenderer::tapToLogical().
-void simulatorWindowPointToPanelNormalized(int windowX, int windowY, float& nx, float& ny);
-
 // The X3 button (HalGPIO::BTN_*) drawn at this window point on the portrait device body, or -1.
 int simulatorDeviceButtonAt(int windowX, int windowY);
 

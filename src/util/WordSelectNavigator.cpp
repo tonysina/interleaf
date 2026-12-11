@@ -359,89 +359,6 @@ bool WordSelectNavigator::handleNavigation(const MappedInputManager& input, cons
   return changed;
 }
 
-bool WordSelectNavigator::selectWordAtPoint(const int x, const int y, const int lineHeight, bool* hit) {
-  if (hit) *hit = false;
-  if (rows.empty() || words.empty() || lineHeight <= 0) return false;
-
-  const int horizontalPad = 6;
-
-  int bestIdx = -1;
-  int bestDistance = INT_MAX, bestCenterY = INT_MAX;
-
-  for (int idx = 0; idx < static_cast<int>(words.size()); idx++) {
-    const auto& word = words[idx];
-    const int wordHeight = word.heightOr(lineHeight);
-    const int verticalPad = std::max(4, wordHeight / 4);
-    const int left = static_cast<int>(word.screenX) - horizontalPad;
-    const int right = static_cast<int>(word.screenX) + static_cast<int>(word.width) + horizontalPad;
-    const int top = static_cast<int>(word.screenY) - verticalPad;
-    const int bottom = static_cast<int>(word.screenY) + wordHeight + verticalPad;
-    if (x < left || x > right || y < top || y > bottom) continue;
-
-    const int dx = std::max({word.screenX - x, 0, x - (word.screenX + std::max(0, word.width - 1))});
-    const int dy = std::max({word.screenY - y, 0, y - (word.screenY + wordHeight - 1)});
-    const int distance = dx + dy;
-    const int centerY = std::abs(y - (word.screenY + wordHeight / 2));
-    if (distance < bestDistance || (distance == bestDistance && centerY < bestCenterY)) {
-      bestDistance = distance;
-      bestCenterY = centerY;
-      bestIdx = idx;
-    }
-  }
-
-  if (bestIdx < 0) return false;
-  if (hit) *hit = true;
-  return selectIndex(bestIdx);
-}
-
-bool WordSelectNavigator::selectIndex(const int index) {
-  if (!getWordAt(index)) return false;
-  const int targetRow = words[index].row;
-  if (targetRow < 0 || targetRow >= static_cast<int>(rows.size())) return false;
-  const int offset = index - rows[targetRow].firstWord;
-  if (offset < 0 || offset >= rows[targetRow].wordCount) return false;
-  const bool changed = currentRow != targetRow || currentWordInRow != offset;
-  currentRow = targetRow;
-  currentWordInRow = offset;
-  pendingSnapIdx = -1;
-  return changed;
-}
-
-bool WordSelectNavigator::selectNearestWord(const int x, const int y, const int lineHeight) {
-  // Compare whole rows first. Different word heights or a small baseline
-  // offset on one line must not override the finger's horizontal position.
-  const Row* nearestRow = nullptr;
-  int bestY = INT_MAX;
-  for (size_t r = 0; r < rows.size(); ++r) {
-    const auto& row = rows[r];
-    if (!row.wordCount) continue;
-    const int dy = std::abs(row.yPos + words[row.firstWord].heightOr(lineHeight) / 2 - y);
-    if (dy < bestY) {
-      nearestRow = &row;
-      bestY = dy;
-    }
-  }
-  if (!nearestRow) return false;
-  int nearest = -1, bestX = INT_MAX;
-  for (int i = nearestRow->firstWord; i < nearestRow->firstWord + nearestRow->wordCount; ++i) {
-    const auto& word = words[i];
-    const int dx = std::max({word.screenX - x, 0, x - (word.screenX + std::max(0, word.width - 1))});
-    if (dx < bestX) {
-      nearest = i;
-      bestX = dx;
-    }
-  }
-  return selectIndex(nearest);
-}
-
-bool WordSelectNavigator::setTouchSelection(const int anchor, const int cursor) {
-  if (!getWordAt(anchor) || !getWordAt(cursor)) return false;
-  selectIndex(anchor);
-  beginTouchMultiSelect();
-  selectIndex(cursor);
-  return true;
-}
-
 WordSelectNavigator::MultiSelectAction WordSelectNavigator::handleMultiSelectInput(const MappedInputManager& input,
                                                                                    std::string& outPhrase,
                                                                                    unsigned long longPressMs) {
@@ -497,25 +414,6 @@ WordSelectNavigator::MultiSelectAction WordSelectNavigator::handleMultiSelectInp
   return MultiSelectAction::None;
 }
 
-bool WordSelectNavigator::beginTouchMultiSelect() {
-  const int flatIdx = getCurrentFlatIndex();
-  if (flatIdx < 0) return false;
-  inMultiSelectMode = true;
-  anchorFlatIndex = flatIdx;
-  completedSelectionStart = -1;
-  completedSelectionEnd = -1;
-  return true;
-}
-
-std::string WordSelectNavigator::finishTouchMultiSelect() {
-  if (!inMultiSelectMode) return {};
-  const std::string phrase = buildPhrase(anchorFlatIndex, getCurrentFlatIndex());
-  completedSelectionStart = anchorFlatIndex;
-  completedSelectionEnd = getCurrentFlatIndex();
-  inMultiSelectMode = false;
-  return phrase;
-}
-
 bool WordSelectNavigator::HighlightSnapshot::capture(uint16_t x, uint16_t y, uint16_t w, uint16_t h,
                                                      const GfxRenderer& renderer) {
   bytes_ = 0;
@@ -553,13 +451,11 @@ void WordSelectNavigator::renderHighlight(const GfxRenderer& renderer, int lineH
       drawSingleHighlight(renderer, lineHeight, i, foregroundBlack);
       drawContinuationsIfOutside(renderer, lineHeight, getWordAt(i), lo, hi, foregroundBlack);
     }
-    drawTouchDragCursor(renderer, lineHeight, cursorIdx, foregroundBlack);
   } else {
     const int selIdx = getCurrentFlatIndex();
     if (selIdx < 0) return;
     drawSingleHighlight(renderer, lineHeight, selIdx, foregroundBlack);
     drawContinuationsIfOutside(renderer, lineHeight, getWordAt(selIdx), selIdx, selIdx, foregroundBlack);
-    drawTouchDragCursor(renderer, lineHeight, selIdx, foregroundBlack);
   }
 }
 
@@ -592,19 +488,6 @@ void WordSelectNavigator::drawSingleHighlight(const GfxRenderer& renderer, int l
   renderer.drawText(w->fontId, w->screenX, w->screenY, displayedText, !foregroundBlack, w->style, baseDir);
 }
 
-void WordSelectNavigator::drawTouchDragCursor(const GfxRenderer& renderer, int lineHeight, int wordIndex,
-                                              const bool foregroundBlack) const {
-  if (!touchDragCursorVisible) return;
-  const auto* w = getWordAt(wordIndex);
-  if (!w) return;
-  const int x = w->screenX + w->width + 4;
-  const int top = w->screenY - 2;
-  const int bottom = w->screenY + w->heightOr(lineHeight) + 1;
-  renderer.drawLine(x, top, x, bottom, 2, foregroundBlack);
-  renderer.drawLine(x - 2, top, x + 3, top, 2, foregroundBlack);
-  renderer.drawLine(x - 2, bottom, x + 3, bottom, 2, foregroundBlack);
-}
-
 void WordSelectNavigator::drawContinuationsIfOutside(const GfxRenderer& renderer, int lineHeight, const WordInfo* w,
                                                      int lo, int hi, const bool foregroundBlack) const {
   if (!w) return;
@@ -619,9 +502,8 @@ void WordSelectNavigator::drawContinuationsIfOutside(const GfxRenderer& renderer
 WordSelectNavigator::Rect WordSelectNavigator::boundsForWord(int wordIndex, int lineHeight) const {
   const auto* w = getWordAt(wordIndex);
   if (!w) return Rect{};
-  const int cursorWidth = touchDragCursorVisible ? 10 : 0;
-  return Rect{static_cast<int>(w->screenX) - 2, static_cast<int>(w->screenY) - 2,
-              static_cast<int>(w->width) + 4 + cursorWidth, w->heightOr(lineHeight) + 4};
+  return Rect{static_cast<int>(w->screenX) - 2, static_cast<int>(w->screenY) - 2, static_cast<int>(w->width) + 4,
+              w->heightOr(lineHeight) + 4};
 }
 
 WordSelectNavigator::Rect WordSelectNavigator::computeDirtyRect(int prevWordIdx, int currWordIdx,
@@ -675,7 +557,6 @@ std::optional<WordSelectNavigator::Rect> WordSelectNavigator::renderHighlightDif
 
   // Step 3: draw the new highlight on top of the captured pixels.
   drawSingleHighlight(renderer, lineHeight, currWordIdx, foregroundBlack);
-  drawTouchDragCursor(renderer, lineHeight, currWordIdx, foregroundBlack);
 
   // Step 4: caller pushes the union region.
   return computeDirtyRect(prevWordIdx, currWordIdx, lineHeight);

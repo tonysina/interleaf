@@ -43,31 +43,6 @@ uint8_t enumRawValueForDisplayIndex(const SettingInfo& setting, uint8_t displayI
   return setting.enumRawValues[displayIndex];
 }
 
-fui::BitmapRef swipeActionIcon(const StrId nameId) {
-  switch (nameId) {
-    case StrId::STR_LEFT_EDGE_UP:
-    case StrId::STR_RIGHT_EDGE_UP:
-      return fui::bitmapFromIcon(icon_arrow_up_24);
-    case StrId::STR_LEFT_EDGE_DOWN:
-    case StrId::STR_RIGHT_EDGE_DOWN:
-      return fui::bitmapFromIcon(icon_arrow_down_24);
-    case StrId::STR_TWO_FINGER_SWIPE_UP:
-      return fui::bitmapFromIcon(icon_arrows_up_24);
-    case StrId::STR_TWO_FINGER_SWIPE_DOWN:
-      return fui::bitmapFromIcon(icon_arrows_down_24);
-    case StrId::STR_TWO_FINGER_SWIPE_LEFT:
-      return fui::bitmapFromIcon(icon_arrows_left_24);
-    case StrId::STR_TWO_FINGER_SWIPE_RIGHT:
-      return fui::bitmapFromIcon(icon_arrows_right_24);
-    default:
-      return {};
-  }
-}
-
-bool isTwoFingerSwipeSetting(const uint8_t CrossPointSettings::* const valuePtr) {
-  return valuePtr == &CrossPointSettings::twoFingerSwipeUp || valuePtr == &CrossPointSettings::twoFingerSwipeDown ||
-         valuePtr == &CrossPointSettings::twoFingerSwipeLeft || valuePtr == &CrossPointSettings::twoFingerSwipeRight;
-}
 }  // namespace
 
 void ControlsOptionsActivity::onEnter() {
@@ -76,11 +51,9 @@ void ControlsOptionsActivity::onEnter() {
   activeSubmenu = SettingAction::None;
   parentSubmenu = SettingAction::None;
   rebuildSettingsList();
-  uiReady = false;
   visibleRows = 1;
   topIndex = 0;
   applySharedUiTheme(app, uiTarget);
-  app.on(ACTION_ROW, &ControlsOptionsActivity::onRowEvent, this);
   app.setScreen(&ControlsOptionsActivity::optionsScreen, this);
   requestUpdate();
 }
@@ -90,20 +63,14 @@ void ControlsOptionsActivity::onExit() { Activity::onExit(); }
 void ControlsOptionsActivity::rebuildSettingsList() {
   settings.clear();
   powerSettings.clear();
-  homeButtonSettings.clear();
   frontButtonSettings.clear();
   sideButtonSettings.clear();
   tapsGesturesSettings.clear();
-  twoFingerSwipeSettings.clear();
-  edgeGestureSettings.clear();
 
   const auto allSettings = getSettingsList();
   settings = buildControlsSettingsParentList(allSettings);
   powerSettings = buildControlsPowerSettingsList(allSettings);
-  homeButtonSettings = buildControlsHomeButtonSettingsList(allSettings);
   tapsGesturesSettings = buildControlsTapsGesturesSettingsList(allSettings);
-  twoFingerSwipeSettings = buildControlsTwoFingerSwipeSettingsList(allSettings);
-  edgeGestureSettings = buildControlsEdgeGestureSettingsList(allSettings);
   frontButtonSettings = buildControlsFrontButtonSettingsList(allSettings);
   sideButtonSettings = buildControlsSideButtonSettingsList(allSettings);
 
@@ -116,9 +83,6 @@ void ControlsOptionsActivity::setCurrentSettings() {
     case SettingAction::ControlsPowerButton:
       currentSettings = &powerSettings;
       break;
-    case SettingAction::ControlsHomeButton:
-      currentSettings = &homeButtonSettings;
-      break;
     case SettingAction::ControlsFrontButtons:
       currentSettings = &frontButtonSettings;
       break;
@@ -127,12 +91,6 @@ void ControlsOptionsActivity::setCurrentSettings() {
       break;
     case SettingAction::ControlsTapsGestures:
       currentSettings = &tapsGesturesSettings;
-      break;
-    case SettingAction::ControlsTwoFingerSwipe:
-      currentSettings = &twoFingerSwipeSettings;
-      break;
-    case SettingAction::ControlsEdgeGestures:
-      currentSettings = &edgeGestureSettings;
       break;
     default:
       currentSettings = &settings;
@@ -145,18 +103,12 @@ StrId ControlsOptionsActivity::activeSubmenuTitleId() const {
   switch (activeSubmenu) {
     case SettingAction::ControlsPowerButton:
       return StrId::STR_POWER_BUTTON;
-    case SettingAction::ControlsHomeButton:
-      return StrId::STR_HOME_BUTTON;
     case SettingAction::ControlsFrontButtons:
       return StrId::STR_FRONT_BUTTONS;
     case SettingAction::ControlsSideButtons:
       return StrId::STR_SIDE_BUTTONS;
     case SettingAction::ControlsTapsGestures:
       return StrId::STR_TAPS_AND_GESTURES;
-    case SettingAction::ControlsTwoFingerSwipe:
-      return StrId::STR_TWO_FINGER_SWIPE;
-    case SettingAction::ControlsEdgeGestures:
-      return StrId::STR_EDGE_GESTURES;
     default:
       return StrId::STR_NONE_OPT;
   }
@@ -214,18 +166,13 @@ void ControlsOptionsActivity::openEnumOptionPicker(const SettingInfo& setting) {
   if (currentIndex >= optionCount) currentIndex = 0;
 
   const SettingInfo selectedSetting = setting;
-  const auto note = setting.valuePtr == &CrossPointSettings::sideButtonChordAction && mappedInput.hasTouchHardware()
-                        ? OptionPopup::Note{tr(STR_NOTE), tr(STR_TOUCHSCREEN_ESCAPE_HATCH_NOTE)}
-                        : OptionPopup::Note{};
+  const auto note = OptionPopup::Note{};
   optionPopup.show(
       setting.nameId, options, currentIndex,
       [selectedSetting](int selectedIndex) {
         if (selectedSetting.valuePtr != nullptr) {
           SETTINGS.*(selectedSetting.valuePtr) =
               enumRawValueForDisplayIndex(selectedSetting, static_cast<uint8_t>(selectedIndex));
-          if (isTwoFingerSwipeSetting(selectedSetting.valuePtr)) {
-            CrossPointSettings::normalizeTwoFingerSwipeActions(SETTINGS, selectedSetting.valuePtr);
-          }
           QuickActions::settingChanged(SETTINGS, selectedSetting.valuePtr);
           SETTINGS.saveToFile();
         }
@@ -257,9 +204,6 @@ void ControlsOptionsActivity::toggleCurrentSetting() {
     if (optionCount == 0) return;
     const uint8_t nextIndex = (currentIndex + 1) % static_cast<uint8_t>(optionCount);
     SETTINGS.*(setting.valuePtr) = enumRawValueForDisplayIndex(setting, nextIndex);
-    if (isTwoFingerSwipeSetting(setting.valuePtr)) {
-      CrossPointSettings::normalizeTwoFingerSwipeActions(SETTINGS, setting.valuePtr);
-    }
     QuickActions::settingChanged(SETTINGS, setting.valuePtr);
     SETTINGS.saveToFile();
   } else if (setting.type == SettingType::VALUE && setting.valuePtr != nullptr) {
@@ -311,9 +255,6 @@ void ControlsOptionsActivity::stepCurrentSetting(const int direction) {
     if (count == 0) return;
     const int next = stepSettingValue(enumDisplayIndexForRawValue(setting, value), direction, 0, count - 1);
     value = enumRawValueForDisplayIndex(setting, static_cast<uint8_t>(next));
-    if (isTwoFingerSwipeSetting(setting.valuePtr)) {
-      CrossPointSettings::normalizeTwoFingerSwipeActions(SETTINGS, setting.valuePtr);
-    }
     QuickActions::settingChanged(SETTINGS, setting.valuePtr);
   } else {
     value = static_cast<uint8_t>(stepSettingValue(static_cast<int8_t>(value), direction, setting.valueRange.min,
@@ -325,41 +266,6 @@ void ControlsOptionsActivity::stepCurrentSetting(const int direction) {
 
 void ControlsOptionsActivity::loop() {
   if (optionPopup.handleInput(mappedInput, [this] { requestUpdate(); })) return;
-  if (TouchHeaderBackButton::wasTapped(mappedInput, renderer)) {
-    if (activeSubmenu != SettingAction::None) {
-      closeSubmenu();
-      requestUpdate();
-      return;
-    }
-    SETTINGS.saveToFile();
-    finish();
-    return;
-  }
-  if (mappedInput.wasHomeGesture()) {
-    finish();
-    return;
-  }
-  if (uiReady) {
-    const fui::InputSnapshot snap = touchSnapshotFrom(mappedInput);
-    if (snap.touchPressed || snap.touchReleased) {
-      const auto event = app.route(snap);
-      if (app.invalidated()) requestUpdate();
-      if (event) return;
-    }
-  }
-
-  if (mappedInput.hasTouch()) {
-    const auto swipe = mappedInput.wasSwipe();
-    if (swipe == MappedInputManager::SwipeDir::Up || swipe == MappedInputManager::SwipeDir::Down) {
-      const int delta = swipe == MappedInputManager::SwipeDir::Up ? visibleRows : -visibleRows;
-      const int next = scrollListBy(topIndex, delta, visibleRows, settingsCount);
-      if (next != topIndex) {
-        topIndex = next;
-        requestUpdate();
-      }
-      return;
-    }
-  }
 
   buttonNavigator.onNextRelease([this] {
     moveSelection(true);
@@ -398,18 +304,9 @@ void ControlsOptionsActivity::optionsScreen(UiApp::ScreenType& screen, void* use
   static_cast<ControlsOptionsActivity*>(user)->buildOptionsScreen(screen);
 }
 
-void ControlsOptionsActivity::onRowEvent(const fui::ActionEvent& event, void* user) {
-  auto* self = static_cast<ControlsOptionsActivity*>(user);
-  if (self->optionPopup.isActive() || event.value < 0 || event.value >= self->settingsCount) return;
-  if ((*self->currentSettings)[event.value].type == SettingType::SECTION_HEADER) return;
-  self->selectedIndex = event.value;
-  self->app.clearTapFlash();
-  self->toggleCurrentSetting();
-}
-
 void ControlsOptionsActivity::buildOptionsScreen(UiApp::ScreenType& screen) {
   const auto& metrics = UITheme::getInstance().getMetrics();
-  const Rect safe = UITheme::getInstance().getScreenSafeArea(renderer, !mappedInput.hasTouchHardware(), false);
+  const Rect safe = UITheme::getInstance().getScreenSafeArea(renderer, true, false);
   setUiContentMargin(screen, renderer,
                      fui::Insets{static_cast<int16_t>(TouchHeaderBackButton::contentTop(renderer, mappedInput, safe.y)),
                                  static_cast<int16_t>(renderer.getScreenWidth() - safe.x - safe.width),
@@ -454,14 +351,11 @@ void ControlsOptionsActivity::buildOptionsScreen(UiApp::ScreenType& screen) {
     const bool isSectionHeader = setting.type == SettingType::SECTION_HEADER;
     fui::ListItem item;
     item.enabled = !isPageGestureSettingDisabled(setting);
-    const fui::BitmapRef directionIcon = swipeActionIcon(setting.nameId);
     const char* sectionLabel =
         activeSubmenu == SettingAction::ControlsSideButtons
             ? (setting.nameId == StrId::STR_DIR_LEFT ? leftUpLabel.c_str() : rightDownLabel.c_str())
             : I18N.get(setting.nameId);
-    item.label = isSectionHeader ? uiListSectionHeaderLabel(values[i], sectionLabel)
-                                 : (directionIcon ? "" : I18N.get(setting.nameId));
-    item.icon = directionIcon;
+    item.label = isSectionHeader ? uiListSectionHeaderLabel(values[i], sectionLabel) : I18N.get(setting.nameId);
     if (!isSectionHeader && !values[i].empty()) item.value = values[i].c_str();
     item.isHeader = isSectionHeader;
     item.toggle = !isSectionHeader && setting.type == SettingType::TOGGLE;
@@ -501,18 +395,12 @@ void ControlsOptionsActivity::render(RenderLock&&) {
 
   const auto& metrics = UITheme::getInstance().getMetrics();
   Rect header = TouchHeaderBackButton::headerRect(renderer, mappedInput);
-  const Rect safe = UITheme::getInstance().getScreenSafeArea(renderer, !mappedInput.hasTouchHardware(), false);
+  const Rect safe = UITheme::getInstance().getScreenSafeArea(renderer, true, false);
   header.x = safe.x;
   header.width = safe.width;
-  if (mappedInput.hasTouchHardware()) {
-    TouchHeaderBackButton::draw(renderer, uiTarget, header, tr(STR_CAT_CONTROLS), true);
-  } else {
-    GUI.drawHeader(renderer, header, tr(STR_CAT_CONTROLS), nullptr, true);
-  }
+  GUI.drawHeader(renderer, header, tr(STR_CAT_CONTROLS), nullptr, true);
 
-  uiReady = false;
   renderUiApp(app, uiTarget);
-  uiReady = true;
 
   const bool currentIsAction = selectedIndex >= 0 && selectedIndex < settingsCount &&
                                ((*currentSettings)[selectedIndex].type == SettingType::ACTION ||

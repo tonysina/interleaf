@@ -153,11 +153,6 @@ void BmpViewerActivity::requestImageRedraw() {
   requestUpdate();
 }
 
-void BmpViewerActivity::onFrontlightPanelClosed() {
-  // The drop-down panel drew over the top of the image in the shared framebuffer.
-  requestImageRedraw();
-}
-
 void BmpViewerActivity::render(RenderLock&&) {
   if (!needsImageRedraw.exchange(false, std::memory_order_acq_rel)) return;
   drawImage();
@@ -390,7 +385,7 @@ void BmpViewerActivity::showContextMenu() {
 
   needsImageRedraw.store(true, std::memory_order_release);  // the menu draws over the image
   startActivityForResult(std::make_unique<FileBrowserActionActivity>(renderer, mappedInput, imageDisplayName(filePath),
-                                                                     std::move(items), false, false),
+                                                                     std::move(items), false),
                          [this](const ActivityResult& result) {
                            if (result.isCancelled) return;
 
@@ -464,31 +459,6 @@ void BmpViewerActivity::loop() {
 
   if (mappedInput.wasReleased(MappedInputManager::Button::Back)) {
     activityManager.goToFileBrowser(filePath);
-    return;
-  }
-
-  if (mappedInput.hasTouchHardware()) {
-    constexpr unsigned long CONTEXT_MENU_HOLD_MS = 1000;
-    int touchX = 0;
-    int touchY = 0;
-    if (mappedInput.isScreenTouchLongPress(touchX, touchY, CONTEXT_MENU_HOLD_MS)) {
-      mappedInput.suppressCurrentTouchContact();
-      showContextMenu();
-      return;
-    }
-    if (mappedInput.wasScreenTapped(touchX, touchY)) {
-      showContextMenu();
-      return;
-    }
-  }
-
-  const auto swipe = mappedInput.wasSwipe();
-  if (swipe == MappedInputManager::SwipeDir::Left) {
-    openSibling(1);
-    return;
-  }
-  if (swipe == MappedInputManager::SwipeDir::Right) {
-    openSibling(-1);
     return;
   }
 

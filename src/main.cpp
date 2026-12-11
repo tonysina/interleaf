@@ -1,6 +1,5 @@
 #include <Arduino.h>
 #include <BoardConfig.h>
-#include <CrossInkHalFrontlight.h>
 #include <FilePublication.h>
 #include <FontCacheManager.h>
 #include <FontDecompressor.h>
@@ -129,7 +128,6 @@ inline esp_sleep_wakeup_cause_t esp_sleep_get_wakeup_cause() { return ESP_SLEEP_
 #include "network/SleepProgressPolicy.h"
 #include "network/UsbSerialFileTransfer.h"
 #include "network/WifiUtils.h"
-#include "platform/UsbSerialJtagHandoff.h"
 #ifdef SIMULATOR
 #include <SimulatorLifecycle.h>
 
@@ -140,7 +138,6 @@ inline esp_sleep_wakeup_cause_t esp_sleep_get_wakeup_cause() { return ESP_SLEEP_
 #include "util/ButtonShortcutController.h"
 #include "util/Dictionary.h"
 #include "util/DictionaryRegistry.h"
-#include "util/FrontlightSchedule.h"
 #include "util/ScreenshotUtil.h"
 #include "util/SleepWakePolicy.h"
 
@@ -392,8 +389,6 @@ constexpr uint32_t SILENT_REBOOT_MAGIC = 0xC1EAB007;
 constexpr uint32_t SILENT_REBOOT_TARGET_HOME = 0;
 constexpr uint32_t SILENT_REBOOT_TARGET_READER = 1;
 // Common restart flags share the target word so destination payloads stay intact.
-constexpr uint32_t SILENT_REBOOT_FRONTLIGHT_VALID = 1U << 31;
-constexpr uint32_t SILENT_REBOOT_FRONTLIGHT_ON = 1U << 30;
 constexpr uint32_t SILENT_REBOOT_READER_CLEAN_IMAGE_BASE = 1U << 0;
 constexpr uint32_t SILENT_READER_PAGE_BUILD_MAGIC = 0xC1EAB017;
 constexpr uint32_t SILENT_READER_PAGE_BUILD_AUTO_TURN = 1U << 0;
@@ -436,7 +431,7 @@ static bool syncStorageBeforeTransition() {
 #endif
 }
 
-static bool restartWithSilentToken(const uint32_t target, const uint32_t payload, const bool restoreUsbSerial = false) {
+static bool restartWithSilentToken(const uint32_t target, const uint32_t payload) {
   if (deepSleepInProgress) return false;
   std::optional<RenderLock> lock;
   if (!RenderLock::heldByCurrentTask()) lock.emplace();
@@ -456,14 +451,12 @@ static bool restartWithSilentToken(const uint32_t target, const uint32_t payload
 #ifdef SIMULATOR
   if (isNetworkBootTargetValue(target) && simulatorInterceptNetworkRestart(target, payload)) return true;
 #endif
-  silentRebootTarget = target | SILENT_REBOOT_FRONTLIGHT_VALID;
-  if (Frontlight.isOn()) silentRebootTarget |= SILENT_REBOOT_FRONTLIGHT_ON;
+  silentRebootTarget = target;
   silentRebootPayload = payload;
   silentRebootMagic = SILENT_REBOOT_MAGIC;
 #ifdef SIMULATOR
   SimulatorLifecycle::setSilentRebootToken(silentRebootMagic, silentRebootTarget, silentRebootPayload);
 #endif
-  if (restoreUsbSerial) handoffUsbOtgToSerialJtag();
   ESP.restart();
   return true;
 }
@@ -479,17 +472,14 @@ static void clearSilentRestartReaderPageBuild() {
   silentReaderPageBuildFlags = 0;
 }
 
-static bool silentRestartToHome(const uint32_t payload, const char* const description,
-                                const bool restoreUsbSerial = false) {
+static bool silentRestartToHome(const uint32_t payload, const char* const description) {
   if (deepSleepInProgress) return false;
   clearSilentRestartReaderPageBuild();
   LOG_DBG("MAIN", "Silent restart (%s)", description);
-  return restartWithSilentToken(SILENT_REBOOT_TARGET_HOME, payload, restoreUsbSerial);
+  return restartWithSilentToken(SILENT_REBOOT_TARGET_HOME, payload);
 }
 
 bool silentRestart() { return silentRestartToHome(0, "target=home"); }
-
-bool restartToHomeAfterStorageHandoff() { return silentRestartToHome(0, "target=home after storage handoff", true); }
 
 void armSilentRestartReaderPageBuild(const std::string& bookPath, const uint16_t spineIndex, const uint16_t targetPage,
                                      const bool autoPageTurnActive) {
@@ -618,8 +608,6 @@ void notifyQuickLockChanged() {
   mappedInputManager.clearInjectedReleases();
   LOG_DBG("MAIN", "Quick Lock %s", locked ? "enabled" : "disabled");
   if (locked) {
-    APP_STATE.quickLockRestoreFrontlight = Frontlight.isOn();
-    Frontlight.setOn(false);
     activityManager.notifyInputLockChanged(true);
     int top = 0;
     int right = 0;
@@ -648,10 +636,6 @@ void notifyQuickLockChanged() {
       RenderLock lock;
       restoredBadgeBackdrop = quickLockBadgeBackdrop.restore(renderer);
       if (restoredBadgeBackdrop) renderer.displayBuffer(HalDisplay::FAST_REFRESH);
-    }
-    if (APP_STATE.quickLockRestoreFrontlight) {
-      Frontlight.setOn(true);
-      APP_STATE.quickLockRestoreFrontlight = false;
     }
     if (!restoredBadgeBackdrop) (void)activityManager.requestUpdateAndWait();
     activityManager.notifyInputLockChanged(false);
@@ -724,29 +708,6 @@ bool handleGlobalPowerButtonAction(const CrossPointSettings::SHORT_PWRBTN action
       return true;
     case CrossPointSettings::SHORT_PWRBTN::LIBRARY:
       activityManager.goToLibrary();
-      return true;
-    case CrossPointSettings::SHORT_PWRBTN::TOGGLE_FRONTLIGHT: {
-      if (!Frontlight.present()) return false;
-      const bool lightOn = !Frontlight.isOn();
-      Frontlight.setOn(lightOn);
-      SETTINGS.frontlightOn = lightOn ? 1 : 0;
-      activityManager.persistGlobalSettings();
-      LOG_INF("LIGHT", "Frontlight toggled %s by shortcut", lightOn ? "on" : "off");
-      return true;
-    }
-    case CrossPointSettings::SHORT_PWRBTN::TOGGLE_PAGE_TURN_GESTURES:
-      if (!gpio.hasTouch()) return false;
-      SETTINGS.disablePageTurnGestures = !SETTINGS.disablePageTurnGestures;
-      activityManager.persistGlobalSettings();
-      activityManager.requestUpdate();
-      return true;
-    case CrossPointSettings::SHORT_PWRBTN::TOGGLE_TOUCHSCREEN:
-      if (!gpio.hasTouch()) return false;
-      SETTINGS.disableReaderTouchscreen = SETTINGS.disableReaderTouchscreen ? 0 : 1;
-      activityManager.persistGlobalSettings();
-      LOG_INF("TOUCH", "Touchscreen %s by shortcut", SETTINGS.disableReaderTouchscreen ? "disabled" : "enabled");
-      BookActions::showTouchscreenToast(renderer);
-      activityManager.requestUpdate();
       return true;
     default:
       return false;
@@ -839,12 +800,8 @@ CrossPointSettings::SHORT_PWRBTN chordPowerAction(const ButtonShortcutController
       return Power::CREATE_CLIPPING;
     case Chord::LookupWord:
       return Power::LOOKUP_WORD;
-    case Chord::ToggleHomeButton:
-      return Power::TOGGLE_HOME_BUTTON_IN_READER;
     case Chord::QuickActions:
       return Power::QUICK_ACTIONS;
-    case Chord::ToggleFrontlight:
-      return Power::TOGGLE_FRONTLIGHT;
     case Chord::TogglePageTurnGestures:
       return Power::TOGGLE_PAGE_TURN_GESTURES;
     case Chord::ToggleTouchscreen:
@@ -871,9 +828,6 @@ bool dispatchButtonShortcut(const ButtonShortcutController::Result& result) {
       break;
     case ButtonShortcutController::Event::ConfiguredAction:
       return dispatchShortcutAction(chordPowerAction(result.action));
-    case ButtonShortcutController::Event::TouchscreenEscapeHatch:
-      if (activityManager.openReaderSettingsForTouchscreenEscapeHatch()) return true;
-      return false;
   }
 
   activityManager.loop();
@@ -1186,9 +1140,6 @@ static void sleepWithChargingPreparation(SleepRequest request) {
   // Commit to sleeping before goToSleep() runs the outgoing activity's onExit():
   // a WiFi activity would otherwise silentRestart() here and reboot instead.
   deepSleepInProgress = true;
-  // Sync on Sleep can take a while. Darken the screen now,
-  // but let the outgoing activity save the user's chosen light state.
-  Frontlight.setOutputSuspended(true);
   const bool prepare =
       !APP_STATE.chargePreparationFolder.empty() && Storage.ready() && ChargingBookPreparation::hasExternalPower();
   SleepSyncBook* sleepSync = nullptr;
@@ -1247,14 +1198,12 @@ static void sleepWithChargingPreparation(SleepRequest request) {
   if (!storageStopped) {
     deepSleepInProgress = false;
     APP_STATE.quickLockResumePending = false;
-    APP_STATE.quickLockRestoreFrontlight = false;
     if (buttonShortcutController.isQuickLocked()) {
       buttonShortcutController.toggleQuickLock(millis(), buttonShortcutController.quickLockTrigger());
     }
 #ifndef SIMULATOR
     gpio.startButtonCapture();
 #endif
-    Frontlight.setOutputSuspended(false);
     queueStorageSaveAlert();
     activityManager.goHome();
     return;
@@ -1391,9 +1340,6 @@ void setup() {
   // Read-and-clear so a panic later in setup() doesn't loop into silent reboot.
   // Validate the target too — RTC_NOINIT memory is uninitialized on cold boot.
   const bool isSilentReboot = (silentRebootMagic == SILENT_REBOOT_MAGIC);
-  const bool hasRestartFrontlight = (silentRebootTarget & SILENT_REBOOT_FRONTLIGHT_VALID) != 0;
-  const bool restartFrontlightOn = (silentRebootTarget & SILENT_REBOOT_FRONTLIGHT_ON) != 0;
-  silentRebootTarget &= ~(SILENT_REBOOT_FRONTLIGHT_VALID | SILENT_REBOOT_FRONTLIGHT_ON);
   const bool isValidSilentTarget =
       silentRebootTarget <= SILENT_REBOOT_TARGET_READER || isNetworkBootTargetValue(silentRebootTarget);
   const uint32_t snapshotTarget = (isSilentReboot && isValidSilentTarget) ? silentRebootTarget : 0;
@@ -1513,9 +1459,6 @@ void setup() {
 
   HalSystem::checkPanic();
 
-  // I2C light capabilities must be known before settings validate saved gestures.
-  // Apply brightness and wake policy only after the saved settings are loaded.
-  Frontlight.initializeHardware();
   SETTINGS.loadFromFile();
   renderer.setUiTextDarkness(SETTINGS.uiTextDarkness);
   Storage.installDateTimeCallback(&SETTINGS.clockUtcOffsetQ);
@@ -1543,29 +1486,6 @@ void setup() {
   UITheme::getInstance().reload();
   ButtonNavigator::setMappedInputManager(mappedInputManager);
   logBootHeap("boot state ready");
-  // Silent restarts are invisible recovery steps, so they always retain the
-  // current light state rather than applying wake or schedule policy.
-  const bool wasLightOnBeforeSleep =
-      isSilentReboot && isValidSilentTarget && hasRestartFrontlight ? restartFrontlightOn : SETTINGS.frontlightOn != 0;
-  const bool preserveLightAcrossRestart = FrontlightSchedule::shouldPreserveLightAcrossRestart(isSilentReboot);
-  bool restoreLightOn = FrontlightSchedule::shouldRestoreLightOnStart(
-      preserveLightAcrossRestart, SETTINGS.frontlightRestoreOnWake != 0, wasLightOnBeforeSleep);
-  if (FrontlightSchedule::shouldApplyOnWakeSchedule(preserveLightAcrossRestart, SETTINGS.frontlightRestoreOnWake != 0,
-                                                    wasLightOnBeforeSleep) &&
-      FrontlightSchedule::hasCompleteWindow(SETTINGS.frontlightScheduleEnabled != 0, SETTINGS.frontlightScheduleStart,
-                                            SETTINGS.frontlightScheduleEnd)) {
-    uint8_t utcHour = 0;
-    uint8_t utcMinute = 0;
-    if (halClock.getTime(utcHour, utcMinute)) {
-      const uint16_t localTimeOfDay = FrontlightSchedule::localTimeOfDay(utcHour, utcMinute, SETTINGS.clockUtcOffsetQ);
-      restoreLightOn = FrontlightSchedule::containsTimeOfDay(SETTINGS.frontlightScheduleStart,
-                                                             SETTINGS.frontlightScheduleEnd, localTimeOfDay);
-    } else {
-      restoreLightOn = false;
-    }
-  }
-  LOG_DBG("LIGHT", "Frontlight boot state: %s (silent=%d)", restoreLightOn ? "on" : "off", isSilentReboot ? 1 : 0);
-  Frontlight.begin(SETTINGS.frontlightBrightness, SETTINGS.frontlightWarmth, restoreLightOn && !cablePreparation);
   if (cablePreparation) {
     setupDisplayAndFonts(true, true, true);
     SleepRequest request{.trigger = SleepTrigger::CableBoot};
@@ -1584,7 +1504,6 @@ void setup() {
     // A timeout wake starts an unlocked session. Keep this separate from the
     // persisted short Power-button wake policy used before settings load.
     APP_STATE.quickLockResumePending = false;
-    APP_STATE.quickLockRestoreFrontlight = false;
     APP_STATE.saveToFile();
   }
   // A boot-screen folder or an explicitly selected BMP opts a reader into
@@ -1903,11 +1822,9 @@ void loop() {
     return;
   }
 
-  const bool touchscreenEscapeHatch = !modalOwnsInput && !buttonShortcutController.isQuickLocked() && gpio.hasTouch() &&
-                                      SETTINGS.disableReaderTouchscreen && activityManager.isReaderActivity();
   const auto sideButtonShortcutResult = buttonShortcutController.updateUpDown(
       mappedInputManager.buttonSampleTime(), gpio.isPressed(HalGPIO::BTN_UP), gpio.isPressed(HalGPIO::BTN_DOWN),
-      configuredSideButtonChordAction(), touchscreenEscapeHatch, modalOwnsInput);
+      configuredSideButtonChordAction(), modalOwnsInput);
   if (dispatchButtonShortcut(sideButtonShortcutResult) || sideButtonShortcutResult.consumeInput) {
     lastActivityTime = millis();
     return;

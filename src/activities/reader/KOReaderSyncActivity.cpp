@@ -45,15 +45,6 @@
 #include "sync/SyncPending.h"
 
 namespace {
-TouchActionButtons::Layout bottomActionLayout(const Rect& screen, const ThemeMetrics& metrics,
-                                              const uint8_t buttonCount) {
-  const int totalHeight =
-      TouchActionButtons::kDefaultHeight * buttonCount + TouchActionButtons::kDefaultGap * (buttonCount - 1);
-  const Rect container{screen.x + metrics.contentSidePadding,
-                       screen.y + screen.height - metrics.verticalSpacing - totalHeight,
-                       std::max(1, screen.width - metrics.contentSidePadding * 2), totalHeight};
-  return TouchActionButtons::vertical(container, buttonCount);
-}
 
 std::string calculateDocumentHashForMethod(const std::string& path, const DocumentMatchMethod method) {
   return method == DocumentMatchMethod::FILENAME ? KOReaderDocumentId::calculateFromFilename(path)
@@ -788,8 +779,7 @@ bool KOReaderSyncActivity::uploadExtras() {
         auto& self = *static_cast<KOReaderSyncActivity*>(context);
         self.mappedInput.update();
         return self.mappedInput.isPressed(MappedInputManager::Button::Back) ||
-               self.mappedInput.wasPressed(MappedInputManager::Button::Back) ||
-               TouchHeaderBackButton::wasTapped(self.mappedInput, self.renderer);
+               self.mappedInput.wasPressed(MappedInputManager::Button::Back);
       },
       this);
   if (extrasResult.clippings == StatsUploadClient::Result::Cancelled) {
@@ -817,14 +807,6 @@ bool KOReaderSyncActivity::uploadExtras() {
 void KOReaderSyncActivity::onEnter() {
   Activity::onEnter();
 
-  // Sync is a reader-originated activity, but its decision prompts are not
-  // reader content. Keep their touch actions available even when the reader's
-  // tap controls are disabled.
-  if (mappedInput.hasTouchHardware()) {
-    mappedInput.setReaderTouchscreenOverride(true);
-    touchOverrideActive = true;
-  }
-
   // The reader uses this activity as a tiny handoff so ActivityManager can run
   // reader onExit() before rebooting. Network boot uses the other constructor.
   if (restartBeforeNetwork) {
@@ -849,12 +831,6 @@ void KOReaderSyncActivity::onEnter() {
           static_cast<unsigned>(uxTaskGetStackHighWaterMark(nullptr)));
   uint8_t syncOrientation =
       readerOrientation < CrossPointSettings::ORIENTATION_COUNT ? readerOrientation : SETTINGS.orientation;
-  const PendingOverlayResume& resume = APP_STATE.pendingOverlayResume;
-  if (!folderSync && resume.origin == PendingOverlayOrigin::Reader &&
-      resume.overlay == PendingOverlayType::FrontlightDrawer && resume.preserveReaderOrientation &&
-      resume.readerOrientation < CrossPointSettings::ORIENTATION_COUNT) {
-    syncOrientation = resume.readerOrientation;
-  }
   ReaderUtils::applyOrientation(renderer, syncOrientation);
   lockInitialConfirmRelease = mappedInput.isPressed(MappedInputManager::Button::Confirm);
   if (folderSync) {
@@ -951,10 +927,6 @@ void KOReaderSyncActivity::onExit() {
   // Reconciled with the server: a remote position parked for this book is settled too.
   if (progressSucceeded && !documentHash.empty()) SyncParked::remove(documentHash);
 
-  if (touchOverrideActive) {
-    mappedInput.setReaderTouchscreenOverride(false);
-    touchOverrideActive = false;
-  }
   Activity::onExit();
 
   if (wifiActivated && !folderSync) {
@@ -974,15 +946,11 @@ void KOReaderSyncActivity::render(RenderLock&&) {
   renderer.clearScreen();
 
   auto metrics = UITheme::getInstance().getMetrics();
-  Rect screen = UITheme::getInstance().getScreenSafeArea(renderer, !mappedInput.hasTouchHardware(), false);
+  Rect screen = UITheme::getInstance().getScreenSafeArea(renderer, true, false);
 
   const Rect header = TouchHeaderBackButton::headerRect(renderer, mappedInput, screen);
   const std::string heading = folderSync ? epubPath.substr(epubPath.find_last_of('/') + 1) : tr(STR_SYNC_BOOK);
-  if (mappedInput.hasTouchHardware()) {
-    TouchHeaderBackButton::draw(renderer, header, heading.c_str(), true);
-  } else {
-    GUI.drawHeader(renderer, header, heading.c_str());
-  }
+  GUI.drawHeader(renderer, header, heading.c_str());
 
   int top = screen.width > screen.height
                 ? TouchHeaderBackButton::contentTop(renderer, mappedInput, screen.y) + metrics.verticalSpacing
@@ -1015,7 +983,6 @@ void KOReaderSyncActivity::render(RenderLock&&) {
   }
 
   if (state == SHOWING_RESULT) {
-    const bool hasTouch = mappedInput.hasTouchHardware();
     top = TouchHeaderBackButton::contentTop(renderer, mappedInput, screen.y) + metrics.verticalSpacing;
     top += UITheme::drawCenteredWrappedText(renderer, textArea, UI_10_FONT_ID, top, tr(STR_PROGRESS_FOUND), 2, true,
                                             EpdFontFamily::BOLD, 4) +
@@ -1048,7 +1015,7 @@ void KOReaderSyncActivity::render(RenderLock&&) {
 
     ProgressSyncComparison::drawCards(renderer, screen, metrics, top, cards[0], cards[1]);
 
-    const auto actions = ProgressSyncComparison::actionLayout(renderer, screen, metrics, hasTouch, folderSync ? 3 : 2);
+    const auto actions = ProgressSyncComparison::actionLayout(renderer, screen, metrics, folderSync ? 3 : 2);
     const char* actionLabels[] = {tr(STR_APPLY_REMOTE), localProgress.valid ? tr(STR_UPLOAD_LOCAL) : tr(STR_CANCEL),
                                   tr(STR_SKIP_BOOK)};
     TouchActionButtons::draw(renderer, actions, actionLabels, selectedOption, selectedOption, UI_10_FONT_ID);
@@ -1106,11 +1073,6 @@ void KOReaderSyncActivity::render(RenderLock&&) {
                                             EpdFontFamily::REGULAR, 4) +
            8;
     drawExtrasResults(textArea, top, !progressSucceeded);
-    if (folderSync && mappedInput.hasTouchHardware()) {
-      const auto actions = bottomActionLayout(screen, metrics, 1);
-      const char* labels[] = {tr(STR_SKIP_BOOK)};
-      TouchActionButtons::draw(renderer, actions, labels, 0);
-    }
     const auto labels = mappedInput.mapLabels(mappedInput.withBackArrow(folderSync ? tr(STR_EXIT) : tr(STR_BACK)),
                                               folderSync ? tr(STR_SKIP_BOOK) : "", "", "");
     GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4, true);
@@ -1125,12 +1087,7 @@ void KOReaderSyncActivity::loop() {
   }
 
   const auto& metrics = UITheme::getInstance().getMetrics();
-  const Rect screen = UITheme::getInstance().getScreenSafeArea(renderer, !mappedInput.hasTouchHardware(), false);
-  const Rect header = TouchHeaderBackButton::headerRect(renderer, mappedInput, screen);
-  if (TouchHeaderBackButton::wasTapped(mappedInput, header)) {
-    returnToSource();
-    return;
-  }
+  const Rect screen = UITheme::getInstance().getScreenSafeArea(renderer, true, false);
 
   if (folderSync && state == SYNC_FAILED) {
     if (mappedInput.wasReleased(MappedInputManager::Button::Back)) {
@@ -1155,10 +1112,7 @@ void KOReaderSyncActivity::loop() {
       finishFailed();
       return;
     }
-    int x = 0, y = 0;
-    const bool skipTapped = mappedInput.wasScreenTapped(x, y) &&
-                            TouchActionButtons::indexAt(bottomActionLayout(screen, metrics, 1), x, y) == 0;
-    if (mappedInput.wasReleased(MappedInputManager::Button::Confirm) || skipTapped) {
+    if (mappedInput.wasReleased(MappedInputManager::Button::Confirm)) {
       LOG_INF("KOSync", "Skipping failed folder book: %s", epubPath.c_str());
       parkRemote();
       setResult(syncResult());
@@ -1195,34 +1149,16 @@ void KOReaderSyncActivity::loop() {
     };
 
     {
-      const auto actions =
-          ProgressSyncComparison::actionLayout(renderer, screen, metrics, mappedInput.hasTouchHardware(), optionCount);
+      const auto actions = ProgressSyncComparison::actionLayout(renderer, screen, metrics, optionCount);
       if (actions.buttons[1].x != actions.buttons[0].x) {
         // The landscape two-row layout is not a single column, so hit-test the tap directly.
-        int x = 0, y = 0;
-        const int tapped = mappedInput.wasScreenTapped(x, y) ? TouchActionButtons::indexAt(actions, x, y) : -1;
+        const int tapped = -1;
         if (tapped >= 0) {
           selectedOption = tapped;
           chooseSelected();
           return;
         }
       } else {
-        const Rect& first = actions.buttons[0];
-        int touchedOption = -1;
-        const auto touch = mappedInput.rowTouch(touchedOption, first.y, actions.buttons[1].y - first.y, actions.count,
-                                                first.x, first.x + first.width, first.height);
-        if (touch == MappedInputManager::RowTouch::Down) {
-          if (selectedOption != touchedOption) {
-            selectedOption = touchedOption;
-            requestUpdate();
-          }
-          return;
-        }
-        if (touch == MappedInputManager::RowTouch::Tap) {
-          selectedOption = touchedOption;
-          chooseSelected();
-          return;
-        }
       }
     }
 

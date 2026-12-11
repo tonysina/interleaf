@@ -73,7 +73,7 @@ class I18nTest(unittest.TestCase):
                  str(output / "check.cpp"), str(output / "I18nStrings.cpp"),
                  str(ROOT / "lib/I18n/I18n.cpp"),
                  str(ROOT / "lib/LanguageCache/LanguageCache.cpp"),
-                 str(ROOT / "lib/AssetCacheStorage/AssetCacheStorage.cpp"), str(ROOT / "lib/HalFlashPartition/HalFlashPartition.cpp"),
+                 str(ROOT / "lib/HalFlashPartition/HalFlashPartition.cpp"),
                  "-o", str(executable)],
                 check=True,
             )

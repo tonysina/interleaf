@@ -49,6 +49,7 @@
 #include "SettingsList.h"
 #include "UploadSpace.h"
 #include "WebDAVHandler.h"
+#include "WebSocketOrigin.h"
 #include "WifiCredentialStore.h"
 #include "activities/boot_sleep/ImageFolderIndex.h"
 #include "components/HeaderDate.h"
@@ -59,7 +60,7 @@
 #include "html/SettingsPageHtml.generated.h"
 #include "html/StyleCss.generated.h"
 #include "html/js/jszip_minJs.generated.h"
-#include "sync/BookSyncFile.h"
+#include "sync/SyncIds.h"
 #include "sync/SyncPending.h"
 #include "util/BookCacheUtils.h"
 #include "util/BookFileState.h"
@@ -89,17 +90,6 @@ uint8_t enumRawValueForDisplayIndex(const SettingInfo& setting, uint8_t displayI
   return setting.enumRawValues[displayIndex];
 }
 
-bool isTwoFingerSwipeSetting(const SettingInfo& setting) {
-  return setting.nameId == StrId::STR_TWO_FINGER_SWIPE_UP || setting.nameId == StrId::STR_TWO_FINGER_SWIPE_DOWN ||
-         setting.nameId == StrId::STR_TWO_FINGER_SWIPE_LEFT || setting.nameId == StrId::STR_TWO_FINGER_SWIPE_RIGHT;
-}
-
-bool isSwipeActionSetting(const SettingInfo& setting) {
-  return isTwoFingerSwipeSetting(setting) || setting.nameId == StrId::STR_LEFT_EDGE_UP ||
-         setting.nameId == StrId::STR_LEFT_EDGE_DOWN || setting.nameId == StrId::STR_RIGHT_EDGE_UP ||
-         setting.nameId == StrId::STR_RIGHT_EDGE_DOWN;
-}
-
 bool isWebEnumOptionAvailable(const SettingInfo& setting, size_t optionIndex) {
   if (optionIndex >= setting.enumValues.size()) return true;
 
@@ -113,25 +103,13 @@ bool isWebEnumOptionAvailable(const SettingInfo& setting, size_t optionIndex) {
         return false;
     }
   }
-  if (option == StrId::STR_TOGGLE_TOUCHSCREEN && !gpio.hasTouch()) return false;
+  if (option == StrId::STR_TOGGLE_TOUCHSCREEN) return false;
 
   if (setting.nameId == StrId::STR_REFRESH_FREQ && optionIndex < setting.enumRawValues.size() &&
       setting.enumRawValues[optionIndex] == CrossPointSettings::REFRESH_NEVER) {
     return false;
   }
-
-  if (!Frontlight.present()) {
-    if (option == StrId::STR_TOGGLE_FRONTLIGHT ||
-        (isSwipeActionSetting(setting) &&
-         (option == StrId::STR_INCREASE_BRIGHTNESS || option == StrId::STR_DECREASE_BRIGHTNESS ||
-          option == StrId::STR_INCREASE_WARMTH || option == StrId::STR_DECREASE_WARMTH))) {
-      return false;
-    }
-    return true;
-  }
-
-  return Frontlight.hasColorTemperature() || !isSwipeActionSetting(setting) ||
-         (option != StrId::STR_INCREASE_WARMTH && option != StrId::STR_DECREASE_WARMTH);
+  return true;
 }
 
 uint8_t enumDisplayIndexForWeb(const SettingInfo& setting, uint8_t rawValue) {
@@ -153,7 +131,7 @@ bool isWebSettingAvailable(const SettingInfo& setting) {
       settingKeyIs(setting, "displayStatusBarTextSize")) {
     return false;
   }
-  if (setting.nameId == StrId::STR_SIDE_BUTTON_CHORD && !deviceSupportsSideButtonChord(gpio)) {
+  if (setting.nameId == StrId::STR_SIDE_BUTTON_CHORD) {
     return false;
   }
 
@@ -161,37 +139,11 @@ bool isWebSettingAvailable(const SettingInfo& setting) {
     return false;
   }
 
-  const bool isTouchSetting =
-      setting.nameId == StrId::STR_WORD_HOLD_ACTION || setting.nameId == StrId::STR_DISABLE_TOUCHSCREEN ||
-      setting.nameId == StrId::STR_NEXT_PAGE || setting.nameId == StrId::STR_PREV_PAGE ||
-      setting.nameId == StrId::STR_TAP_HIDE_STATUS_BAR || setting.nameId == StrId::STR_PINCH_FONT_RESIZE ||
-      setting.nameId == StrId::STR_TWO_FINGER_ROTATION || setting.nameId == StrId::STR_TWO_FINGER_SWIPE_UP ||
-      setting.nameId == StrId::STR_TWO_FINGER_SWIPE_DOWN || setting.nameId == StrId::STR_TWO_FINGER_SWIPE_LEFT ||
-      setting.nameId == StrId::STR_TWO_FINGER_SWIPE_RIGHT || setting.nameId == StrId::STR_LEFT_EDGE_UP ||
-      setting.nameId == StrId::STR_LEFT_EDGE_DOWN || setting.nameId == StrId::STR_RIGHT_EDGE_UP ||
-      setting.nameId == StrId::STR_RIGHT_EDGE_DOWN;
-  if (isTouchSetting && !gpio.hasTouch()) {
-    return false;
-  }
-
-  const bool isMultiTouchSetting = setting.nameId == StrId::STR_PINCH_FONT_RESIZE ||
-                                   setting.nameId == StrId::STR_TWO_FINGER_ROTATION || isTwoFingerSwipeSetting(setting);
-  if (isMultiTouchSetting && !gpio.supportsMultiTouch()) {
-    return false;
-  }
-
-  const bool isFrontlightSetting = setting.nameId == StrId::STR_BRIGHTNESS || setting.nameId == StrId::STR_WARMTH ||
-                                   setting.nameId == StrId::STR_FRONTLIGHT ||
-                                   setting.nameId == StrId::STR_RESTORE_LIGHT_ON_WAKE ||
-                                   setting.nameId == StrId::STR_FRONTLIGHT_SCHEDULE ||
-                                   setting.nameId == StrId::STR_START || setting.nameId == StrId::STR_END;
-  if (isFrontlightSetting && !Frontlight.present()) {
-    return false;
-  }
-
-  const bool isFrontlightScheduleSetting = setting.nameId == StrId::STR_FRONTLIGHT_SCHEDULE ||
-                                           setting.nameId == StrId::STR_START || setting.nameId == StrId::STR_END;
-  if (isFrontlightScheduleSetting && !halClock.isAvailable()) {
+  const bool isTouchSetting = setting.nameId == StrId::STR_WORD_HOLD_ACTION ||
+                              setting.nameId == StrId::STR_DISABLE_TOUCHSCREEN ||
+                              setting.nameId == StrId::STR_NEXT_PAGE || setting.nameId == StrId::STR_PREV_PAGE ||
+                              setting.nameId == StrId::STR_TAP_HIDE_STATUS_BAR;
+  if (isTouchSetting) {
     return false;
   }
 
@@ -330,6 +282,27 @@ uint32_t wsLastActivity[WEBSOCKETS_SERVER_CLIENT_MAX] = {};
 constexpr uint32_t WS_IDLE_TIMEOUT_MS = 120000;
 
 #ifndef SIMULATOR
+constexpr std::string_view MDNS_HOST = "interleaf.local";  // mDNS name both transfer activities advertise
+
+std::string_view view(const String& s) { return {s.c_str(), s.length()}; }
+
+// True when origin is a page this device's portal served. Hosts are read per
+// call because the IP can change.
+bool originNamesDevice(const String& origin) {
+  // softAPIP() keeps returning its old address after the AP is turned off.
+  const String apIp = (WiFi.getMode() & WIFI_AP) ? WiFi.softAPIP().toString() : String();
+  const String localIp = WiFi.localIP().toString();
+  const String hostname(WiFi.getHostname());
+  return originNamesAnyHost(view(origin), {view(localIp), view(apIp), view(hostname), MDNS_HOST});
+}
+
+// Upload socket handshake: a browser page may connect only when this device's portal served it.
+bool acceptWsHeader(String name, String value) {
+  if (!name.equalsIgnoreCase("Origin") || originNamesDevice(value)) return true;
+  LOG_ERR("WS", "Rejected upload socket from origin %s", value.c_str());
+  return false;
+}
+
 void closeIdleWsClients(WebSocketsServer& ws) {
   const uint32_t now = millis();
   for (uint8_t i = 0; i < WEBSOCKETS_SERVER_CLIENT_MAX; i++) {
@@ -398,6 +371,21 @@ bool isProtectedPath(const String& path) {
 
 namespace webtransfer {
 bool isWebSocketUploadInProgress() { return wsUploadInProgress; }
+
+// Browsers send Origin on cross-site POSTs, which need no CORS preflight; curl,
+// Calibre and WebDAV clients send none and stay allowed.
+bool isForeignOrigin(WebServer& server) {
+#ifdef SIMULATOR
+  (void)server;
+  return false;  // The simulator portal is served from host loopback.
+#else
+  if (!server.hasHeader("Origin")) return false;
+  const String origin = server.header("Origin");
+  if (originNamesDevice(origin)) return false;
+  LOG_ERR("WEB", "Rejected %s from origin %s", server.uri().c_str(), origin.c_str());
+  return true;
+#endif
+}
 }  // namespace webtransfer
 
 // File listing page template - now using generated headers:
@@ -451,11 +439,6 @@ void CrossPointWebServer::begin() {
     LOG_ERR("WEB", "Failed to create WebServer!");
     return;
   }
-
-  // Add Access-Control-Allow-* headers to every response so web-based clients
-  // and PWAs on other origins can use the HTTP API. Preflight OPTIONS requests
-  // are answered in handleNotFound().
-  server->enableCORS(true);
 
 #ifndef SIMULATOR
   // Run before WebDAV's catch-all GET handler; never redirect body methods.
@@ -555,9 +538,10 @@ void CrossPointWebServer::begin() {
   server->onNotFound([this] { handleNotFound(); });
 
   // Collect WebDAV headers and register handler
-  const char* davHeaders[] = {"Depth",      "Destination", "Overwrite",     "If",
-                              "Lock-Token", "Timeout",     "If-None-Match", "Host"};
-  server->collectHeaders(davHeaders, 8);
+  // Origin is checked by webtransfer::isForeignOrigin on every mutating request.
+  const char* davHeaders[] = {"Depth",   "Destination",   "Overwrite", "If",    "Lock-Token",
+                              "Timeout", "If-None-Match", "Host",      "Origin"};
+  server->collectHeaders(davHeaders, std::size(davHeaders));
   server->addHandler(new WebDAVHandler());  // Note: WebDAVHandler will be deleted by WebServer when server is stopped
 
   server->begin();
@@ -566,6 +550,9 @@ void CrossPointWebServer::begin() {
   wsServer.reset(new WebSocketsServer(wsPort));
   wsInstance = const_cast<CrossPointWebServer*>(this);
   std::fill(std::begin(wsLastActivity), std::end(wsLastActivity), 0);
+#ifndef SIMULATOR  // The simulator's stub server listens on host loopback only.
+  wsServer->onValidateHttpHeader(acceptWsHeader, nullptr, 0);
+#endif
   wsServer->begin();
   wsServer->onEvent(wsEventCallback);
 
@@ -1049,22 +1036,30 @@ void CrossPointWebServer::handleDownload() const {
     filename = nameBuf;
   }
 
+  // Heap, not the 8 KB loop-task stack this handler runs on.
+  constexpr size_t chunkSize = 4096;
+  const auto buffer = makeUniqueNoThrow<uint8_t[]>(chunkSize);
+  if (!buffer) {
+    LOG_ERR("WEB", "Download buffer allocation failed");
+    file.close();
+    server->send(503, "text/plain", "Out of memory");
+    return;
+  }
+
   server->setContentLength(file.size());
   server->sendHeader("Content-Disposition", "attachment; filename=\"" + filename + "\"");
   server->send(200, contentType.c_str(), "");
 
   NetworkClient client = server->client();
-  const size_t chunkSize = 4096;
-  uint8_t buffer[chunkSize];
 
   bool downloadOk = true;
   while (downloadOk && file.available()) {
-    int result = file.read(buffer, chunkSize);
+    int result = file.read(buffer.get(), chunkSize);
     if (result <= 0) break;
     size_t bytesRead = static_cast<size_t>(result);
     size_t totalWritten = 0;
     while (totalWritten < bytesRead) {
-      size_t wrote = client.write(buffer + totalWritten, bytesRead - totalWritten);
+      size_t wrote = client.write(buffer.get() + totalWritten, bytesRead - totalWritten);
       if (wrote == 0) {
         downloadOk = false;
         break;
@@ -1134,6 +1129,13 @@ void CrossPointWebServer::handleUpload(UploadState& state) const {
       state.path = normalizeWebPath(server->arg("path"));
     } else {
       state.path = "/";
+    }
+
+    // The body is published here, before the route handler can refuse the request.
+    if (webtransfer::isForeignOrigin(*server)) {
+      state.errorStatus = 403;
+      state.error = "Cross-site request refused";
+      return;
     }
 
     LOG_DBG("WEB", "[UPLOAD] START: %s to path: %s", state.fileName.c_str(), state.path.c_str());
@@ -1525,6 +1527,11 @@ void CrossPointWebServer::handleMove() const {
     newPath += "/";
   }
   newPath += itemName;
+  if (isProtectedPath(newPath)) {
+    file.close();
+    server->send(403, "text/plain", "Cannot move into protected folder");
+    return;
+  }
 
   if (newPath == itemPath) {
     file.close();
@@ -1641,16 +1648,17 @@ void CrossPointWebServer::handleDelete() const {
       BookActions::collectBookPaths(itemPath.c_str(), bookPaths);
       success = Storage.removeDir(itemPath.c_str());
       if (success) {
-        for (const auto& bookPath : bookPaths) BookActions::clearFileMetadata(bookPath);
+        // Same as the in-app folder delete: one id-map rewrite for the whole folder.
+        SyncIds::removeUnder(itemPath.c_str());
+        for (const auto& bookPath : bookPaths) {
+          BookActions::clearFileMetadata(bookPath);
+          SyncPending::removePath(bookPath);
+        }
       }
     } else {
       // It's a file (or couldn't open as dir) — remove file
       if (f) f.close();
       success = BookActions::removeBookFile(itemPath.c_str());
-      if (success) {
-        SyncPending::removePath(std::string(itemPath.c_str()));
-        BookSyncFile::onDeleted(std::string(itemPath.c_str()));
-      }
     }
 
     if (!success) {
@@ -1986,7 +1994,6 @@ void CrossPointWebServer::handlePostSettings() {
   sdFontSystem.refreshIfDirty();
   const auto& settings = getSettingsList(&sdFontSystem.registry());
   int applied = 0;
-  uint8_t CrossPointSettings::* twoFingerSwipeEdited = nullptr;
 
   std::unique_lock<std::mutex> settingsLock(SETTINGS.getMutex());
   for (const auto& s : settings) {
@@ -2010,12 +2017,6 @@ void CrossPointWebServer::handlePostSettings() {
           if (s.valuePtr) {
             SETTINGS.*(s.valuePtr) = enumRawValueForDisplayIndex(s, static_cast<uint8_t>(val));
             QuickActions::settingChanged(SETTINGS, s.valuePtr);
-            if (s.valuePtr == &CrossPointSettings::twoFingerSwipeUp ||
-                s.valuePtr == &CrossPointSettings::twoFingerSwipeDown ||
-                s.valuePtr == &CrossPointSettings::twoFingerSwipeLeft ||
-                s.valuePtr == &CrossPointSettings::twoFingerSwipeRight) {
-              twoFingerSwipeEdited = s.valuePtr;
-            }
           } else if (s.valueSetter) {
             s.valueSetter(static_cast<uint8_t>(val));
           }
@@ -2056,9 +2057,6 @@ void CrossPointWebServer::handlePostSettings() {
     }
   }
 
-  if (twoFingerSwipeEdited != nullptr) {
-    CrossPointSettings::normalizeTwoFingerSwipeActions(SETTINGS, twoFingerSwipeEdited);
-  }
   settingsLock.unlock();  // saveToFile acquires the settings mutex itself.
   if (!SETTINGS.saveToFile()) {
     if (!folderValue.isUnbound()) strcpy(SETTINGS.opdsDownloadFolder, previousFolder.c_str());
@@ -2678,6 +2676,10 @@ void CrossPointWebServer::handleFontUploadData() {
 
       if (webtransfer::isWebSocketUploadInProgress()) {
         fontUpload.errorStatus = 423;
+        break;
+      }
+      if (webtransfer::isForeignOrigin(*server)) {
+        fontUpload.errorStatus = 403;
         break;
       }
       // Content-Length covers the file plus multipart framing; 0 (unknown) skips the check.

@@ -54,14 +54,14 @@ TEST_F(CssArenaBackingTest, IdenticalStylesForDefaultExternalAndDiskFallback) {
     fakeheap::reset(mode != 0);
     createCache();
     CssParser css("book");
-    if (mode == 2) fakeheap::external.fail = 1;
+    if (mode == 2) fakeheap::internal.fail = 1;
     ASSERT_TRUE(css.loadFromCache());
     checkStyle(css);
     if (mode == 2)
       EXPECT_TRUE(fakeheap::live.empty());
     else {
       ASSERT_EQ(fakeheap::live.size(), 1u);
-      EXPECT_EQ(fakeheap::live.begin()->second.external, mode == 1);
+      EXPECT_FALSE(fakeheap::live.begin()->second.external);
     }
     css.clear();
     EXPECT_TRUE(css.empty());
@@ -69,7 +69,7 @@ TEST_F(CssArenaBackingTest, IdenticalStylesForDefaultExternalAndDiskFallback) {
   }
 }
 
-TEST_F(CssArenaBackingTest, IncrementalLargeTableUsesExactDiskRulesOnlyWithoutPsram) {
+TEST_F(CssArenaBackingTest, IncrementalLargeTableUsesExactDiskRulesEvenWithPsram) {
   for (bool hasPsram : {false, true}) {
     fakeheap::reset(hasPsram);
     std::string text;
@@ -95,12 +95,7 @@ TEST_F(CssArenaBackingTest, IncrementalLargeTableUsesExactDiskRulesOnlyWithoutPs
     EXPECT_EQ(style.fontWeight, CssFontWeight::Bold);
     EXPECT_EQ(style.fontStyle, CssFontStyle::Italic);
     EXPECT_FALSE(css.hasCacheLookupFailure());
-    if (hasPsram) {
-      ASSERT_EQ(fakeheap::live.size(), 1u);
-      EXPECT_TRUE(fakeheap::live.begin()->second.external);
-    } else {
-      EXPECT_TRUE(fakeheap::live.empty());
-    }
+    EXPECT_TRUE(fakeheap::live.empty());
     css.clear();
   }
 }
@@ -421,43 +416,10 @@ TEST_F(CssArenaBackingTest, PreservesViewportUnitsAndExplicitAutomaticDimensions
   EXPECT_FLOAT_EQ(cover.imageHeight.toImagePixels(16, 800, 480, 800), 25);
 }
 
-TEST_F(CssArenaBackingTest, ExternalHydrationPreservesInternalAndExternalReserves) {
-  createCache();
-  for (bool internalPressure : {false, true}) {
-    fakeheap::reset();
-    CssParser css("book");
-    if (internalPressure)
-      fakeheap::internal.free = 79 * 1024;
-    else
-      fakeheap::external.free = 128 * 1024;
-    ASSERT_TRUE(css.loadFromCache());
-    checkStyle(css);
-    EXPECT_TRUE(fakeheap::live.empty());
-  }
-}
-
-TEST_F(CssArenaBackingTest, LargerSourceAllowanceRequiresPsram) {
-  EXPECT_EQ(CssParser::maxSourceBytes(), 512u * 1024u);
+TEST_F(CssArenaBackingTest, SourceAllowanceIgnoresPsram) {
+  EXPECT_EQ(CssParser::maxSourceBytes(), 128u * 1024u);
   fakeheap::reset(false);
   EXPECT_EQ(CssParser::maxSourceBytes(), 128u * 1024u);
-}
-
-TEST_F(CssArenaBackingTest, LargeStreamPreservesHiddenRulesThroughCache) {
-  // Publisher comments can make a stylesheet exceed the old 128 KiB limit
-  // without needing a large rule map. The parser must reach the hidden rule.
-  const std::string text = "/*" + std::string(191327, ' ') + "*/\n.modal { display: none; }";
-  ASSERT_LT(text.size(), CssParser::maxSourceBytes());
-  Storage.put("large.css", {text.begin(), text.end()});
-  FsFile file;
-  ASSERT_TRUE(Storage.openFileForRead("test", "large.css", file));
-  CssParser css("book");
-  ASSERT_TRUE(css.loadFromStream(file));
-  file.close();
-  EXPECT_EQ(css.resolveStyle("div", "modal").display, CssDisplay::None);
-  ASSERT_TRUE(css.saveToCache());
-  css.clear();
-  ASSERT_TRUE(css.loadFromCache());
-  EXPECT_EQ(css.resolveStyle("div", "modal").display, CssDisplay::None);
 }
 
 TEST_F(CssArenaBackingTest, PreviousCacheVersionIsInvalidated) {
@@ -491,37 +453,6 @@ TEST_F(CssArenaBackingTest, TransientCacheInspectionFailuresAreNotClassifiedAsIn
 
   cachedFile.readFailAt = std::numeric_limits<size_t>::max();
   EXPECT_EQ(css.inspectCache(), CssParser::CacheStatus::Complete);
-}
-
-TEST_F(CssArenaBackingTest, PsramParsingMergesSelectorsAndReleasesAllSlabs) {
-  const std::string text = ".modal { display: none; } .MODAL { font-weight: bold; }";
-  Storage.put("input.css", {text.begin(), text.end()});
-  FsFile file;
-  ASSERT_TRUE(Storage.openFileForRead("test", "input.css", file));
-  CssParser css("book");
-  ASSERT_TRUE(css.loadFromStream(file));
-  file.close();
-  EXPECT_EQ(css.ruleCount(), 1u);
-  EXPECT_EQ(css.resolveStyle("div", "modal").display, CssDisplay::None);
-  EXPECT_EQ(css.resolveStyle("div", "modal").fontWeight, CssFontWeight::Bold);
-  ASSERT_FALSE(fakeheap::live.empty());
-  for (const auto& allocation : fakeheap::live) EXPECT_TRUE(allocation.second.external);
-  css.clear();
-  EXPECT_TRUE(fakeheap::live.empty());
-}
-
-TEST_F(CssArenaBackingTest, PsramParsingAllocationFailureStopsSafely) {
-  const std::string text = ".modal { display: none; }";
-  Storage.put("input.css", {text.begin(), text.end()});
-  FsFile file;
-  ASSERT_TRUE(Storage.openFileForRead("test", "input.css", file));
-  CssParser css("book");
-  fakeheap::external.fail = 1;
-  EXPECT_FALSE(css.loadFromStream(file));
-  file.close();
-  EXPECT_TRUE(css.empty());
-  EXPECT_TRUE(fakeheap::live.empty());
-  EXPECT_EQ(fakeheap::internal.attempts, 0u);
 }
 
 TEST_F(CssArenaBackingTest, ManyRulesSurviveArenaGrowthAndCacheRoundTrip) {
@@ -560,7 +491,7 @@ TEST_F(CssArenaBackingTest, BorderSuppressionSurvivesHydrationAndDiskFallback) {
     EXPECT_FALSE(css.resolveStyle("hr", "visible").suppressesHorizontalRule());
     ASSERT_TRUE(css.saveToCache());
     css.clear();
-    if (mode == 2) fakeheap::external.fail = 1;
+    if (mode == 2) fakeheap::internal.fail = 1;
     ASSERT_TRUE(css.loadFromCache());
     if (mode == 2) EXPECT_TRUE(fakeheap::live.empty());
     EXPECT_TRUE(css.resolveStyle("hr", "transition").suppressesHorizontalRule());
@@ -586,7 +517,7 @@ TEST_F(CssArenaBackingTest, ImageBackedDividersSurviveHydrationAndDiskFallback) 
     EXPECT_FALSE(css.resolveStyle("hr", "transition").suppressesHorizontalRule());
     ASSERT_TRUE(css.saveToCache());
     css.clear();
-    if (mode == 2) fakeheap::external.fail = 1;
+    if (mode == 2) fakeheap::internal.fail = 1;
     ASSERT_TRUE(css.loadFromCache());
     if (mode == 2) EXPECT_TRUE(fakeheap::live.empty());
     EXPECT_FALSE(css.resolveStyle("hr", "transition").suppressesHorizontalRule());
@@ -610,7 +541,7 @@ TEST_F(CssArenaBackingTest, PublisherDecorationsAndContextSurviveAllCacheBacking
     file.close();
     ASSERT_TRUE(css.saveToCache());
     css.clear();
-    if (mode == 2) fakeheap::external.fail = 1;
+    if (mode == 2) fakeheap::internal.fail = 1;
     ASSERT_TRUE(css.loadFromCache());
     auto style = css.resolveStyle("p", "WIDE Note", {{0, "section", "", "Chapter"}});
     EXPECT_EQ(style.borders[0].width, 2);
@@ -989,4 +920,31 @@ TEST_F(CssArenaBackingTest, SubjectPrefilterPreservesComplexCascadeAfterCacheLoa
   EXPECT_FALSE(unrelated.hasFontWeight());
   EXPECT_TRUE(unrelated.hasFontStyle());  // The ancestor-free wildcard ID rule still applies.
   EXPECT_TRUE(unrelated.hasTextDecoration());
+}
+
+TEST_F(CssArenaBackingTest, QuotedBracesSemicolonsAndCommentOpenersAreText) {
+  const std::string text =
+      "p::before{content:\"{\"} h1{font-weight:bold} q::before{content:\"/*\"} h2{font-style:italic} "
+      "a::after{content:'};'} h3{text-align:center} b::after{content:\"\\\"{\"} h4{margin-top:7px}";
+  Storage.put("input.css", {text.begin(), text.end()});
+  FsFile source;
+  ASSERT_TRUE(Storage.openFileForRead("test", "input.css", source));
+  CssParser css("book");
+  ASSERT_TRUE(css.loadFromStream(source));
+  source.close();
+  EXPECT_TRUE(css.resolveStyle("h1", "").hasFontWeight());
+  EXPECT_TRUE(css.resolveStyle("h2", "").hasFontStyle());
+  EXPECT_TRUE(css.resolveStyle("h3", "").hasTextAlign());
+  EXPECT_TRUE(css.resolveStyle("h4", "").hasMarginTop());
+}
+
+TEST_F(CssArenaBackingTest, NewlineEndsAnUnterminatedString) {
+  const std::string text = "p{font-family:Georgia'\n} h1{font-weight:bold}";
+  Storage.put("input.css", {text.begin(), text.end()});
+  FsFile source;
+  ASSERT_TRUE(Storage.openFileForRead("test", "input.css", source));
+  CssParser css("book");
+  ASSERT_TRUE(css.loadFromStream(source));
+  source.close();
+  EXPECT_TRUE(css.resolveStyle("h1", "").hasFontWeight());
 }

@@ -17,34 +17,27 @@ class JpegDecoderPolicyTest : public testing::Test {
   void TearDown() override { EXPECT_TRUE(fakeheap::live.empty()); }
 };
 
-TEST_F(JpegDecoderPolicyTest, PsramFailureTakesFreshSafeInternalFallback) {
+TEST_F(JpegDecoderPolicyTest, DecoderUsesInternalHeapEvenWhenPsramIsFree) {
   fakeheap::internal.free = MemoryBudget::EPUB_INLINE_JPEG_MIN_FREE;
   fakeheap::internal.largest = MemoryBudget::EPUB_INLINE_JPEG_MIN_MAX_ALLOC;
-  fakeheap::external.free = MemoryBudget::EPUB_PSRAM_RESERVE + sizeof(JPEGDEC);
-  fakeheap::external.largest = sizeof(JPEGDEC);
-  fakeheap::external.fail = 1;
 
   ImageDimensions dimensions{};
   EXPECT_TRUE(JpegToFramebufferConverter::getDimensionsStatic("image.jpg", dimensions));
   EXPECT_EQ(dimensions.width, jpegdec_test::width);
   EXPECT_EQ(dimensions.height, jpegdec_test::height);
-  EXPECT_EQ(fakeheap::external.attempts, 1u);
+  EXPECT_EQ(fakeheap::external.attempts, 0u);
   EXPECT_EQ(fakeheap::internal.attempts, 1u);
   EXPECT_EQ(jpegdec_test::closeCalls, 1);
   EXPECT_EQ(Storage.openHandles("image.jpg"), 0);
 }
 
-TEST_F(JpegDecoderPolicyTest, PsramFailureRejectsWhenFreshSnapshotLosesInternalFallback) {
-  fakeheap::internal.free = MemoryBudget::EPUB_INLINE_JPEG_MIN_FREE;
+TEST_F(JpegDecoderPolicyTest, LowInternalHeapRejectsDecoderWithoutAllocating) {
+  fakeheap::internal.free = MemoryBudget::EPUB_INLINE_JPEG_MIN_FREE - 1;
   fakeheap::internal.largest = MemoryBudget::EPUB_INLINE_JPEG_MIN_MAX_ALLOC;
-  fakeheap::external.free = MemoryBudget::EPUB_PSRAM_RESERVE + sizeof(JPEGDEC);
-  fakeheap::external.largest = sizeof(JPEGDEC);
-  fakeheap::external.fail = 1;
-  fakeheap::reduceInternalFreeOnExternalFailure = MemoryBudget::IMAGE_DECODER_HEADROOM - 1;
 
   ImageDimensions dimensions{};
   EXPECT_FALSE(JpegToFramebufferConverter::getDimensionsStatic("image.jpg", dimensions));
-  EXPECT_EQ(fakeheap::external.attempts, 1u);
+  EXPECT_EQ(fakeheap::external.attempts, 0u);
   EXPECT_EQ(fakeheap::internal.attempts, 0u);
   EXPECT_EQ(jpegdec_test::closeCalls, 0);
   EXPECT_EQ(Storage.openHandles("image.jpg"), 0);
@@ -74,11 +67,8 @@ TEST_F(JpegDecoderPolicyTest, DecodeFailureClosesTakenFileExactlyOnce) {
   EXPECT_EQ(Storage.openHandles("image.jpg"), 0);
 }
 
-TEST_F(JpegDecoderPolicyTest, SuccessfulDecodeUsesPsramAndClosesTakenFileExactlyOnce) {
-  fakeheap::internal.free = MemoryBudget::IMAGE_DECODER_HEADROOM;
-  fakeheap::internal.largest = 1;
-  fakeheap::external.free = MemoryBudget::EPUB_PSRAM_RESERVE + sizeof(JPEGDEC);
-  fakeheap::external.largest = sizeof(JPEGDEC);
+TEST_F(JpegDecoderPolicyTest, SuccessfulDecodeUsesInternalHeapAndClosesTakenFileExactlyOnce) {
+  fakeheap::reset(false);
   GfxRenderer renderer;
   RenderConfig config{};
   config.maxWidth = 320;
@@ -86,8 +76,7 @@ TEST_F(JpegDecoderPolicyTest, SuccessfulDecodeUsesPsramAndClosesTakenFileExactly
   JpegToFramebufferConverter converter;
 
   EXPECT_TRUE(converter.decodeToFramebuffer("image.jpg", renderer, config));
-  EXPECT_EQ(fakeheap::external.attempts, 1u);
-  EXPECT_EQ(fakeheap::internal.attempts, 0u);
+  EXPECT_EQ(fakeheap::internal.attempts, 1u);
   EXPECT_EQ(jpegdec_test::closeCalls, 1);
   EXPECT_EQ(Storage.openHandles("image.jpg"), 0);
 }

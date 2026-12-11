@@ -153,10 +153,8 @@ void EpubReaderClippingListActivity::onEnter() {
   selectedIndex = 0;
   topIndex = 0;
   visibleRows = 1;
-  uiReady = false;
   initialListRender = true;
   applySharedUiTheme(app, uiTarget);
-  app.on(ACTION_ROW, &EpubReaderClippingListActivity::onRowEvent, this);
   app.setScreen(&EpubReaderClippingListActivity::listScreen, this);
   detailText.reserve(CLIPPING_TEXT_MAX);
   detailLines.reserve(32);
@@ -185,8 +183,6 @@ int EpubReaderClippingListActivity::getDetailPageCount() const {
   if (detailLinesPerPage <= 0) return 1;
   return std::max(1, static_cast<int>((detailLines.size() + detailLinesPerPage - 1) / detailLinesPerPage));
 }
-
-bool EpubReaderClippingListActivity::canDeleteFromDetail() const { return !mappedInput.hasTouchHardware(); }
 
 void EpubReaderClippingListActivity::closeDetail() {
   detailMode = false;
@@ -292,18 +288,6 @@ void EpubReaderClippingListActivity::confirmDeleteSelectedClipping() {
 void EpubReaderClippingListActivity::loop() {
   const auto& metrics = UITheme::getInstance().getMetrics();
   const Rect safe = UITheme::getInstance().getScreenSafeArea(renderer, true, false);
-  const Rect header = clippingHeaderRect(renderer, safe, mappedInput);
-  if (TouchHeaderBackButton::wasTapped(mappedInput, header)) {
-    if (detailMode) {
-      closeDetail();
-    } else {
-      ActivityResult result;
-      result.isCancelled = true;
-      setResult(std::move(result));
-      finish();
-    }
-    return;
-  }
   if (mappedInput.wasReleased(MappedInputManager::Button::Back)) {
     if (detailMode) {
       closeDetail();
@@ -334,30 +318,8 @@ void EpubReaderClippingListActivity::loop() {
   if (total == 0) return;
 
   if (detailMode) {
-    int touchX = 0;
-    int touchY = 0;
-    int detailTouchTop = safe.y + DETAIL_START_Y;
-    int detailTouchBottom = safe.y + safe.height - DETAIL_BOTTOM_RESERVE;
-    if (!longPressConfirmHandled && mappedInput.isScreenTouchLongPress(touchX, touchY, ReaderUtils::DELETE_HOLD_MS) &&
-        touchY >= detailTouchTop && touchY < detailTouchBottom) {
-      mappedInput.suppressNextTouchTap();
-      longPressConfirmHandled = true;
-      confirmDeleteSelectedClipping();
-      return;
-    }
     rebuildDetailLayoutIfNeeded();
     const int detailPageCount = getDetailPageCount();
-    const auto swipe = mappedInput.wasSwipe();
-    if (swipe == MappedInputManager::SwipeDir::Up && detailPage < detailPageCount - 1) {
-      detailPage++;
-      requestUpdate();
-      return;
-    }
-    if (swipe == MappedInputManager::SwipeDir::Down && detailPage > 0) {
-      detailPage--;
-      requestUpdate();
-      return;
-    }
     buttonNavigator.onNextRelease([this, detailPageCount] {
       if (detailPage < detailPageCount - 1) {
         detailPage++;
@@ -371,7 +333,7 @@ void EpubReaderClippingListActivity::loop() {
       }
     });
     // Button 4 deletes (labelled, with a confirm); it does not page.
-    if (canDeleteFromDetail() && mappedInput.wasReleased(MappedInputManager::Button::Right)) {
+    if (mappedInput.wasReleased(MappedInputManager::Button::Right)) {
       confirmDeleteSelectedClipping();
       return;
     }
@@ -390,33 +352,7 @@ void EpubReaderClippingListActivity::loop() {
     return;
   }
 
-  if (uiReady) {
-    const fui::InputSnapshot snap = touchSnapshotFrom(mappedInput);
-    if (snap.touchPressed || snap.touchReleased) {
-      const auto event = app.route(snap);
-      if (app.invalidated()) requestUpdate();
-      if (event) return;
-    }
-  }
-
-  const auto swipe = mappedInput.wasSwipe();
-  if (swipe == MappedInputManager::SwipeDir::Up || swipe == MappedInputManager::SwipeDir::Down) {
-    const int next = scrollListBy(topIndex, swipe == MappedInputManager::SwipeDir::Up ? visibleRows : -visibleRows,
-                                  visibleRows, total);
-    if (next != topIndex) {
-      topIndex = next;
-      requestUpdate();
-    } else if (swipe == MappedInputManager::SwipeDir::Down && topIndex == 0) {
-      // Match the physical Previous button: the touch gesture for the previous
-      // list page wraps from the first clipping to the last one.
-      selectedIndex = total - 1;
-      topIndex = followListSelection(selectedIndex, topIndex, visibleRows, total);
-      requestUpdate();
-    }
-    return;
-  }
-
-  if (!mappedInput.hasTouchHardware() && mappedInput.wasReleased(MappedInputManager::Button::Right)) {
+  if (mappedInput.wasReleased(MappedInputManager::Button::Right)) {
     confirmDeleteSelectedClipping();
     return;
   }
@@ -436,19 +372,6 @@ void EpubReaderClippingListActivity::loop() {
   buttonNavigator.onPreviousContinuous([this, total, &moveSelection] {
     moveSelection(ButtonNavigator::previousPageIndex(selectedIndex, total, visibleRows));
   });
-}
-
-void EpubReaderClippingListActivity::onRowEvent(const fui::ActionEvent& event, void* user) {
-  auto* self = static_cast<EpubReaderClippingListActivity*>(user);
-  if (event.value < 0 || event.value >= static_cast<int16_t>(CLIPPINGS.clippingCount())) return;
-  self->selectedIndex = event.value;
-  if (event.longPress) {
-    self->app.clearTapFlash();
-    self->confirmDeleteSelectedClipping();
-    return;
-  }
-  self->app.clearTapFlash();
-  self->openSelectedDetail();
 }
 
 void EpubReaderClippingListActivity::listScreen(UiApp::ScreenType& screen, void* user) {
@@ -551,8 +474,8 @@ void EpubReaderClippingListActivity::renderDetail() {
                       pageBuf);
   }
 
-  const auto labels = mappedInput.mapLabels(mappedInput.withBackArrow(tr(STR_BACK)), tr(STR_OPEN), nullptr,
-                                            canDeleteFromDetail() ? tr(STR_DELETE) : nullptr);
+  const auto labels =
+      mappedInput.mapLabels(mappedInput.withBackArrow(tr(STR_BACK)), tr(STR_OPEN), nullptr, tr(STR_DELETE));
   GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4, true);
 }
 
@@ -576,19 +499,12 @@ void EpubReaderClippingListActivity::render(RenderLock&&) {
   const auto& metrics = UITheme::getInstance().getMetrics();
   const Rect safe = UITheme::getInstance().getScreenSafeArea(renderer, true, false);
   const Rect header = clippingHeaderRect(renderer, safe, mappedInput);
-  if (mappedInput.hasTouchHardware()) {
-    TouchHeaderBackButton::draw(renderer, uiTarget, header, tr(STR_CLIPPINGS), true);
-  } else {
-    GUI.drawHeader(renderer, header, tr(STR_CLIPPINGS), nullptr, true);
-  }
-  uiReady = false;
+  GUI.drawHeader(renderer, header, tr(STR_CLIPPINGS), nullptr, true);
   renderUiApp(app, uiTarget);
-  uiReady = true;
 
   const bool hasClippings = CLIPPINGS.clippingCount() > 0;
-  const auto labels =
-      mappedInput.mapLabels(mappedInput.withBackArrow(tr(STR_BACK)), hasClippings ? tr(STR_OPEN) : "", nullptr,
-                            hasClippings && !mappedInput.hasTouchHardware() ? tr(STR_DELETE) : nullptr);
+  const auto labels = mappedInput.mapLabels(mappedInput.withBackArrow(tr(STR_BACK)), hasClippings ? tr(STR_OPEN) : "",
+                                            nullptr, hasClippings ? tr(STR_DELETE) : nullptr);
   GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4, true);
   renderer.displayBuffer();
 }

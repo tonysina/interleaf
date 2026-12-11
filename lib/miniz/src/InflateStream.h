@@ -58,8 +58,7 @@ class InflateStream {
 
   // Transient storage needed when the framebuffer scratch loan is unavailable.
   static size_t requiredStorageSize(bool streaming);
-  // Admission hint: preserve the conservative full-storage requirement unless
-  // a scratch loan or an admitted external window removes those heap bytes.
+  // Admission hint: the full storage requirement unless a scratch loan removes those heap bytes.
   static size_t requiredInternalStorageSize(bool streaming);
   MemoryPool windowPool() const { return byteBufferPool(windowOwner.get()); }
   bool usesBuildScratch() const { return arenaBase != nullptr; }

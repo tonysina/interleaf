@@ -23,7 +23,6 @@ class CoverGridHomeUi final : public UiAppHost<16, 1> {
   void begin(const std::vector<RecentBook>& books, bool hasContinueReading, float featuredProgress);
   void refreshCoverPaths();
   void setSelection(int selection) { selected = selection; }
-  int selectedAction(const MappedInputManager& input);
   // Exact generation size for a slot, recorded during draw. Rescaling a
   // dithered 1-bit image aliases badly.
   int thumbWidthFor(size_t index) const;
@@ -32,7 +31,6 @@ class CoverGridHomeUi final : public UiAppHost<16, 1> {
 
  private:
   static void screenFn(UiScreen& screen, void* user);
-  static void onAction(const freeink::ui::ActionEvent& event, void* user);
   void draw(UiScreen& screen);
   void drawHeaderBand();
   void drawEmpty(UiScreen& screen);

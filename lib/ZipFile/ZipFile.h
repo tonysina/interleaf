@@ -5,9 +5,6 @@
 #include <memory>
 #include <string>
 #include <string_view>
-#include <unordered_map>
-
-#include "ZipDirectoryCache.h"
 
 enum class ZipStreamStatus {
   More,
@@ -30,8 +27,7 @@ class ZipFileStreamReader {
   ZipFileStreamReader(const ZipFileStreamReader&) = delete;
   ZipFileStreamReader& operator=(const ZipFileStreamReader&) = delete;
 
-  bool begin(const std::string& zipPath, const char* filename, size_t chunkSize,
-             ZipDirectoryCache* directoryCache = nullptr);
+  bool begin(const std::string& zipPath, const char* filename, size_t chunkSize);
   ZipStreamStatus pump(Print& out, size_t maxOutputBytes = 0);
   void abort();
   size_t produced() const { return totalProduced; }
@@ -108,9 +104,6 @@ class ZipFile {
   const std::string& filePath;
   HalFile file;
   ZipDetails zipDetails = {};
-  ZipDirectoryCache* directoryCache = nullptr;
-  bool prepareDirectoryCache();
-  std::unordered_map<std::string, FileStatSlim> fileStatSlimCache;
 
   // Cursor for sequential central-dir scanning optimization
   uint32_t lastCentralDirPos = 0;
@@ -124,15 +117,13 @@ class ZipFile {
   bool enumerateFilePathsImpl(void* context, void (*callback)(void*, std::string_view));
 
  public:
-  explicit ZipFile(const std::string& filePath, ZipDirectoryCache* cache = nullptr)
-      : filePath(filePath), directoryCache(cache) {}
+  explicit ZipFile(const std::string& filePath) : filePath(filePath) {}
   ~ZipFile() = default;
   // Zip file can be opened and closed by hand in order to allow for quick calculation of inflated file size
   // It is NOT recommended to pre-open it for any kind of inflation due to memory constraints
   bool isOpen() const { return !!file; }
   bool open();
   bool close();
-  bool loadAllFileStatSlims();
   bool getInflatedFileSize(const char* filename, size_t* size);
   // A size/read pair for one member of an explicitly open archive. Search in
   // archive order, even when the central directory can't be cached in RAM.

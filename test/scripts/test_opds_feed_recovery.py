@@ -99,7 +99,7 @@ struct OpdsBookBrowserActivity {
   static constexpr size_t OPDS_BROWSER_ENTRY_CAPACITY = MAX_OPDS_FEED_ENTRIES + 2;
   std::unique_ptr<OpdsEntry[]> entries;
   size_t entryCount = 0;
-  bool uiReady = true, hasPrevPageRow = false, hasNextPageRow = false;
+  bool hasPrevPageRow = false, hasNextPageRow = false;
   int selectorIndex = 0, topIndex = 0;
   BrowserState state = BrowserState::ERROR;
   std::string errorMessage, searchTemplate, searchBaseUrl, currentPath;
@@ -123,7 +123,7 @@ struct OpdsBookBrowserActivity {
 main = r'''
 void assertEmpty(const OpdsBookBrowserActivity& browser) {
   assert(browser.entryCount == 0);
-  assert(!browser.uiReady && !browser.hasNextPageRow && !browser.hasPrevPageRow);
+  assert(!browser.hasNextPageRow && !browser.hasPrevPageRow);
   for (size_t i = 0; i < browser.OPDS_BROWSER_ENTRY_CAPACITY; ++i) {
     const auto& entry = browser.entries[i];
     assert(entry.title.empty() && entry.author.empty() && entry.href.empty() && entry.id.empty());

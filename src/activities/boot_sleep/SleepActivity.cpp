@@ -648,36 +648,6 @@ void SleepActivity::showSleepPopup() {
   sleepPopupShown = true;
 }
 
-bool SleepActivity::rendersBeforeExit() const {
-  // Quick Resume handles a visible reader page before reader exit.
-  if (SETTINGS.usesQuickResumeSleep(fromTimeout)) return false;
-  // Keep the reader's cleanup first on devices without PSRAM. Covers and custom
-  // images can otherwise compete with the reader for scarce internal memory.
-  if (!psramHeapAvailable()) return false;
-  switch (SETTINGS.sleepScreen) {
-    case CrossPointSettings::SLEEP_SCREEN_MODE::DARK:
-    case CrossPointSettings::SLEEP_SCREEN_MODE::LIGHT:
-    case CrossPointSettings::SLEEP_SCREEN_MODE::BLANK:
-    case CrossPointSettings::SLEEP_SCREEN_MODE::CUSTOM:
-      return true;
-    case CrossPointSettings::SLEEP_SCREEN_MODE::COVER:
-    case CrossPointSettings::SLEEP_SCREEN_MODE::COVER_CUSTOM: {
-      if (SETTINGS.sleepScreen == CrossPointSettings::SLEEP_SCREEN_MODE::COVER_CUSTOM &&
-          !APP_STATE.lastSleepFromReader) {
-        return true;
-      }
-      const std::string& path = currentBookPath.empty() ? APP_STATE.openEpubPath : currentBookPath;
-      if (path.empty()) return true;
-      // Uncached covers still need the memory and file handles released on exit.
-      const bool cropped = SETTINGS.sleepScreenCoverMode == CrossPointSettings::SLEEP_SCREEN_COVER_MODE::CROP;
-      return !SleepCoverAssets::cachedCoverPathFor(path, cropped, bookCoverToneProfile(renderer)).empty();
-    }
-    default:
-      // Stats and overlay screens need the latest persisted reader state.
-      return false;
-  }
-}
-
 bool SleepActivity::renderCustomSleepBmp(const std::string& path) const {
   FsFile file;
   if (!Storage.openFileForRead("SLP", path, file)) {

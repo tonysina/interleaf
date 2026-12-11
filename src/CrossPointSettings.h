@@ -161,23 +161,6 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
     FRONT_ORIENTATION_AWARE_COUNT
   };
 
-  enum TWO_FINGER_SWIPE_ACTION {
-    TWO_FINGER_SWIPE_NOT_SET = 0,
-    TWO_FINGER_SWIPE_INCREASE_BRIGHTNESS,
-    TWO_FINGER_SWIPE_DECREASE_BRIGHTNESS,
-    TWO_FINGER_SWIPE_INCREASE_WARMTH,
-    TWO_FINGER_SWIPE_DECREASE_WARMTH,
-    TWO_FINGER_SWIPE_NEXT_CHAPTER,
-    TWO_FINGER_SWIPE_PREVIOUS_CHAPTER,
-    TWO_FINGER_SWIPE_INCREASE_FONT_SIZE,
-    TWO_FINGER_SWIPE_DECREASE_FONT_SIZE,
-    TWO_FINGER_SWIPE_BACK_HOME,
-    TWO_FINGER_SWIPE_HOME_READER,
-    TWO_FINGER_SWIPE_SELECT_CHAPTER,
-    TWO_FINGER_SWIPE_TOGGLE_PAGE_TURN_GESTURES,
-    TWO_FINGER_SWIPE_ACTION_COUNT,
-  };
-
   // Side button long-press action options
   enum SIDE_LONG_PRESS {
     SIDE_LONG_CHAPTER_SKIP = 0,
@@ -278,11 +261,9 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
     CREATE_HOTSPOT = 20,
     CREATE_CLIPPING = 21,
     LOOKUP_WORD = 22,
-    // Values 23-26 are already persisted by the X4 Pro Home-key feature.
-    // Keep Quick Actions separate so existing Home-key mappings retain their meaning.
-    TOGGLE_HOME_BUTTON_IN_READER = 26,
+    // Values 23-26 and 28 were the removed X4 Pro Home-key and frontlight
+    // actions. Never reuse them: old settings files may still hold them.
     QUICK_ACTIONS = 27,
-    TOGGLE_FRONTLIGHT = 28,
     TOGGLE_TOUCHSCREEN = 29,
     // Appended after the X4 Pro and Quick Actions values so existing settings
     // files continue to mean exactly the same thing.
@@ -332,9 +313,8 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
     CHORD_FILE_BROWSER = 22,
     CHORD_CREATE_CLIPPING = 23,
     CHORD_LOOKUP_WORD = 24,
-    CHORD_TOGGLE_HOME_BUTTON = 25,
+    // 25 and 27 were the removed Home-key and frontlight toggles; never reuse them.
     CHORD_QUICK_ACTIONS = 26,
-    CHORD_TOGGLE_FRONTLIGHT = 27,
     CHORD_TOGGLE_TOUCHSCREEN = 28,
     CHORD_PREVIOUS_PAGE = 29,
     CHORD_NEARBY_POSITION_SYNC = 30,
@@ -345,15 +325,6 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
     CHORD_ROTATE_FLIP = 35,
     CHORD_TOGGLE_PAGE_TURN_GESTURES = 36,
     POWER_CHORD_ACTION_COUNT
-  };
-
-  // Home-key shortcuts reuse power-button actions where possible. Keep the
-  // dedicated values stable because they are persisted in settings.bin.
-  enum HOME_BUTTON_ACTION {
-    HOME_BUTTON_BACK_HOME = 23,
-    HOME_BUTTON_TOGGLE_FRONTLIGHT = 24,
-    HOME_BUTTON_READER_MENU = 25,
-    HOME_BUTTON_ACTION_COUNT = 26
   };
 
   static constexpr uint8_t QUICK_ACTION_SLOT_ACTION_COUNT = 23;
@@ -536,20 +507,6 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
   // Only used by the per-book setting.
   static constexpr uint8_t WORD_HOLD_USE_GLOBAL = 3;
   uint8_t wordHoldAction = WORD_HOLD_LOOKUP;
-  // Available only on multi-touch hardware; defaults on for pinch font resizing.
-  uint8_t pinchFontResizeEnabled = 1;
-  // Two-finger twist rotates the reader screen. Multi-touch hardware only.
-  uint8_t twoFingerRotationEnabled = 1;
-  // Configurable two-finger swipes. A non-empty action may be assigned to one direction only.
-  uint8_t twoFingerSwipeUp = TWO_FINGER_SWIPE_NOT_SET;
-  uint8_t twoFingerSwipeDown = TWO_FINGER_SWIPE_NOT_SET;
-  uint8_t twoFingerSwipeLeft = TWO_FINGER_SWIPE_NOT_SET;
-  uint8_t twoFingerSwipeRight = TWO_FINGER_SWIPE_NOT_SET;
-  // One-finger slides along the screen edges. These can share action choices.
-  uint8_t leftEdgeUp = TWO_FINGER_SWIPE_NOT_SET;
-  uint8_t leftEdgeDown = TWO_FINGER_SWIPE_NOT_SET;
-  uint8_t rightEdgeUp = TWO_FINGER_SWIPE_NOT_SET;
-  uint8_t rightEdgeDown = TWO_FINGER_SWIPE_NOT_SET;
   // Short power button action behaviour
   uint8_t shortPwrBtn = IGNORE;
   // Long power button action behaviour
@@ -560,14 +517,6 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
   // Up + Down shortcut action. On touch hardware, while the reader touchscreen
   // is disabled, this chord instead opens Settings as the recovery route.
   uint8_t sideButtonChordAction = CHORD_DISABLED;
-  // X4 Pro capacitive Home-key actions. Values below SHORT_PWRBTN_COUNT map
-  // directly to the matching power-button shortcut action.
-  uint8_t homeButtonTapAction = HOME_BUTTON_BACK_HOME;
-  uint8_t homeButtonDoubleTapAction = HOME_BUTTON_TOGGLE_FRONTLIGHT;
-  uint8_t homeButtonLongPressAction = HOME_BUTTON_READER_MENU;
-  // Home-key devices can lock the capacitive Home key while a reader page is
-  // active. Reader menus temporarily override this without changing the value.
-  uint8_t homeButtonInReaderEnabled = 1;
   // EPUB reading orientation settings
   // 0 = portrait (default), 1 = landscape clockwise, 2 = inverted, 3 = landscape counter-clockwise
   uint8_t orientation = PORTRAIT;
@@ -714,22 +663,6 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
   uint8_t tiltPageTurnDirection = TILT_LEFT_RIGHT;
   uint8_t tiltNextPageOnly = 0;
   uint8_t tiltSensitivity = TiltSensitivity::NORMAL;
-  // Frontlight quick-panel state (boards with FREEINK_CAP_FRONTLIGHT, e.g. X4
-  // Pro). Applied at boot, edited only from the frontlight panel; persisted as
-  // category-less entries so they stay out of the Settings screen. Writes are
-  // debounced by the panel (saved once on exit), not per slider tick.
-  uint8_t frontlightBrightness = 60;
-  uint8_t frontlightWarmth = 50;  // 0 = cool .. 100 = warm
-  uint8_t frontlightOn = 0;
-  // When enabled, restore a previously-on light after sleep. A previous off
-  // state falls through to a complete schedule.
-  uint8_t frontlightRestoreOnWake = 1;
-  // Daily wake-only schedule, in local minutes since midnight.
-  // An unset endpoint keeps the schedule inactive; its value is retained while
-  // the schedule toggle is off so it can be re-enabled without re-entry.
-  uint8_t frontlightScheduleEnabled = 0;
-  uint16_t frontlightScheduleStart = 0xFFFF;
-  uint16_t frontlightScheduleEnd = 0xFFFF;
   // Language setting (Language enum index, default 0 = EN)
   char filenameFallbackFont[64] = "";  // Folder name under /.crossink/languages/fonts; empty disables fallback.
   char languageCode[32] = "EN";        // Preferred identity survives temporary English fallback.
@@ -838,9 +771,6 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
 
   static void validateFrontButtonMapping(CrossPointSettings& settings);
   static void validateReaderFrontButtonMapping(CrossPointSettings& settings);
-  static bool isTwoFingerSwipeActionAvailable(uint8_t action, bool frontlightPresent, bool hasColorTemperature);
-  static bool normalizeTwoFingerSwipeActions(CrossPointSettings& settings,
-                                             uint8_t CrossPointSettings::* editedField = nullptr);
   static uint8_t sleepTimeoutEnumToMinutes(uint8_t legacyValue);
   static uint8_t sleepScreenStorageToMode(uint8_t storedValue);
   static uint8_t sleepScreenModeToStorage(uint8_t mode);

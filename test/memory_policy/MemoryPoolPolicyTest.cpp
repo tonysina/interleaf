@@ -13,29 +13,16 @@ TEST_F(MemoryPoolPolicyTest, OverflowAndFragmentationCannotAdmitOperation) {
   EXPECT_FALSE(admits({SIZE_MAX, SIZE_MAX, SIZE_MAX}, {SIZE_MAX, 1, 1}));
   EXPECT_TRUE(admits({SIZE_MAX, SIZE_MAX, SIZE_MAX}, {SIZE_MAX, SIZE_MAX, 0}));
   EXPECT_FALSE(admits({1000, 1000, 10}, {100, 100, 0}));
-  EXPECT_FALSE(admitsOperation({20, 20, 20}, {1000, 1000, 1000}, {21, 1, 0}, {0, 0, 0}));
-  EXPECT_FALSE(admitsOperation({1000, 1000, 1000}, {20, 20, 20}, {0, 0, 0}, {21, 1, 0}));
 }
 TEST_F(MemoryPoolPolicyTest, ExplicitPoolsAndCorrectDeallocation) {
-  fakeheap::defaultExternal = true;
   auto internal = makeInternalByteBufferNoThrow(100);
-  auto external = makePsramByteBufferNoThrow(100);
   auto defaults = makeHeapByteBufferNoThrow(100);
   EXPECT_EQ(byteBufferPool(internal.get()), MemoryPool::Internal);
-  EXPECT_EQ(byteBufferPool(external.get()), MemoryPool::Psram);
-  EXPECT_EQ(byteBufferPool(defaults.get()), MemoryPool::Psram);
-  EXPECT_EQ(fakeheap::live.size(), 3u);
+  EXPECT_EQ(byteBufferPool(defaults.get()), MemoryPool::Internal);
+  EXPECT_EQ(byteBufferPool(nullptr), MemoryPool::None);
+  EXPECT_EQ(fakeheap::live.size(), 2u);
 }
-TEST_F(MemoryPoolPolicyTest, AdmissionDoesNotGuaranteeAllocation) {
-  ASSERT_TRUE(MemoryBudget::canAllocatePsram(100));
-  fakeheap::external.fail = 1;
-  EXPECT_FALSE(makePsramByteBufferNoThrow(100));
-  fakeheap::reset(false);
-  EXPECT_FALSE(psramHeapAvailable());
-  EXPECT_FALSE(MemoryBudget::canAllocatePsram(1));
-  EXPECT_FALSE(makePsramByteBufferNoThrow(1));
-  EXPECT_FALSE(makeInternalByteBufferNoThrow(0));
-}
+TEST_F(MemoryPoolPolicyTest, ZeroByteInternalBufferIsEmpty) { EXPECT_FALSE(makeInternalByteBufferNoThrow(0)); }
 
 TEST_F(MemoryPoolPolicyTest, PageVectorAdmissionChecksContiguousBytesAndSmallHeadroom) {
   using PageDeserializationBudget::MIN_FREE_AFTER_RESERVE;
@@ -72,53 +59,22 @@ TEST_F(MemoryPoolPolicyTest, PageDeserializationReusesHeapShapeForSmallVectorsAn
   EXPECT_TRUE(budget.needsRefresh(1, 1024));
 }
 
-TEST_F(MemoryPoolPolicyTest, JpegDecoderPrefersPsramWhileRetainingInternalReserve) {
+TEST_F(MemoryPoolPolicyTest, JpegDecoderUsesInternalThreshold) {
   constexpr size_t decoderBytes = MemoryBudget::JPEG_DECODER_APPROX_BYTES;
-  fakeheap::internal.free = MemoryBudget::IMAGE_DECODER_HEADROOM;
-  fakeheap::internal.largest = 1;
-  fakeheap::external.free = MemoryBudget::EPUB_PSRAM_RESERVE + decoderBytes;
-  fakeheap::external.largest = decoderBytes;
-
-  EXPECT_EQ(MemoryBudget::jpegDecoderPool(decoderBytes), MemoryPool::Psram);
-}
-
-TEST_F(MemoryPoolPolicyTest, JpegDecoderRejectsPsramThatWouldConsumeInternalReserve) {
-  constexpr size_t decoderBytes = MemoryBudget::JPEG_DECODER_APPROX_BYTES;
-  fakeheap::internal.free = MemoryBudget::IMAGE_DECODER_HEADROOM - 1;
-  fakeheap::internal.largest = 1;
-  fakeheap::external.free = MemoryBudget::EPUB_PSRAM_RESERVE + decoderBytes;
-  fakeheap::external.largest = decoderBytes;
-
-  EXPECT_EQ(MemoryBudget::jpegDecoderPool(decoderBytes), MemoryPool::None);
-}
-
-TEST_F(MemoryPoolPolicyTest, JpegDecoderUsesUnchangedInternalThresholdWhenPsramIsUnavailable) {
-  constexpr size_t decoderBytes = MemoryBudget::JPEG_DECODER_APPROX_BYTES;
-  fakeheap::reset(false);
   fakeheap::internal.free = MemoryBudget::EPUB_INLINE_JPEG_MIN_FREE;
   fakeheap::internal.largest = MemoryBudget::EPUB_INLINE_JPEG_MIN_MAX_ALLOC;
-
-  EXPECT_EQ(MemoryBudget::jpegDecoderPool(decoderBytes), MemoryPool::Internal);
+  EXPECT_TRUE(MemoryBudget::hasHeapForJpegDecoder("TEST", decoderBytes));
   fakeheap::internal.largest = MemoryBudget::EPUB_INLINE_JPEG_MIN_MAX_ALLOC - 1;
-  EXPECT_EQ(MemoryBudget::jpegDecoderPool(decoderBytes), MemoryPool::None);
-}
+  EXPECT_FALSE(MemoryBudget::hasHeapForJpegDecoder("TEST", decoderBytes));
 
-TEST_F(MemoryPoolPolicyTest, JpegDecoderRejectsFragmentedPsramAndSafelyFallsBackToInternal) {
-  constexpr size_t decoderBytes = MemoryBudget::JPEG_DECODER_APPROX_BYTES;
-  fakeheap::internal.free = MemoryBudget::EPUB_INLINE_JPEG_MIN_FREE;
-  fakeheap::internal.largest = MemoryBudget::EPUB_INLINE_JPEG_MIN_MAX_ALLOC;
-  fakeheap::external.free = MemoryBudget::EPUB_PSRAM_RESERVE + decoderBytes;
-  fakeheap::external.largest = decoderBytes - 1;
-
-  EXPECT_EQ(MemoryBudget::jpegDecoderPool(decoderBytes), MemoryPool::Internal);
-}
-
-TEST_F(MemoryPoolPolicyTest, InlineImageAdmissionUsesPsramOnlyForJpeg) {
   fakeheap::internal.free = MemoryBudget::IMAGE_DECODER_HEADROOM;
   fakeheap::internal.largest = 1;
-  fakeheap::external.free = MemoryBudget::EPUB_PSRAM_RESERVE + MemoryBudget::JPEG_DECODER_APPROX_BYTES;
-  fakeheap::external.largest = MemoryBudget::JPEG_DECODER_APPROX_BYTES;
+  EXPECT_FALSE(MemoryBudget::hasHeapForJpegDecoder("TEST", decoderBytes));
+}
 
+TEST_F(MemoryPoolPolicyTest, InlineImageAdmissionUsesInternalThresholds) {
+  fakeheap::internal.free = MemoryBudget::EPUB_INLINE_JPEG_MIN_FREE;
+  fakeheap::internal.largest = MemoryBudget::EPUB_INLINE_JPEG_MIN_MAX_ALLOC;
   EXPECT_TRUE(MemoryBudget::hasHeapForEpubInlineImage("TEST", "image.jpg"));
   EXPECT_TRUE(MemoryBudget::hasHeapForEpubInlineImage("TEST", "image.JPEG"));
   EXPECT_FALSE(MemoryBudget::hasHeapForEpubInlineImage("TEST", "image.png"));
@@ -141,25 +97,25 @@ struct DecoderOwnerProbe {
 };
 }  // namespace
 
-TEST_F(MemoryPoolPolicyTest, CapabilityObjectOwnerDestroysAndFreesItsPsramObject) {
+TEST_F(MemoryPoolPolicyTest, CapabilityObjectOwnerDestroysAndFreesItsObject) {
   DecoderOwnerProbe::destructed = 0;
   {
     HeapObject<DecoderOwnerProbe> decoder;
-    ASSERT_TRUE(decoder.init(MemoryPool::Psram));
-    EXPECT_EQ(decoder.pool(), MemoryPool::Psram);
+    ASSERT_TRUE(decoder.init(MemoryPool::Internal));
+    EXPECT_EQ(decoder.pool(), MemoryPool::Internal);
     EXPECT_EQ(fakeheap::live.size(), 1u);
   }
   EXPECT_EQ(DecoderOwnerProbe::destructed, 1);
 }
 
-TEST_F(MemoryPoolPolicyTest, FailedPsramObjectAllocationLeavesSafeInternalFallbackAvailable) {
+TEST_F(MemoryPoolPolicyTest, FailedObjectAllocationCanBeRetried) {
   DecoderOwnerProbe::destructed = 0;
   fakeheap::internal.free = MemoryBudget::EPUB_INLINE_JPEG_MIN_FREE;
   fakeheap::internal.largest = MemoryBudget::EPUB_INLINE_JPEG_MIN_MAX_ALLOC;
-  fakeheap::external.fail = 1;
+  fakeheap::internal.fail = 1;
   {
     HeapObject<DecoderOwnerProbe> decoder;
-    EXPECT_FALSE(decoder.init(MemoryPool::Psram));
+    EXPECT_FALSE(decoder.init(MemoryPool::Internal));
     EXPECT_TRUE(MemoryBudget::canUseInternalHeapForJpegDecoder(byteHeapSnapshot(MemoryPool::Internal)));
     ASSERT_TRUE(decoder.init(MemoryPool::Internal));
     EXPECT_EQ(decoder.pool(), MemoryPool::Internal);
@@ -170,7 +126,7 @@ TEST_F(MemoryPoolPolicyTest, FailedPsramObjectAllocationLeavesSafeInternalFallba
 #include <Arena.h>
 #include <ArenaVector.h>
 TEST_F(MemoryPoolPolicyTest, ArenaAlignmentGrowthCheckpointAndReuse) {
-  Arena a(ArenaBacking::PsramOnly);
+  Arena a;
   ASSERT_TRUE(a.init(64));
   ASSERT_NE(a.alloc(1, 1), nullptr);
   auto* aligned = a.alloc(sizeof(std::max_align_t));
@@ -186,27 +142,18 @@ TEST_F(MemoryPoolPolicyTest, ArenaAlignmentGrowthCheckpointAndReuse) {
   a.clear();
   EXPECT_EQ(a.used(), 0u);
   ASSERT_NE(a.alloc(64), nullptr);
-  EXPECT_EQ(a.capacityInPool(MemoryPool::Internal), 0u);
-  EXPECT_GT(a.capacityInPool(MemoryPool::Psram), 64u);
+  EXPECT_GT(a.capacityInPool(MemoryPool::Internal), 64u);
 }
-TEST_F(MemoryPoolPolicyTest, ArenaFailuresAndMixedFallbackDoNotLeak) {
-  Arena a(ArenaBacking::PsramPreferred);
-  fakeheap::external.fail = 1;
+TEST_F(MemoryPoolPolicyTest, ArenaFailuresDoNotLeak) {
+  Arena a;
   ASSERT_TRUE(a.init(64));
-  EXPECT_EQ(a.head->pool, MemoryPool::Internal);
   ASSERT_NE(a.alloc(128), nullptr);
-  EXPECT_EQ(a.current->pool, MemoryPool::Psram);
   auto cp = a.save();
-  fakeheap::external.fail = 1;
-  fakeheap::internal.largest = 1;
+  fakeheap::internal.fail = 1;
   EXPECT_EQ(a.alloc(1000), nullptr);
   EXPECT_EQ(a.current, cp.slab);
   EXPECT_EQ(fakeheap::live.size(), 2u);
   a.release();
-  Arena optional(ArenaBacking::PsramOnly);
-  fakeheap::external.fail = 1;
-  EXPECT_FALSE(optional.init(100));
-  EXPECT_EQ(optional.alloc(10), nullptr);
   EXPECT_TRUE(fakeheap::live.empty());
 }
 TEST_F(MemoryPoolPolicyTest, ArenaRejectsOverflowAndUnsupportedAlignment) {

@@ -10,7 +10,6 @@
 
 #if defined(ARDUINO_ARCH_ESP32) && !defined(SIMULATOR)
 #include <esp_heap_caps.h>
-#include <esp_memory_utils.h>
 #endif
 
 // Nothrow versions of std::make_unique. Return nullptr on allocation failure
@@ -55,14 +54,6 @@ struct HeapByteBufferDeleter {
 
 using HeapByteBuffer = std::unique_ptr<uint8_t[], HeapByteBufferDeleter>;
 
-inline bool psramHeapAvailable() {
-#if defined(ARDUINO_ARCH_ESP32) && !defined(SIMULATOR)
-  return heap_caps_get_total_size(MALLOC_CAP_SPIRAM) > 0;
-#else
-  return false;
-#endif
-}
-
 inline HeapByteBuffer makeHeapByteBufferNoThrow(const size_t count) {
   if (count == 0) return {};
 #if defined(ARDUINO_ARCH_ESP32) && !defined(SIMULATOR)
@@ -72,19 +63,9 @@ inline HeapByteBuffer makeHeapByteBufferNoThrow(const size_t count) {
 #endif
 }
 
-inline HeapByteBuffer makePsramByteBufferNoThrow(const size_t count) {
-  if (count == 0) return {};
-#if defined(ARDUINO_ARCH_ESP32) && !defined(SIMULATOR)
-  return HeapByteBuffer(static_cast<uint8_t*>(heap_caps_malloc(count, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)));
-#else
-  (void)count;
-  return {};
-#endif
-}
-
 // Explicit backing for migrated byte storage. Default callers above retain
 // their existing allocator preference. Pool snapshots are hints, not reservations.
-enum class MemoryPool : uint8_t { None, Internal, Psram };
+enum class MemoryPool : uint8_t { None, Internal };
 
 struct ByteHeapSnapshot {
   size_t total;
@@ -92,27 +73,19 @@ struct ByteHeapSnapshot {
   size_t largest;
 };
 
-inline ByteHeapSnapshot byteHeapSnapshot(const MemoryPool pool) {
+inline ByteHeapSnapshot byteHeapSnapshot(const MemoryPool) {
 #if defined(ARDUINO_ARCH_ESP32) && !defined(SIMULATOR)
-  const uint32_t caps = (pool == MemoryPool::Psram ? MALLOC_CAP_SPIRAM : MALLOC_CAP_INTERNAL) | MALLOC_CAP_8BIT;
+  constexpr uint32_t caps = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT;
   return {heap_caps_get_total_size(caps), heap_caps_get_free_size(caps), heap_caps_get_largest_free_block(caps)};
 #else
-  return pool == MemoryPool::Psram ? ByteHeapSnapshot{0, 0, 0} : ByteHeapSnapshot{SIZE_MAX, SIZE_MAX, SIZE_MAX};
+  return ByteHeapSnapshot{SIZE_MAX, SIZE_MAX, SIZE_MAX};
 #endif
 }
 
-inline MemoryPool byteBufferPool(const void* ptr) {
-  if (!ptr) return MemoryPool::None;
-#if defined(ARDUINO_ARCH_ESP32) && !defined(SIMULATOR)
-  return esp_ptr_external_ram(ptr) ? MemoryPool::Psram : MemoryPool::Internal;
-#else
-  return MemoryPool::Internal;
-#endif
-}
+// The X3 has no external RAM, so every live buffer is internal.
+inline MemoryPool byteBufferPool(const void* ptr) { return ptr ? MemoryPool::Internal : MemoryPool::None; }
 
-inline const char* memoryPoolName(const MemoryPool pool) {
-  return pool == MemoryPool::Psram ? "psram" : pool == MemoryPool::Internal ? "internal" : "none";
-}
+inline const char* memoryPoolName(const MemoryPool pool) { return pool == MemoryPool::Internal ? "internal" : "none"; }
 
 inline HeapByteBuffer makeInternalByteBufferNoThrow(const size_t count) {
   if (count == 0) return {};
@@ -157,12 +130,9 @@ inline HeapByteBuffer makeAlignedByteBufferNoThrow(const size_t count, const Mem
   }
 #endif
 #if defined(ARDUINO_ARCH_ESP32) && !defined(SIMULATOR)
-  const uint32_t caps = pool == MemoryPool::None
-                            ? MALLOC_CAP_DEFAULT
-                            : (pool == MemoryPool::Psram ? MALLOC_CAP_SPIRAM : MALLOC_CAP_INTERNAL) | MALLOC_CAP_8BIT;
+  const uint32_t caps = pool == MemoryPool::None ? MALLOC_CAP_DEFAULT : MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT;
   return HeapByteBuffer(static_cast<uint8_t*>(heap_caps_aligned_alloc(alignof(std::max_align_t), count, caps)));
 #else
-  if (pool == MemoryPool::Psram) return {};
   return HeapByteBuffer(static_cast<uint8_t*>(std::malloc(count)));
 #endif
 }

@@ -17,7 +17,6 @@
 #include <type_traits>
 
 #include "../settings/DictionarySelectActivity.h"
-#include "ClipSelectionPaging.h"
 #include "CrossPointSettings.h"
 #include "DictionaryDefinitionActivity.h"
 #include "DictionaryWordParts.h"
@@ -160,7 +159,6 @@ constexpr uint8_t styleToBitMask(EpdFontFamily::Style style) {
 void DictionaryWordSelectActivity::onEnter() {
   Activity::onEnter();
   Dictionary::clearLookupDictPathOverride();
-  mappedInput.setReaderTouchscreenOverride(true);
   ignoreInitialBackRelease_ = mappedInput.isPressed(MappedInputManager::Button::Back);
   const bool consumeInitialConfirm = mappedInput.isPressed(MappedInputManager::Button::Confirm);
   if (!buildWorkingSet(consumeInitialConfirm)) {
@@ -174,7 +172,6 @@ void DictionaryWordSelectActivity::onEnter() {
     finish();
     return;
   }
-  autoLookupInitialWord_ = false;
   requestUpdate();
 }
 
@@ -199,7 +196,6 @@ bool DictionaryWordSelectActivity::buildWorkingSet(const bool consumeInitialConf
   }
   navigator.loadView(workingSet_.words.get(), workingSet_.wordCount, workingSet_.rows.get(), workingSet_.rowCount,
                      workingSet_.textPool.get(), consumeInitialConfirm);
-  navigator.setTouchDragCursorVisible(false);
   return true;
 }
 
@@ -221,7 +217,6 @@ void DictionaryWordSelectActivity::onExit() {
   navigator.releaseWorkingSet();
   workingSet_.clear();
   Dictionary::clearLookupDictPathOverride();
-  mappedInput.setReaderTouchscreenOverride(false);
   const auto& sdFonts = renderer.getSdCardFonts();
   auto it = sdFonts.find(SETTINGS.getReaderFontId());
   if (it != sdFonts.end()) it->second->clearPersistentCache();
@@ -746,135 +741,10 @@ bool DictionaryWordSelectActivity::captureClippingRequest() {
   DictionaryClippingRequest currentRequest;
   if (!captureCurrentClippingRequest(currentRequest)) return false;
 
-  pendingClippingRequest_ = hasCrossPageSelection_ ? crossPageFirstRequest_ : currentRequest;
-  if (hasCrossPageSelection_) {
-    pendingClippingRequest_.lastPageOffset = currentRequest.lastPageOffset;
-    pendingClippingRequest_.lastPageWordOrdinal = currentRequest.lastPageWordOrdinal;
-    pendingClippingRequest_.lastWordByteEndOffset = currentRequest.lastWordByteEndOffset;
-  }
+  pendingClippingRequest_ = currentRequest;
   hasPendingClippingRequest_ = true;
   navigator.clearCompletedSelection();
   return true;
-}
-
-bool DictionaryWordSelectActivity::selectFirstWordForTouchDrag() {
-  const auto* first = navigator.getWordAt(0);
-  if (!first) return false;
-  bool hit = false;
-  navigator.selectWordAtPoint(first->screenX + first->width / 2,
-                              first->screenY + renderer.getLineHeight(SETTINGS.getReaderFontId()) / 2,
-                              renderer.getLineHeight(SETTINGS.getReaderFontId()), &hit);
-  return hit && navigator.beginTouchMultiSelect();
-}
-
-void DictionaryWordSelectActivity::finishTouchLookupOnCurrentPage(const std::string& phrase, const size_t wordCount,
-                                                                  const DictionaryClippingRequest& request) {
-  pendingClippingRequest_ = request;
-  hasPendingClippingRequest_ = true;
-  controller.lookupOrPopup(phrase, wordCount);
-}
-
-bool DictionaryWordSelectActivity::continueTouchSelectionOnNextPage() {
-  // Clipping preloads three pages, but dictionary lookup intentionally owns
-  // just one page working set. Retain the first endpoint and switch to page
-  // one only after a real drag reaches page zero's final word.
-  if (activePageOffset_ != 0 || !hasNextReaderPage_ || !readerPageLoad_) return false;
-
-  int firstIdx = -1;
-  int lastIdx = -1;
-  DictionaryClippingRequest currentRequest;
-  if (!navigator.getLookupSelectionRange(firstIdx, lastIdx) || !captureCurrentClippingRequest(currentRequest)) {
-    return false;
-  }
-  std::string prefix = navigator.buildPhrase(firstIdx, lastIdx);
-  if (prefix.empty()) return false;
-
-  const auto* finalSelectedWord = navigator.getWordAt(lastIdx);
-  const std::string mergedFirstWord = nextPageFirstWord;
-  const bool firstWordWasMerged =
-      finalSelectedWord && utf8EndsWithHyphen(navigator.getDisplay(*finalSelectedWord), finalSelectedWord->textLen) &&
-      !mergedFirstWord.empty();
-  const size_t prefixWordCount = navigator.getLookupSelectionWordCount();
-
-  bool nextPageLoaded = false;
-  bool nextPagePrepared = false;
-  {
-    // A highlight update for the last word may still be rendering on the other
-    // core. Keep that render from reading the page or navigator while their
-    // backing storage is replaced for the next page.
-    RenderLock lock(*this);
-    auto nextPage = readerPageLoad_(readerContext_, 1);
-    if (nextPage) {
-      nextPageLoaded = true;
-      navigator.releaseWorkingSet();
-      workingSet_.clear();
-      page.reset();
-      page = std::move(nextPage);
-      activePageOffset_ = 1;
-      nextPageFirstWord.clear();
-      nextPagePrepared = buildWorkingSet(/*consumeInitialConfirm=*/false) && selectFirstWordForTouchDrag();
-      if (!nextPagePrepared) {
-        // The fallback lookup is for the saved page-zero selection. Leave no
-        // page-one state behind for its definition background to render.
-        navigator.releaseWorkingSet();
-        workingSet_.clear();
-        page.reset();
-        activePageOffset_ = 0;
-      }
-    }
-  }
-  if (!nextPageLoaded) {
-    LOG_ERR("DICT", "Failed to load the next reader page for touch selection");
-    // Preserve the valid page-zero selection if the next page cannot be read.
-    finishTouchLookupOnCurrentPage(prefix, prefixWordCount, currentRequest);
-    return true;
-  }
-  if (!nextPagePrepared) {
-    LOG_ERR("DICT", "Failed to prepare next reader page for touch selection");
-    // We no longer have the page-zero working set, but its request and lookup
-    // text were captured before the switch. Finish that valid selection.
-    finishTouchLookupOnCurrentPage(prefix, prefixWordCount, currentRequest);
-    return true;
-  }
-
-  {
-    RenderLock lock(*this);
-    hasCrossPageSelection_ = true;
-    crossPageFirstRequest_ = currentRequest;
-    crossPageLookupPrefix_ = std::move(prefix);
-    crossPageLookupWordCount_ = prefixWordCount;
-    crossPageMergedFirstWord_ = std::move(mergedFirstWord);
-    crossPageFirstWordWasMerged_ = firstWordWasMerged;
-  }
-  requestUpdate();
-  return true;
-}
-
-std::string DictionaryWordSelectActivity::finishTouchLookupPhrase() {
-  std::string phrase = navigator.finishTouchMultiSelect();
-  if (!hasCrossPageSelection_) return phrase;
-
-  // Page zero may have already joined a final hyphenated word with page
-  // one's first word for ordinary dictionary lookup. That first word is now
-  // represented by the next-page selection too, so consume the overlap.
-  if (crossPageFirstWordWasMerged_ && !crossPageMergedFirstWord_.empty() &&
-      phrase.rfind(crossPageMergedFirstWord_, 0) == 0) {
-    phrase.erase(0, crossPageMergedFirstWord_.size());
-    if (!phrase.empty() && phrase.front() == ' ') phrase.erase(0, 1);
-  }
-  if (phrase.empty()) return crossPageLookupPrefix_;
-  if (!crossPageLookupPrefix_.empty()) crossPageLookupPrefix_ += ' ';
-  crossPageLookupPrefix_ += phrase;
-  return crossPageLookupPrefix_;
-}
-
-void DictionaryWordSelectActivity::resetCrossPageSelection() {
-  hasCrossPageSelection_ = false;
-  crossPageFirstRequest_ = {};
-  crossPageLookupPrefix_.clear();
-  crossPageLookupWordCount_ = 0;
-  crossPageMergedFirstWord_.clear();
-  crossPageFirstWordWasMerged_ = false;
 }
 
 void DictionaryWordSelectActivity::finishWithClippingRequest() {
@@ -1024,7 +894,6 @@ void DictionaryWordSelectActivity::loop() {
         openDictionarySwitch();
         break;
       case DictionaryLookupController::LookupEvent::Cancelled:
-        resetCrossPageSelection();
         forceFullRepaintOnNextRender();
         requestUpdate();
         break;

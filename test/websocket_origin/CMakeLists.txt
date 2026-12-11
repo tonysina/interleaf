@@ -1,0 +1,4 @@
+add_executable(WebSocketOriginTest WebSocketOriginTest.cpp)
+target_include_directories(WebSocketOriginTest PRIVATE ${REPO_ROOT}/src/network)
+target_link_libraries(WebSocketOriginTest PRIVATE GTest::gtest_main)
+gtest_discover_tests(WebSocketOriginTest)

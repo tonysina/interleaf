@@ -26,13 +26,14 @@ class DictionaryWordSelectActivity final : public Activity {
   // height, per the caller's own layout formula. The skip-initial-render fast
   // path clears exactly that strip so the framebuffer matches the menu→lookup
   // path (no status bar, no auto-turn label visible during word-select).
-  explicit DictionaryWordSelectActivity(
-      GfxRenderer& renderer, MappedInputManager& mappedInput, std::unique_ptr<Page> page, int marginLeft, int marginTop,
-      std::string cachePath, std::string nextPageFirstWord = "", bool hasNextReaderPage = false,
-      bool framebufferContainsPage = false, int reservedBottomHeight = 0, int initialTouchX = -1,
-      int initialTouchY = -1, bool autoLookupInitialWord = false, const char* dictionaryFontFamilyName = nullptr,
-      uint8_t dictionaryFontPointSize = 0, void* readerContext = nullptr, ReaderPageLoadFn readerPageLoad = nullptr,
-      uint8_t wordHoldAction = SETTINGS.wordHoldAction)
+  explicit DictionaryWordSelectActivity(GfxRenderer& renderer, MappedInputManager& mappedInput,
+                                        std::unique_ptr<Page> page, int marginLeft, int marginTop,
+                                        std::string cachePath, std::string nextPageFirstWord = "",
+                                        bool hasNextReaderPage = false, bool framebufferContainsPage = false,
+                                        int reservedBottomHeight = 0, const char* dictionaryFontFamilyName = nullptr,
+                                        uint8_t dictionaryFontPointSize = 0, void* readerContext = nullptr,
+                                        ReaderPageLoadFn readerPageLoad = nullptr,
+                                        uint8_t wordHoldAction = SETTINGS.wordHoldAction)
       : Activity("DictionaryWordSelect", renderer, mappedInput),
         page(std::move(page)),
         marginLeft(marginLeft),
@@ -46,9 +47,6 @@ class DictionaryWordSelectActivity final : public Activity {
         controller(renderer, mappedInput, *this, this->cachePath, true),
         framebufferContainsPage_(framebufferContainsPage),
         reservedBottomHeight_(reservedBottomHeight),
-        initialTouchX_(initialTouchX),
-        initialTouchY_(initialTouchY),
-        autoLookupInitialWord_(autoLookupInitialWord),
         dictionaryFontPointSize_(dictionaryFontPointSize),
         wordHoldAction_(wordHoldAction),
         readerContext_(readerContext),
@@ -132,9 +130,6 @@ class DictionaryWordSelectActivity final : public Activity {
   // fast path so the entry frame matches the menu→lookup visual state.
   int reservedBottomHeight_ = 0;
   bool ignoreInitialBackRelease_ = false;
-  int initialTouchX_ = -1;
-  int initialTouchY_ = -1;
-  bool autoLookupInitialWord_ = false;
   // This child owns its fixed-size copy so the reader does not keep the
   // dictionary selection resident while laying out EPUB sections.
   char dictionaryFontFamilyName_[64] = "";
@@ -147,12 +142,6 @@ class DictionaryWordSelectActivity final : public Activity {
   bool workingSetMemoryError_ = false;
   DictionaryClippingRequest pendingClippingRequest_{};
   bool hasPendingClippingRequest_ = false;
-  bool hasCrossPageSelection_ = false;
-  DictionaryClippingRequest crossPageFirstRequest_{};
-  std::string crossPageLookupPrefix_;
-  size_t crossPageLookupWordCount_ = 0;
-  std::string crossPageMergedFirstWord_;
-  bool crossPageFirstWordWasMerged_ = false;
   int suspendedSelectionX_ = -1;
   int suspendedSelectionY_ = -1;
 
@@ -192,12 +181,6 @@ class DictionaryWordSelectActivity final : public Activity {
   bool mergeHyphenatedWords();
   bool captureCurrentClippingRequest(DictionaryClippingRequest& request) const;
   bool captureClippingRequest();
-  bool continueTouchSelectionOnNextPage();
-  bool selectFirstWordForTouchDrag();
-  void finishTouchLookupOnCurrentPage(const std::string& phrase, size_t wordCount,
-                                      const DictionaryClippingRequest& request);
-  std::string finishTouchLookupPhrase();
-  void resetCrossPageSelection();
   void finishWithClippingRequest();
   bool appendText(const char* text, size_t length, uint16_t& offset);
   bool appendMergedText(const char* first, size_t firstLength, const char* second, size_t secondLength,

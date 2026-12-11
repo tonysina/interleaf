@@ -51,15 +51,11 @@ void BackupStatsActivity::render(RenderLock&&) {
   renderer.clearScreen();
   const Rect header = TouchHeaderBackButton::headerRect(renderer, mappedInput);
   const char* title = recovering ? tr(STR_RESTORE_STATS) : tr(STR_BACKUP_NOW);
-  if (mappedInput.hasTouchHardware()) {
-    TouchHeaderBackButton::draw(renderer, header, title, false);
-  } else {
-    GUI.drawHeader(renderer, header, title);
-  }
+  GUI.drawHeader(renderer, header, title);
 
   if (state == WARNING) {
     renderer.drawCenteredText(UI_10_FONT_ID, pageHeight / 2 - 20,
-                              recovering ? backupFileName : tr(STR_BACKUP_STATS_CONFIRM), true);
+                              recovering ? displayName() : tr(STR_BACKUP_STATS_CONFIRM), true);
 
     const auto actions = backupActions(renderer, metrics);
     const char* actionLabels[] = {tr(STR_CONFIRM), tr(STR_CANCEL)};
@@ -74,7 +70,7 @@ void BackupStatsActivity::render(RenderLock&&) {
     renderer.drawCenteredText(UI_10_FONT_ID, pageHeight / 2 - 20,
                               recovering ? tr(STR_STATS_RESTORED) : tr(STR_BACKUP_STATS_DONE), true,
                               EpdFontFamily::BOLD);
-    renderer.drawCenteredText(UI_10_FONT_ID, pageHeight / 2 + 10, backupFileName[0] != '\0' ? backupFileName : "-");
+    renderer.drawCenteredText(UI_10_FONT_ID, pageHeight / 2 + 10, backupFileName[0] != '\0' ? displayName() : "-");
 
     const auto labels = mappedInput.mapLabels(mappedInput.withBackArrow(tr(STR_BACK)), "", "", "");
     GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
@@ -93,38 +89,14 @@ void BackupStatsActivity::render(RenderLock&&) {
 }
 
 void BackupStatsActivity::runBackup() {
-  const bool success =
-      recovering ? GlobalReadingStats::restoreBackup((std::string("/.crossink-stats-backup/") + backupFileName).c_str())
-                 : backupGlobalStats(true, backupFileName, sizeof(backupFileName));
+  const bool success = recovering ? GlobalReadingStats::restoreBackup(backupFileName)
+                                  : backupGlobalStats(true, backupFileName, sizeof(backupFileName));
   state = success ? SUCCESS : FAILED;
   requestUpdate();
 }
 
 void BackupStatsActivity::loop() {
-  if (TouchHeaderBackButton::wasTapped(mappedInput, renderer)) {
-    goBack();
-    return;
-  }
   if (state == WARNING) {
-    if (mappedInput.hasTouchHardware()) {
-      const auto& metrics = UITheme::getInstance().getMetrics();
-      const auto actions = backupActions(renderer, metrics);
-      int touchedOption = -1;
-      const auto touch = mappedInput.rowTouch(
-          touchedOption, actions.buttons[0].y, TouchActionButtons::kDefaultHeight + TouchActionButtons::kDefaultGap,
-          actions.count, actions.buttons[0].x, actions.buttons[0].x + actions.buttons[0].width,
-          actions.buttons[0].height);
-      if (touch == MappedInputManager::RowTouch::Down) return;
-      if (touch == MappedInputManager::RowTouch::Tap) {
-        if (touchedOption == 0) {
-          runBackup();
-        } else if (touchedOption == 1) {
-          goBack();
-        }
-        return;
-      }
-    }
-
     if (OptionPopup::confirmationMoveReleased(mappedInput)) {
       confirmSelected = !confirmSelected;
       requestUpdate();

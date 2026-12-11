@@ -49,8 +49,6 @@ static_assert(isNetworkBootTargetValue(static_cast<uint32_t>(NetworkBootTarget::
 
 bool silentRestart();                                            // home screen
 bool silentRestartToReader(bool cleanImageBaseOnEntry = false);  // currently-open EPUB (APP_STATE.openEpubPath)
-// Reboots immediately after an activity releases exclusive raw storage.
-bool restartToHomeAfterStorageHandoff();
 bool silentRestartToNetwork(NetworkBootTarget target, uint32_t payload = 0);
 bool silentRestartToManageFonts();
 // openKeyboardPage: Notes opens on its Keyboard page (Settings > Bluetooth Keyboard) instead of the notes list.

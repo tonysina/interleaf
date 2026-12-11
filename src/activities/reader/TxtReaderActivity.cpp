@@ -174,7 +174,6 @@ void TxtReaderActivity::onEnter() {
 }
 
 void TxtReaderActivity::onExit() {
-  mappedInput.setReaderTouchscreenOverride(false);
   Activity::onExit();
   if (auto* fontCache = renderer.getFontCacheManager()) {
     fontCache->releaseSdFontCaches();
@@ -197,23 +196,8 @@ void TxtReaderActivity::onExit() {
   txt.reset();
 }
 
-bool TxtReaderActivity::handleFrontlightPanelResult(const FrontlightPanelResult& result) {
-  if (result.action != FrontlightPanelAction::SendNearbyBook || !txt) return false;
-  saveProgress(currentPage);
-  return activityManager.goToNearbyBookSend(txt->getPath(), true);
-}
-
 void TxtReaderActivity::loop() {
   if (quickActionsPopup.handleInput(mappedInput, [this] { requestUpdate(); })) return;
-  const auto touch = ReaderUtils::detectTouchPageTurn(renderer, mappedInput);
-  if (SETTINGS.tapToHideStatusBar && touch.tapped &&
-      (ReaderUtils::isBottomStatusBarTap(renderer, touch.y, UITheme::getInstance().getStatusBarHeight(renderer)) ||
-       ReaderUtils::isTopStatusBarTap(renderer, touch.y,
-                                      UITheme::getReaderStatusBarHeight(ReaderStatusBarPosition::Top, renderer)))) {
-    statusBarVisible = !statusBarVisible;
-    requestUpdate();
-    return;
-  }
   if (consumeLongPowerButtonRelease()) {
     return;
   }
@@ -270,7 +254,7 @@ void TxtReaderActivity::loop() {
   }
 
   // Short press BACK goes directly to home
-  if (!touch.prev && !touch.next && mappedInput.wasReleased(MappedInputManager::Button::Back) &&
+  if (mappedInput.wasReleased(MappedInputManager::Button::Back) &&
       mappedInput.getHeldTime() < ReaderUtils::GO_HOME_MS) {
     onGoHome();
     return;
@@ -321,8 +305,8 @@ void TxtReaderActivity::loop() {
   }
 
   auto [prevTriggered, nextTriggered, fromSideBtn, fromTilt] = ReaderUtils::detectPageTurn(mappedInput);
-  prevTriggered = prevTriggered || touch.prev;
-  nextTriggered = nextTriggered || touch.next;
+  prevTriggered = prevTriggered;
+  nextTriggered = nextTriggered;
   (void)fromSideBtn;
   (void)fromTilt;
   if (!prevTriggered && !nextTriggered) {
@@ -375,18 +359,6 @@ void TxtReaderActivity::rebuildTextLayout() {
   statusBarRelayoutPage = -1;
   initialized = false;
   requestUpdate();
-}
-
-bool TxtReaderActivity::handleTwoFingerSwipeAction(const CrossPointSettings::TWO_FINGER_SWIPE_ACTION action) {
-  if (action != CrossPointSettings::TWO_FINGER_SWIPE_INCREASE_FONT_SIZE &&
-      action != CrossPointSettings::TWO_FINGER_SWIPE_DECREASE_FONT_SIZE) {
-    // TXT has no chapter model; ActivityManager still consumes configured
-    // chapter swipes so they cannot fall through as one-finger navigation.
-    return true;
-  }
-
-  changeReaderFontSize(action == CrossPointSettings::TWO_FINGER_SWIPE_INCREASE_FONT_SIZE, FontSizeStepMode::Clamp);
-  return true;
 }
 
 bool TxtReaderActivity::handleTwoFingerRotation(const bool clockwise) {
@@ -451,7 +423,6 @@ bool TxtReaderActivity::supportsQuickAction(const CrossPointSettings::SHORT_PWRB
     case CrossPointSettings::SHORT_PWRBTN::TOGGLE_FONT:
     case CrossPointSettings::SHORT_PWRBTN::FILE_BROWSER:
     case CrossPointSettings::SHORT_PWRBTN::LIBRARY:
-    case CrossPointSettings::SHORT_PWRBTN::TOGGLE_FRONTLIGHT:
     case CrossPointSettings::SHORT_PWRBTN::TOGGLE_PAGE_TURN_GESTURES:
     case CrossPointSettings::SHORT_PWRBTN::TOGGLE_TOUCHSCREEN:
     case CrossPointSettings::SHORT_PWRBTN::BACK_HOME:
@@ -496,10 +467,6 @@ bool TxtReaderActivity::executeReaderShortcutAction(const CrossPointSettings::SH
     case CrossPointSettings::SHORT_PWRBTN::LIBRARY:
       activityManager.goToLibrary();
       return true;
-    case CrossPointSettings::SHORT_PWRBTN::TOGGLE_HOME_BUTTON_IN_READER:
-      toggleHomeButtonInReader();
-      return true;
-    case CrossPointSettings::SHORT_PWRBTN::TOGGLE_FRONTLIGHT:
     case CrossPointSettings::SHORT_PWRBTN::TOGGLE_PAGE_TURN_GESTURES:
     case CrossPointSettings::SHORT_PWRBTN::TOGGLE_TOUCHSCREEN:
       return handleGlobalPowerButtonAction(action);
@@ -527,18 +494,6 @@ bool TxtReaderActivity::executePowerButtonAction() {
   }
 
   return false;
-}
-
-void TxtReaderActivity::toggleHomeButtonInReader() {
-  if (!mappedInput.hasHomeKey()) return;
-  SETTINGS.homeButtonInReaderEnabled = SETTINGS.homeButtonInReaderEnabled ? 0 : 1;
-  if (!SETTINGS.saveToFile()) {
-    LOG_ERR("TXT", "Failed to save Home button reader setting");
-  }
-  mappedInput.clearDeferredHomeGesture();
-  drawToast(renderer, SETTINGS.homeButtonInReaderEnabled ? tr(STR_HOME_BUTTON_ENABLED) : tr(STR_HOME_BUTTON_DISABLED));
-  delay(1000);
-  requestUpdate();
 }
 
 bool TxtReaderActivity::executeLongPressBackAction() {
@@ -597,15 +552,8 @@ bool TxtReaderActivity::handleShortcutAction(const CrossPointSettings::SHORT_PWR
   if (action == CrossPointSettings::SHORT_PWRBTN::QUICK_ACTIONS) {
     QuickActions::showConfiguredPopup(
         quickActionsPopup, [this] { requestUpdate(); },
-        [this](const auto quickAction) {
-          mappedInput.setReaderTouchscreenOverride(false);
-          dispatchShortcutAction(quickAction);
-        },
+        [this](const auto quickAction) { dispatchShortcutAction(quickAction); },
         [](const auto quickAction) { return supportsQuickAction(quickAction); });
-    if (quickActionsPopup.isActive()) {
-      mappedInput.setReaderTouchscreenOverride(true);
-      quickActionsPopup.setCancelCallback([this] { mappedInput.setReaderTouchscreenOverride(false); });
-    }
     return true;
   }
   return executeReaderShortcutAction(action);
@@ -862,18 +810,11 @@ void TxtReaderActivity::renderPage() {
   renderStatusBar();
 
   const bool needsTextGrayscale = SETTINGS.textAntiAliasing && renderer.supportsTextGrayscale();
-  const bool deferred = needsTextGrayscale && ReaderUtils::displayDeferredGrayscale(renderer, pagesUntilFullRefresh,
-                                                                                    deferredGrayscalePlanes, [&]() {
-                                                                                      renderLines();
-                                                                                      return true;
-                                                                                    });
-  if (!deferred) {
-    auto request = needsTextGrayscale && renderer.combinesGrayscaleBase() ? ReaderUtils::PageRefresh::GrayscaleBase
-                                                                          : ReaderUtils::PageRefresh::Blocking;
-    ReaderUtils::displayWithRefreshCycle(renderer, pagesUntilFullRefresh, request);
-  }
+  auto request = needsTextGrayscale && renderer.combinesGrayscaleBase() ? ReaderUtils::PageRefresh::GrayscaleBase
+                                                                        : ReaderUtils::PageRefresh::Blocking;
+  ReaderUtils::displayWithRefreshCycle(renderer, pagesUntilFullRefresh, request);
 
-  if (needsTextGrayscale && !deferred) {
+  if (needsTextGrayscale) {
     ReaderUtils::renderAntiAliased(renderer, [&renderLines]() { renderLines(); });
   }
   // scope destructor clears font cache via FontCacheManager
@@ -907,23 +848,6 @@ void TxtReaderActivity::renderStatusBar() const {
   content.darkMode = ReaderUtils::readerDarkModeEnabled();
   GUI.drawReaderStatusBar(renderer, ReaderStatusBarPosition::Top, content);
   GUI.drawReaderStatusBar(renderer, ReaderStatusBarPosition::Bottom, content);
-}
-
-bool TxtReaderActivity::getFrontlightPanelBookDetails(FrontlightPanelBookDetails& details) {
-  RenderLock lock(*this);
-  if (!txt) return false;
-
-  details.title = txt->getTitle();
-  details.author.clear();
-  details.chapter.clear();
-  if (!initialized || totalPages <= 0) {
-    details.progressPercent = 0;
-    return true;
-  }
-
-  const int page = std::clamp(currentPage, 0, totalPages - 1);
-  details.progressPercent = (page + 1) * 100 / totalPages;
-  return true;
 }
 
 bool TxtReaderActivity::saveProgress(const int page) {

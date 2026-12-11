@@ -261,13 +261,12 @@ def prepare_asset_mock(temp_root: Path, snapshot: str | None, hyphenation_only: 
     translation_file = mock / "translation.json"
     if translation_file.is_file():
         from generate_language_template import generate
-        from publish_language_assets import catalog_key
         contract = json.loads(generate("simulator-local-fixture")["language-template.json"])
         # Obsolete-snapshot tests intentionally serve mismatched bytes at the
         # running firmware's lookup path, so parser rejection is still exercised.
         lookup = dict(json.loads(translation_file.read_bytes()),
                       source=contract["englishSourceSha256"], keyset=contract["keysetSha256"])
-        destination = mock / catalog_key(lookup)
+        destination = mock / "catalogs" / lookup.get("channel", "rc") / "translation" / lookup["source"] / f"{lookup['keyset']}.json"
         destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(translation_file, destination)
     return mock

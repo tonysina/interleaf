@@ -119,7 +119,7 @@ TEST_F(StatsStorageTest, DatedBackupHasAChecksumAndRecoversTheOriginalCounterIde
   ASSERT_TRUE(history.save());
   char name[64];
   ASSERT_TRUE(backupGlobalStats(false, name, sizeof(name)));
-  const auto backup = std::string("/.crossink-stats-backup/") + name;
+  const auto backup = std::string("/.interleaf-stats-backup/") + name;
   ASSERT_EQ(Storage.files.at(backup)->bytes.size(), 183u);
   GlobalReadingStats snapshot;
   ASSERT_TRUE(GlobalReadingStats::readBackup(backup.c_str(), snapshot));
@@ -143,7 +143,7 @@ TEST_F(StatsStorageTest, InterruptedBackupUpdatesRetainThePreviousCompleteSnapsh
   ASSERT_TRUE(history.save());
   char name[64];
   ASSERT_TRUE(backupGlobalStats(false, name, sizeof(name)));
-  const auto backup = std::string("/.crossink-stats-backup/") + name;
+  const auto backup = std::string("/.interleaf-stats-backup/") + name;
   history.totalReadingSeconds += 60;
   ASSERT_TRUE(history.save());
   for (int cut = 0; cut < 183; ++cut) {
@@ -167,7 +167,7 @@ TEST_F(StatsStorageTest, InterruptedExplicitRestoreCannotAppearAsFirstUseAfterRe
   ASSERT_TRUE(history.save());
   char name[64];
   ASSERT_TRUE(backupGlobalStats(false, name, sizeof(name)));
-  const auto backup = std::string("/.crossink-stats-backup/") + name;
+  const auto backup = std::string("/.interleaf-stats-backup/") + name;
   const auto path = StatsStorage::localPath("/.crosspoint/global_stats.bin");
   Storage.files.at(path)->bytes.back() ^= 1;
   GlobalReadingStats::load();
@@ -185,8 +185,8 @@ TEST_F(StatsStorageTest, LegacyRawBackupsRemainReadableForExplicitRecovery) {
   std::vector<uint8_t> raw(159);
   raw[0] = 3;
   progress_record::writeU32(raw.data() + 5, 97000);
-  const char* path = "/.crossink-stats-backup/stats_2026-09-01.bin";
-  ASSERT_TRUE(Storage.mkdir("/.crossink-stats-backup"));
+  const char* path = "/.interleaf-stats-backup/stats_2026-09-01.bin";
+  ASSERT_TRUE(Storage.mkdir("/.interleaf-stats-backup"));
   writeBytes(path, raw);
   GlobalReadingStats snapshot;
   ASSERT_TRUE(GlobalReadingStats::readBackup(path, snapshot));
@@ -194,31 +194,55 @@ TEST_F(StatsStorageTest, LegacyRawBackupsRemainReadableForExplicitRecovery) {
   EXPECT_EQ(snapshot.counterId.bytes, StatsCounterId{}.bytes);
   char name[64];
   ASSERT_TRUE(findLatestStatsBackup(name, sizeof(name)));
-  EXPECT_STREQ(name, "stats_2026-09-01.bin");
+  EXPECT_STREQ(name, "/.interleaf-stats-backup/stats_2026-09-01.bin");
 }
 
 TEST_F(StatsStorageTest, RecoverySelectionOrdersClocklessSequenceNumbersNumerically) {
-  ASSERT_TRUE(Storage.mkdir("/.crossink-stats-backup"));
+  ASSERT_TRUE(Storage.mkdir("/.interleaf-stats-backup"));
   std::vector<uint8_t> raw(159);
   raw[0] = 3;
-  writeBytes("/.crossink-stats-backup/stats_backup_999.bin", raw);
-  writeBytes("/.crossink-stats-backup/stats_backup_1000.bin", raw);
+  writeBytes("/.interleaf-stats-backup/stats_backup_999.bin", raw);
+  writeBytes("/.interleaf-stats-backup/stats_backup_1000.bin", raw);
   char name[64];
   ASSERT_TRUE(findLatestStatsBackup(name, sizeof(name)));
-  EXPECT_STREQ(name, "stats_backup_1000.bin");
-  writeBytes("/.crossink-stats-backup/stats_2026-11-13.bin", raw);
+  EXPECT_STREQ(name, "/.interleaf-stats-backup/stats_backup_1000.bin");
+  writeBytes("/.interleaf-stats-backup/stats_2026-11-13.bin", raw);
   ASSERT_TRUE(findLatestStatsBackup(name, sizeof(name)));
-  EXPECT_STREQ(name, "stats_2026-11-13.bin");
+  EXPECT_STREQ(name, "/.interleaf-stats-backup/stats_2026-11-13.bin");
 }
 
 TEST_F(StatsStorageTest, RecoverySelectionIncludesASoleSurvivingBackupSlot) {
-  ASSERT_TRUE(Storage.mkdir("/.crossink-stats-backup"));
+  ASSERT_TRUE(Storage.mkdir("/.interleaf-stats-backup"));
   std::vector<uint8_t> raw(159);
   raw[0] = 3;
-  writeBytes("/.crossink-stats-backup/stats_2026-11-13.bin.bak", raw);
+  writeBytes("/.interleaf-stats-backup/stats_2026-11-13.bin.bak", raw);
   char name[64];
   ASSERT_TRUE(findLatestStatsBackup(name, sizeof(name)));
-  EXPECT_STREQ(name, "stats_2026-11-13.bin");
+  EXPECT_STREQ(name, "/.interleaf-stats-backup/stats_2026-11-13.bin");
+}
+
+TEST_F(StatsStorageTest, RecoveryFindsAndRestoresALegacyCrossInkBackupButWritesTheNewDirectory) {
+  auto history = GlobalReadingStats::load();
+  history.totalReadingSeconds = 97000;
+  ASSERT_TRUE(history.save());
+  char name[64];
+  ASSERT_TRUE(backupGlobalStats(false, name, sizeof(name)));
+  const auto written = std::string("/.interleaf-stats-backup/") + name;
+  ASSERT_TRUE(Storage.exists(written.c_str()));
+  // Move the snapshot to where CrossInk firmware wrote it.
+  ASSERT_TRUE(Storage.mkdir("/.crossink-stats-backup"));
+  const auto legacy = std::string("/.crossink-stats-backup/") + name;
+  ASSERT_TRUE(Storage.rename(written.c_str(), legacy.c_str()));
+  char found[64];
+  ASSERT_TRUE(findLatestStatsBackup(found, sizeof(found)));
+  EXPECT_EQ(legacy, found);
+  const auto path = StatsStorage::localPath("/.crosspoint/global_stats.bin");
+  Storage.files.at(path)->bytes.back() ^= 1;
+  GlobalReadingStats::load();
+  ASSERT_TRUE(GlobalReadingStats::recoveryRequired());
+  ASSERT_TRUE(GlobalReadingStats::restoreBackup(found));
+  EXPECT_EQ(GlobalReadingStats::load().totalReadingSeconds, 97000u);
+  EXPECT_FALSE(GlobalReadingStats::restoreBackup("/.crossink-stats-backupX/x.bin"));
 }
 
 TEST_F(StatsStorageTest, PowerLossAfterArchivingHistoryKeepsRecoveryProtectionAcrossBoots) {
@@ -227,7 +251,7 @@ TEST_F(StatsStorageTest, PowerLossAfterArchivingHistoryKeepsRecoveryProtectionAc
   ASSERT_TRUE(history.save());
   char name[64];
   ASSERT_TRUE(backupGlobalStats(false, name, sizeof(name)));
-  const auto backup = std::string("/.crossink-stats-backup/") + name;
+  const auto backup = std::string("/.interleaf-stats-backup/") + name;
   const auto path = StatsStorage::localPath("/.crosspoint/global_stats.bin");
   Storage.files.at(path)->bytes.back() ^= 1;
   GlobalReadingStats::load();

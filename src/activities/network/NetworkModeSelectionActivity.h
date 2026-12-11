@@ -10,7 +10,6 @@ enum class NetworkMode {
   JOIN_NETWORK,
   CONNECT_CALIBRE,
   CREATE_HOTSPOT,
-  USB_DRIVE,
   NEARBY_BOOK_RECEIVE,
   NEARBY_STATS_SYNC,
   SYNC_BOOKS,
@@ -52,7 +51,6 @@ class NetworkModeSelectionActivity final : public Activity {
   int menuCount = 0;
   int listCount = 0;
   int selectedIndex = 0;
-  bool buttonSelectionActive = false;
 
   UiHost ui;
   int visibleRows = 1;  // rows per page at the current scale; set by the screen builder
@@ -60,7 +58,6 @@ class NetworkModeSelectionActivity final : public Activity {
   freeink::ui::ListNav listNav;
 
   static void listScreen(UiApp::ScreenType& screen, void* user);
-  static void onRowEvent(const freeink::ui::ActionEvent& event, void* user);
   void buildListScreen(UiApp::ScreenType& screen);
   void selectCurrent();
   void buildMenu();

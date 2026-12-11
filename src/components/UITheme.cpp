@@ -86,13 +86,8 @@ void UITheme::reload() {
   setTheme(themeType);
 }
 
-bool UITheme::supportsCoverGrid() {
-#if defined(SIMULATOR)
-  return false;
-#else
-  return psramHeapAvailable();
-#endif
-}
+// The cover grid needs a PSRAM cover cache; the X3 has none.
+bool UITheme::supportsCoverGrid() { return false; }
 
 bool UITheme::hasCoverGridHome() {
   return SETTINGS.uiTheme == CrossPointSettings::UI_THEME::COVER_GRID && supportsCoverGrid();
@@ -152,8 +147,8 @@ void UITheme::rebuildMetricVariants() {
   for (size_t index = 0; index < metricVariants.size(); ++index) {
     auto& metrics = metricVariants[index];
     metrics = *currentMetrics;
-    metrics.buttonHintsHeight = index >= 3 ? 0 : metrics.buttonHintsHeight + uiScaleSpec().hintBarGrowth;
-    const int increase = displayStatusBarHeightIncrease(index % 3);
+    metrics.buttonHintsHeight += uiScaleSpec().hintBarGrowth;
+    const int increase = displayStatusBarHeightIncrease(index);
     metrics.batteryBarHeight += increase;
     metrics.headerHeight += increase;
     metrics.homeTopPadding += increase;
@@ -215,7 +210,7 @@ Rect UITheme::getScreenSafeArea(const GfxRenderer& renderer, bool hasFrontButton
   renderer.getOrientedViewableTRBL(&top, &right, &bottom, &left);
   // Touch capability is fixed per build; the shared layout covers both targets.
   // cppcheck-suppress knownConditionTrueFalse
-  if (hasSideButtonHints && !gpio.hasTouch()) {
+  if (hasSideButtonHints) {
     if (deviceHasEdgeSideButtons(gpio)) left += getMetrics().sideButtonHintsWidth;
     right += getMetrics().sideButtonHintsWidth;
   }

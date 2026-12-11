@@ -42,8 +42,6 @@ struct AssetDownloadSmokeTest {
            settingsPhase = 0;
   int navLeft = 0;
   bool seen = false;
-  int touchX = 0, touchY = 0;
-  bool touching = false;
   int initialStage = -1;
   Button button = Button::Confirm;
   AssetDownloadService::Source source;
@@ -112,19 +110,8 @@ struct AssetDownloadSmokeTest {
     button = value;
     inputPhase = 1;
   }
-  void tapPopup(OptionPopup& popup, int index) {
-    if (!mappedInputManager.hasTouchHardware()) {
-      tap(Button::Confirm);
-      return;
-    }
-    activityManager.requestUpdateAndWait();
-    const auto hit = popup.simulatorOptionRect(index);
-    require(hit.width > 0 && hit.height > 0, "touch option bounds missing");
-    touchX = hit.x + hit.width / 2;
-    touchY = hit.y + hit.height / 2;
-    touching = true;
-    inputPhase = 1;
-  }
+  // Button devices confirm the popup's current row; callers move to `index` first.
+  void tapPopup(OptionPopup&, int) { tap(Button::Confirm); }
   void tapOption(AssetDownloadActivity& activity, int index) { tapPopup(activity.popup_, index); }
   static void captureMatrix(const char* name) {
     const auto scale = SETTINGS.uiScale;
@@ -156,7 +143,6 @@ struct AssetDownloadSmokeTest {
     }
     if (inputPhase == 2) {
       mappedInputManager.simulatorInjectRelease(button);
-      touching = false;
       inputPhase = 0;
       settle = 4;
       return true;
@@ -464,11 +450,7 @@ struct AssetDownloadSmokeTest {
                           installed ? tr(STR_ASSET_CURRENT) : tr(STR_HYPHENATION_INSTALL_ACTION)),
               "German row has the wrong status");
       captureMatrix(installed ? "assets-language-downloads-installed" : "assets-language-downloads-install");
-      if (mappedInputManager.hasTouchHardware()) {
-        if (!installed) setenv("CROSSINK_ASSET_SMOKE_STAGE", nextStage, 1);
-        tapPopup(settings->optionPopup, row);
-        settingsPhase = 3;
-      } else if (navLeft) {
+      if (navLeft) {
         tap(navLeft > 0 ? Button::Down : Button::Up);
         navLeft += navLeft > 0 ? -1 : 1;
       } else {
@@ -485,14 +467,8 @@ struct AssetDownloadSmokeTest {
       require(!std::strcmp(settings->optionPopup.simulatorOptionLabel(1), tr(STR_CANCEL)),
               "active language does not offer Update and Cancel");
       captureMatrix("assets-language-active-actions");
-      if (mappedInputManager.hasTouchHardware()) {
-        setenv("CROSSINK_ASSET_SMOKE_STAGE", nextStage, 1);
-        tapPopup(settings->optionPopup, 0);
-        settingsPhase = 5;
-      } else {
-        tap(Button::Up);  // Default Cancel -> Update.
-        settingsPhase = 4;
-      }
+      tap(Button::Up);  // Default Cancel -> Update.
+      settingsPhase = 4;
     } else if (settingsPhase == 4) {
       setenv("CROSSINK_ASSET_SMOKE_STAGE", nextStage, 1);
       tap(Button::Confirm);
@@ -634,12 +610,9 @@ struct AssetDownloadSmokeTest {
                 "installed pack does not offer Update, Delete and Cancel");
         captureMatrix("hyphenation-manager-actions");
       }
-      if (mappedInputManager.hasTouchHardware() || updatePhase == 4) {
+      if (updatePhase == 4) {
         setenv("CROSSINK_ASSET_SMOKE_STAGE", "7", 1);
-        if (mappedInputManager.hasTouchHardware())
-          tapPopup(manager->popup_, 0);
-        else
-          tap(Button::Confirm);
+        tap(Button::Confirm);
         updatePhase = 5;
       } else {
         tap(Button::Up);  // Default Cancel -> Delete -> Update.
@@ -730,7 +703,7 @@ struct AssetDownloadSmokeTest {
           captureMatrix("assets-hyphenation-overwrite");
           tapOption(*activity, 0);
           phase = 1;
-        } else if (!mappedInputManager.hasTouchHardware() && phase == 0) {
+        } else if (phase == 0) {
           tap(Button::Down);
           phase = 1;
         } else {
@@ -789,13 +762,8 @@ struct AssetDownloadSmokeTest {
           require(!blocker.fail(), "cannot populate settings write fault");
         }
         setenv("CROSSINK_ASSET_SMOKE_STAGE", saveFailure ? "6" : "4", 1);
-        if (mappedInputManager.hasTouchHardware()) {
-          tapOption(*activity, 1);
-          phase = 2;
-        } else {
-          tap(Button::Down);  // Cancel -> Retry.
-          phase = 1;
-        }
+        tap(Button::Down);  // Cancel -> Retry.
+        phase = 1;
         return;
       }
       if (phase == 1) {
@@ -821,13 +789,8 @@ struct AssetDownloadSmokeTest {
       require(std::filesystem::remove("fs_/.crosspoint/crossink-settings.json.tmp/blocker") &&
                   std::filesystem::remove("fs_/.crosspoint/crossink-settings.json.tmp"),
               "cannot clear write fault");
-      if (mappedInputManager.hasTouchHardware()) {
-        tapOption(*activity, 1);  // Explicit OK restarts using the previous saved locale.
-        phase = 3;
-      } else {
-        tap(Button::Down);  // Cancel -> OK.
-        phase = 5;
-      }
+      tap(Button::Down);  // Cancel -> OK.
+      phase = 5;
       return;
     }
     if (bootStage == 12 || bootStage == 13) {
@@ -859,7 +822,7 @@ struct AssetDownloadSmokeTest {
           captureMatrix("assets-language-overwrite");
           tapOption(*activity, 0);
           phase = 1;
-        } else if (!mappedInputManager.hasTouchHardware() && phase == 0) {
+        } else if (phase == 0) {
           tap(Button::Down);
           phase = 4;
         } else {

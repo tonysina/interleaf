@@ -25,10 +25,6 @@ size_t InflateStream::requiredStorageSize(const bool streaming) {
 
 size_t InflateStream::requiredInternalStorageSize(const bool streaming) {
   if (buildscratch::available(requiredStorageSize(streaming))) return 0;
-  if (streaming && psramHeapAvailable() && MemoryBudget::canAllocatePsram(WINDOW_SIZE) &&
-      MemoryBudget::canAllocateInternal(STATE_ALIGNED, MemoryBudget::EPUB_INFLATE_INTERNAL_RESERVE)) {
-    return STATE_ALIGNED;
-  }
   return requiredStorageSize(streaming);
 }
 
@@ -55,24 +51,14 @@ bool InflateStream::init(const bool streaming) {
       return false;
     }
     if (streaming) {
-      if (psramHeapAvailable()) {
-        if (MemoryBudget::canAllocatePsram(WINDOW_SIZE)) windowOwner = makePsramByteBufferNoThrow(WINDOW_SIZE);
-        if (!windowOwner &&
-            MemoryBudget::canAllocateInternal(WINDOW_SIZE, MemoryBudget::EPUB_INFLATE_INTERNAL_RESERVE)) {
-          windowOwner = makeInternalByteBufferNoThrow(WINDOW_SIZE);
-        }
-      } else {
-        // Preserve C3 allocation order and default-heap behavior.
-        windowOwner = makeDefaultByteBufferNoThrow(WINDOW_SIZE);
-      }
+      windowOwner = makeDefaultByteBufferNoThrow(WINDOW_SIZE);
       window = windowOwner.get();
       if (!window) {
         LOG_ERR("INF", "No admitted storage for inflate window (%u bytes)", unsigned(WINDOW_SIZE));
         deinit();
         return false;
       }
-      LOG_DBG("INF", "Window: bytes=%u pool=%s psramReserve=%u", unsigned(WINDOW_SIZE), memoryPoolName(windowPool()),
-              unsigned(MemoryBudget::EPUB_PSRAM_RESERVE));
+      LOG_DBG("INF", "Window: bytes=%u pool=%s", unsigned(WINDOW_SIZE), memoryPoolName(windowPool()));
     }
   }
 

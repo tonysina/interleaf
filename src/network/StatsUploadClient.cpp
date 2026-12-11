@@ -68,19 +68,16 @@ int sendFileBody(HttpClient& http, FsFile& source, const Receive& receive, bool&
     return http.sendRequestStream("PUT", source.size(), read, &source, receive);
   } else {
     // Upstream SDK accepts only a contiguous request body. This upload-scoped
-    // buffer prefers PSRAM; C3 must retain the normal TLS headroom throughout.
+    // buffer must retain the normal TLS headroom throughout.
     const size_t length = source.size();
-    auto payload = makePsramByteBufferNoThrow(length);
-    if (!payload) {
-      const auto free = ESP.getFreeHeap();
-      if (free < KOReaderSyncClient::MIN_FREE_HEAP_FOR_TLS ||
-          length > free - KOReaderSyncClient::MIN_FREE_HEAP_FOR_TLS || length > ESP.getMaxAllocHeap()) {
-        LOG_ERR("StatsSync", "Insufficient memory for SDK upload buffer");
-        lowMemory = true;
-        return -1;
-      }
-      payload = makeInternalByteBufferNoThrow(length);
+    const auto free = ESP.getFreeHeap();
+    if (free < KOReaderSyncClient::MIN_FREE_HEAP_FOR_TLS || length > free - KOReaderSyncClient::MIN_FREE_HEAP_FOR_TLS ||
+        length > ESP.getMaxAllocHeap()) {
+      LOG_ERR("StatsSync", "Insufficient memory for SDK upload buffer");
+      lowMemory = true;
+      return -1;
     }
+    auto payload = makeInternalByteBufferNoThrow(length);
     if (!payload || insufficientTlsHeap()) {
       LOG_ERR("StatsSync", "Cannot reserve SDK upload buffer with TLS headroom");
       lowMemory = true;
@@ -151,6 +148,7 @@ class StatsRequest final : public SyncLog::Request {
 
 StatsUploadClient::Result StatsUploadClient::putBody(const char* endpoint, const char* payload, unsigned bookCount,
                                                      bool daily, const char* sessionId, const char* filePath) {
+  lastHttpCode = 0;  // no stale code when the request stops before a response
   StatsRequest request("PUT", endpoint, lastHttpCode);
   if (cancelled()) return request.finish(Result::Cancelled);
 
@@ -173,6 +171,7 @@ StatsUploadClient::Result StatsUploadClient::putBody(const char* endpoint, const
   }
   // Do not follow redirects or send Basic credentials: this API only needs
   // the x-auth headers. Reuse the existing KOReader TLS policy.
+  if (KOReaderSyncClient::refusesUnverifiedTls()) return request.finish(Result::Network);
   http.setInsecure();
   http.setTimeout(timeoutMs);
   if (!http.begin(KOREADER_STORE.getBaseUrl() + endpoint)) {
@@ -279,6 +278,7 @@ StatsUploadClient::Result StatsUploadClient::acceptUpload(const char* endpoint, 
 
 StatsUploadClient::Result StatsUploadClient::get(const char* endpoint, const char* responsePath,
                                                  const size_t maxBytes) {
+  lastHttpCode = 0;  // no stale code when the request stops before a response
   StatsRequest request("GET", endpoint, lastHttpCode);
   if (cancelled()) return request.finish(Result::Cancelled);
 
@@ -301,6 +301,7 @@ StatsUploadClient::Result StatsUploadClient::get(const char* endpoint, const cha
     LOG_ERR("StatsSync", "Insufficient memory for download");
     return request.finish(Result::LowMemory);
   }
+  if (KOReaderSyncClient::refusesUnverifiedTls()) return request.finish(Result::Network);
   http.setInsecure();
   http.setTimeout(timeoutMs);
   if (!http.begin(KOREADER_STORE.getBaseUrl() + endpoint)) return request.finish(Result::Network);
@@ -353,6 +354,7 @@ StatsUploadClient::Result StatsUploadClient::get(const char* endpoint, const cha
 }
 
 StatsUploadClient::Result StatsUploadClient::probe(const bool trustHtml) {
+  lastHttpCode = 0;  // no stale code when the request stops before a response
   StatsRequest request("GET", "/api/v1/stats/summary", lastHttpCode);
 
   if (!impl) {
@@ -364,6 +366,7 @@ StatsUploadClient::Result StatsUploadClient::probe(const bool trustHtml) {
     LOG_ERR("StatsSync", "Insufficient memory for capability probe");
     return request.finish(Result::LowMemory);
   }
+  if (KOReaderSyncClient::refusesUnverifiedTls()) return request.finish(Result::Network);
   http.setInsecure();
   http.setTimeout(15000);
   if (!http.begin(KOREADER_STORE.getBaseUrl() + "/api/v1/stats/summary")) {
@@ -414,6 +417,7 @@ StatsUploadClient::Result StatsUploadClient::probe(const bool trustHtml) {
 }
 
 StatsUploadClient::Result StatsUploadClient::downloadStreak() {
+  lastHttpCode = 0;  // no stale code when the request stops before a response
   StatsRequest request("GET", "/api/v1/stats/streak", lastHttpCode);
 
   if (relay) {
@@ -438,6 +442,7 @@ StatsUploadClient::Result StatsUploadClient::downloadStreak() {
   char endpoint[48];
   const int tz = -(int(SETTINGS.clockUtcOffsetQ) - 48) * 15;
   snprintf(endpoint, sizeof(endpoint), "/api/v1/stats/streak?tz=%d", tz);
+  if (KOReaderSyncClient::refusesUnverifiedTls()) return request.finish(Result::Network);
   http.setInsecure();
   http.setTimeout(15000);
   if (!http.begin(KOREADER_STORE.getBaseUrl() + endpoint)) {

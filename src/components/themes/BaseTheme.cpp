@@ -24,7 +24,6 @@
 #include "activities/reader/BookReadingStats.h"
 #include "components/HeaderDate.h"
 #include "components/TouchActionButtons.h"
-#include "components/TouchRegistry.h"
 #include "components/UIScale.h"
 #include "components/UITheme.h"
 #include "components/UIThemeTokens.h"
@@ -122,16 +121,6 @@ void BaseTheme::drawBatteryRight(const GfxRenderer& renderer, Rect rect, const u
   fillBatteryIcon(renderer, iconRect, percentage, foregroundBlack);
 }
 
-Rect BaseTheme::buttonMenuTouchTarget(const Rect rowRect, const Rect menuRect, const bool isLastItem,
-                                      const int rowSpacing) {
-  if (!isLastItem) return rowRect;
-
-  const int touchTop = std::max(menuRect.y, rowRect.y - rowSpacing / 2);
-  const int rowBottom = rowRect.y + rowRect.height;
-  const int menuBottom = menuRect.y + menuRect.height;
-  return Rect{rowRect.x, touchTop, rowRect.width, std::max(rowBottom, menuBottom) - touchTop};
-}
-
 void BaseTheme::drawProgressBar(const GfxRenderer& renderer, Rect rect, const size_t current,
                                 const size_t total) const {
   if (total == 0) {
@@ -157,8 +146,6 @@ void BaseTheme::drawProgressBar(const GfxRenderer& renderer, Rect rect, const si
 
 void BaseTheme::drawButtonHints(GfxRenderer& renderer, const char* btn1, const char* btn2, const char* btn3,
                                 const char* btn4, const bool allowInvertedText) const {
-  if (gpio.hasTouch()) return;
-
   const GfxRenderer::Orientation orig_orientation = renderer.getOrientation();
   const bool invertText = allowInvertedText && orig_orientation == GfxRenderer::Orientation::PortraitInverted;
   renderer.setOrientation(GfxRenderer::Orientation::Portrait);
@@ -187,8 +174,6 @@ void BaseTheme::drawButtonHints(GfxRenderer& renderer, const char* btn1, const c
 
   for (int i = 0; i < 4; i++) {
     if (labels[i] == nullptr) continue;
-    TouchRegistry::getInstance().add(Rect{boxes.x[i], pageHeight - buttonY, boxes.width[i], buttonHeight}, i,
-                                     TouchRegistry::Button);
     renderer.fillRect(boxes.x[i], pageHeight - buttonY, boxes.width[i], buttonHeight, false);
     renderer.drawRect(boxes.x[i], pageHeight - buttonY, boxes.width[i], buttonHeight);
   }
@@ -210,8 +195,6 @@ void BaseTheme::drawButtonHints(GfxRenderer& renderer, const char* btn1, const c
 }
 
 void BaseTheme::drawSideButtonHints(const GfxRenderer& renderer, const char* topBtn, const char* bottomBtn) const {
-  if (gpio.hasTouch()) return;
-
   const int screenWidth = renderer.getScreenWidth();
   constexpr int buttonWidth = BaseMetrics::values.sideButtonHintsWidth;  // Width on screen (height when rotated)
   constexpr int buttonHeight = 80;                                       // Height on screen (width when rotated)
@@ -359,7 +342,6 @@ void BaseTheme::drawList(const GfxRenderer& renderer, Rect rect, int itemCount, 
   for (int i = pageStartIndex; i < itemCount && i < pageStartIndex + pageItems; i++) {
     const int itemY = rect.y + (i % pageItems) * rowHeight;
     if (!(isHeader && isHeader(i))) {
-      TouchRegistry::getInstance().add(Rect{rect.x, itemY - 2, rect.width, rowHeight}, i, TouchRegistry::Item);
     }
 
     int rowTextWidth = contentWidth - BaseMetrics::values.contentSidePadding * 2;
@@ -541,9 +523,6 @@ void BaseTheme::drawRecentBookCover(GfxRenderer& renderer, Rect rect, const std:
   bookX = rect.x + (rect.width - bookWidth) / 2;
   const int bookY = rect.y;
   const int bookHeight = baseHeight;
-  if (hasContinueReading) {
-    TouchRegistry::getInstance().add(Rect{bookX, bookY, bookWidth, bookHeight}, 0, TouchRegistry::Cover);
-  }
 
   // Bookmark dimensions (used in multiple places)
   const int bookmarkWidth = bookWidth / 8;
@@ -696,8 +675,6 @@ void BaseTheme::drawButtonMenu(GfxRenderer& renderer, Rect rect, int buttonCount
     const int tileSidePadding = metrics.contentSidePadding + (totalPages > 1 ? paginationGutter / 2 : 0);
     const int tileWidth = rect.width - tileSidePadding * 2;
     const Rect tileRect{rect.x + tileSidePadding, tileY, tileWidth, metrics.menuRowHeight};
-    TouchRegistry::getInstance().add(buttonMenuTouchTarget(tileRect, rect, i == buttonCount - 1, metrics.menuSpacing),
-                                     i, TouchRegistry::Item);
 
     if (selected) {
       renderer.fillRect(rect.x + tileSidePadding, tileY, tileWidth, metrics.menuRowHeight);

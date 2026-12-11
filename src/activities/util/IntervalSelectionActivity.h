@@ -36,7 +36,6 @@ class IntervalSelectionActivity final : public Activity {
                                      bool readerActivity = false, bool allowPowerAsConfirm = false,
                                      bool ignoreInitialConfirmRelease = false, bool showPercentValue = false,
                                      StrId maxBoundaryLabelId = StrId::STR_NONE_OPT,
-                                     bool overrideDisabledReaderTouchscreen = false,
                                      bool showTouchHeaderBackButton = false, ValueFormatter valueFormatter = nullptr,
                                      int tapStep = 0, bool useReaderSlider = false,
                                      ReaderPreviewSetting readerPreviewSetting = ReaderPreviewSetting::None);
@@ -63,7 +62,6 @@ class IntervalSelectionActivity final : public Activity {
   bool ignoreBackRelease = false;
   bool ignorePowerRelease = false;
   bool showPercentValue;
-  bool overrideDisabledReaderTouchscreen;
   bool showTouchHeaderBackButton;
   ValueFormatter valueFormatter;
   int tapStep;
@@ -83,7 +81,6 @@ class IntervalSelectionActivity final : public Activity {
   void adjustValue(int delta);
   int clampedValue(int candidate) const;
   int tappedValue(int candidate) const;
-  bool usesTextTouchStepControls() const;
   void drawStepHintLine(int y, StrId labelId, int step);
   void renderReaderPreview(const Rect& area);
 };

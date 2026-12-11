@@ -79,12 +79,10 @@ namespace UiAppThemeDetail {
 struct ConfigKey {
   uint8_t uiTheme = UINT8_MAX;
   uint8_t uiScale = UINT8_MAX;
-  bool hasTouch = false;
   int16_t bodyLineHeight = -1;
 
   bool operator==(const ConfigKey& other) const {
-    return uiTheme == other.uiTheme && uiScale == other.uiScale && hasTouch == other.hasTouch &&
-           bodyLineHeight == other.bodyLineHeight;
+    return uiTheme == other.uiTheme && uiScale == other.uiScale && bodyLineHeight == other.bodyLineHeight;
   }
 };
 
@@ -107,7 +105,7 @@ inline ConfigKey& lastConfig() {
 template <size_t MaxInteractions, size_t MaxHandlers>
 inline void applySharedUiTheme(freeink::ui::FreeInkApp<MaxInteractions, MaxHandlers>& app,
                                const freeink::ui::GfxRendererTarget& target) {
-  const UiAppThemeDetail::ConfigKey config{SETTINGS.uiTheme, SETTINGS.uiScale, gpio.hasTouch(),
+  const UiAppThemeDetail::ConfigKey config{SETTINGS.uiTheme, SETTINGS.uiScale,
                                            target.lineHeight(freeink::ui::GfxRendererTarget::FONT_BODY)};
   auto& published = UiAppThemeDetail::publishedTokens();
   const auto current = published.load(std::memory_order_acquire);
@@ -209,47 +207,4 @@ inline int followListSelection(const int selectedIndex, const int topIndex, cons
   return static_cast<int>(freeink::ui::listTopIndexFor(
       static_cast<int16_t>(selectedIndex), static_cast<uint16_t>(topIndex),
       static_cast<uint16_t>(visibleRows > 0 ? visibleRows : 1), static_cast<uint16_t>(count)));
-}
-
-inline freeink::ui::InputSnapshot touchSnapshotFrom(const MappedInputManager& mappedInput) {
-  freeink::ui::InputSnapshot snap{};
-  int tx = 0;
-  int ty = 0;
-  if (mappedInput.wasScreenLongPress(tx, ty)) {
-    snap.touchReleased = true;
-    snap.longPress = true;
-    snap.touchX = static_cast<int16_t>(tx);
-    snap.touchY = static_cast<int16_t>(ty);
-    return snap;
-  }
-  // Live contact position: only InputDrag-masked elements (sliders) react, so
-  // carrying it in every snapshot is free for ordinary screens.
-  if (mappedInput.isScreenTouchHeld(tx, ty)) {
-    snap.touchHeld = true;
-    snap.touchX = static_cast<int16_t>(tx);
-    snap.touchY = static_cast<int16_t>(ty);
-  }
-  if (mappedInput.wasScreenTouchDown(tx, ty)) {
-    snap.touchPressed = true;
-    snap.touchX = static_cast<int16_t>(tx);
-    snap.touchY = static_cast<int16_t>(ty);
-  }
-  if (mappedInput.wasScreenTapped(tx, ty)) {
-    snap.touchReleased = true;
-    snap.touchX = static_cast<int16_t>(tx);
-    snap.touchY = static_cast<int16_t>(ty);
-  } else if (mappedInput.wasScreenTouchReleased()) {
-    snap.touchReleased = true;
-    snap.touchX = -1;
-    snap.touchY = -1;
-  }
-  // A swipe is also a cancelled row press. Some touch backends report the
-  // gesture before exposing their raw release edge, so clear it explicitly
-  // before list code repaints the new viewport.
-  if (!snap.touchReleased && mappedInput.wasSwipe() != MappedInputManager::SwipeDir::None) {
-    snap.touchReleased = true;
-    snap.touchX = -1;
-    snap.touchY = -1;
-  }
-  return snap;
 }

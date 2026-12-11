@@ -26,8 +26,8 @@ TEST_F(BookFileStateTest, FailedRemoveKeepsBookState) {
 TEST_F(BookFileStateTest, StateIsClearedOnlyAfterTheFileIsGone) {
   g_files["/a.epub"] = false;
   EXPECT_TRUE(BookActions::removeBookFile("/a.epub"));
-  EXPECT_EQ(g_stateLog,
-            (std::vector<std::string>{"epub-cache:/a.epub", "bookmark-epub:/a.epub", "clipping-epub:/a.epub"}));
+  EXPECT_EQ(g_stateLog, (std::vector<std::string>{"epub-cache:/a.epub", "bookmark-epub:/a.epub",
+                                                  "clipping-epub:/a.epub", "sync-pending:/a.epub", "sync-id:/a.epub"}));
 }
 
 // C5: XTC and TXT deletes clear the cache dir (progress, stats) as well as bookmarks.

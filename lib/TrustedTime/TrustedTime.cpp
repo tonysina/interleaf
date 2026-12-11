@@ -45,6 +45,13 @@ constexpr int64_t MAX_RTC_LEAD_SECS = 31536000LL;
 // NVS wear guard: only rewrite the floor when it moved by at least this much.
 constexpr int64_t MIN_ADVANCE_SECS = 60;
 
+// The window every reader of time() applies: a spoofed SNTP reply that note()
+// refuses stays in the system clock, so nothing else may take it either.
+bool plausibleClock(const int64_t now, const int64_t floor) {
+  return now >= MIN_VALID_EPOCH && now <= MAX_VALID_EPOCH &&
+         (floor < MIN_VALID_EPOCH || now - floor <= MAX_RTC_LEAD_SECS);
+}
+
 constexpr const char* PREFS_NAMESPACE = "cptime";
 constexpr const char* PREFS_KEY = "floor";
 
@@ -141,9 +148,11 @@ void init() {
 void note() {
   std::lock_guard<std::mutex> lock(persistedFloorLock);
   const int64_t now = static_cast<int64_t>(time(nullptr));
-  if (now < MIN_VALID_EPOCH) return;
+  // Same window as adopt(): one spoofed SNTP reply must not ratchet the floor forever.
+  const int64_t stored = readFloor();
+  if (!plausibleClock(now, stored)) return;
   raiseFloor(now);
-  if (now - readFloor() >= MIN_ADVANCE_SECS) writeFloor(now);
+  if (now - stored >= MIN_ADVANCE_SECS) writeFloor(now);
 }
 
 void adopt(const int64_t epoch) {
@@ -159,8 +168,7 @@ void adopt(const int64_t epoch) {
   // an empty floor while the RTC may be the older reading: whichever is newer
   // wins, and only inside the supported window.
   const int64_t now = static_cast<int64_t>(time(nullptr));
-  const bool nowPlausible = now >= MIN_VALID_EPOCH && now <= MAX_VALID_EPOCH;
-  const int64_t candidate = nowPlausible && now > epoch ? now : epoch;
+  const int64_t candidate = plausibleClock(now, stored) && now > epoch ? now : epoch;
   if (candidate < raiseFloor(0)) return;  // never rewind below a time we already trust
   raiseFloor(candidate);
   timeval tv = {static_cast<time_t>(candidate), 0};
@@ -221,7 +229,7 @@ bool syncNow(const uint32_t timeoutMs) {
 int64_t trustedNow() {
   const int64_t now = static_cast<int64_t>(time(nullptr));
   // Never earlier than a time already seen; 0 while neither is trustworthy.
-  const int64_t floor = raiseFloor(now >= MIN_VALID_EPOCH ? now : 0);
+  const int64_t floor = raiseFloor(plausibleClock(now, raiseFloor(0)) ? now : 0);
   return floor >= MIN_VALID_EPOCH ? floor : 0;
 }
 

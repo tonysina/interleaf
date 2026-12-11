@@ -1,6 +1,7 @@
 #pragma once
 
 #include <Memory.h>
+#include <uzlib.h>
 
 #include <algorithm>
 #include <array>
@@ -47,15 +48,6 @@ class BookPageCounts {
     uint32_t hash = 2166136261U;
     for (; text && *text; ++text) hash = (hash ^ static_cast<uint8_t>(*text)) * 16777619U;
     return hash;
-  }
-
-  static uint32_t crc32(const uint8_t* bytes, size_t length, uint32_t crc = 0) {
-    crc = ~crc;
-    for (size_t i = 0; i < length; ++i) {
-      crc ^= bytes[i];
-      for (int bit = 0; bit < 8; ++bit) crc = (crc >> 1) ^ (0xEDB88320U & (0U - (crc & 1U)));
-    }
-    return ~crc;
   }
 
   // 3 bytes per spine, owned for the reader's lifetime (300 spines: 900 B). Runtime-sized, so
@@ -185,7 +177,7 @@ class BookPageCounts {
       put16(entry, exact ? pages(spine) : 0);
       entry[2] = static_cast<uint8_t>(exact ? State::Exact : State::Unknown);
     }
-    put32(entry, crc32(out, length - CRC_BYTES));
+    put32(entry, uzlib_crc32(out, length - CRC_BYTES, 0));
     return true;
   }
 
@@ -200,7 +192,7 @@ class BookPageCounts {
   // (layout, suffix, book bytes, spine count) and its CRC, or nothing changes.
   bool decode(const uint8_t* in, size_t length, const Identity& expected) {
     if (expected.spineCount == 0 || length != encodedSize(expected.spineCount) || std::memcmp(in, "ILPC", 4) != 0 ||
-        in[4] != FILE_VERSION || get32(in + length - CRC_BYTES) != crc32(in, length - CRC_BYTES)) {
+        in[4] != FILE_VERSION || get32(in + length - CRC_BYTES) != uzlib_crc32(in, length - CRC_BYTES, 0)) {
       return false;
     }
     Identity found;

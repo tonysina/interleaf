@@ -7,7 +7,7 @@
 #include <string>
 
 // Only terminal (fixed rule-cap) caches use this marker. No ZIP scan or source
-// extraction on reopen. Like ZipDirectoryCache, identity is size + FAT mtime:
+// extraction on reopen. Identity is size + FAT mtime:
 // replacing bytes while preserving both requires explicitly clearing book cache.
 namespace CssCacheSource {
 using Identity = std::array<uint32_t, 6>;

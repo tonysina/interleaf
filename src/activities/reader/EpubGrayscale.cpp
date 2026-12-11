@@ -12,45 +12,11 @@
 
 namespace EpubGrayscale {
 
-HeapByteBuffer allocateScratch(const int widthBytes, const int height, size_t& size, bool& inPsram) {
+HeapByteBuffer allocateScratch(const int widthBytes, const int height, size_t& size) {
   size = 0;
-  inPsram = false;
   if (widthBytes <= 0 || height <= 0) return {};
 
   const size_t stripBytes = static_cast<size_t>(widthBytes) * std::min(height, GRAYSCALE_STRIP_ROWS);
-  const size_t planeBytes = static_cast<size_t>(widthBytes) * height;
-  if (psramHeapAvailable()) {
-    // One runtime-sized mask (52,992 bytes on Eego), reused for both gray
-    // planes. Too large for the task stack; never request this from internal RAM.
-    constexpr size_t PSRAM_RESERVE = 128 * 1024;
-    const auto psram = byteHeapSnapshot(MemoryPool::Psram);
-    const bool fullPlaneFits =
-        psram.free >= planeBytes && psram.free - planeBytes >= PSRAM_RESERVE && psram.largest >= planeBytes;
-    if (fullPlaneFits) {
-      auto buffer = makePsramByteBufferNoThrow(planeBytes);
-      if (buffer) {
-        size = planeBytes;
-        inPsram = true;
-        LOG_DBG("EPS", "Grayscale scratch: retained PSRAM plane bytes=%u free=%u max=%u",
-                static_cast<unsigned>(planeBytes), static_cast<unsigned>(psram.free),
-                static_cast<unsigned>(psram.largest));
-        return buffer;
-      }
-      LOG_ERR("EPS", "OOM: PSRAM grayscale plane (%u bytes); trying strip", static_cast<unsigned>(planeBytes));
-    } else {
-      LOG_DBG("EPS", "Grayscale scratch: using strip; PSRAM plane need=%u reserve=%u free=%u max=%u",
-              static_cast<unsigned>(planeBytes), static_cast<unsigned>(PSRAM_RESERVE),
-              static_cast<unsigned>(psram.free), static_cast<unsigned>(psram.largest));
-    }
-    auto buffer = makePsramByteBufferNoThrow(stripBytes);
-    if (buffer) {
-      size = stripBytes;
-      inPsram = true;
-      LOG_DBG("EPS", "Grayscale scratch: allocated PSRAM strip bytes=%u", static_cast<unsigned>(stripBytes));
-      return buffer;
-    }
-    LOG_ERR("EPS", "OOM: PSRAM grayscale strip (%u bytes); trying default heap", static_cast<unsigned>(stripBytes));
-  }
   auto buffer = makeHeapByteBufferNoThrow(stripBytes);
   if (buffer) {
     size = stripBytes;
@@ -105,48 +71,22 @@ bool runTiledGrayscalePass(GfxRenderer& renderer, const Page& page, const int fo
   // contiguous heap for the next render allocations.
   constexpr size_t PLANE_BUFFER_FREE_HEAP_RESERVE = 60000;
   constexpr size_t PLANE_BUFFER_MAX_ALLOC_RESERVE = 16 * 1024;
-  const bool usePsramPlanes = psramHeapAvailable();
-  const auto planeBufferFits = [planeBytes, usePsramPlanes] {
-    if (usePsramPlanes) {
-      constexpr size_t PSRAM_PLANE_RESERVE = 128 * 1024;
-      const auto psram = MemoryBudget::psramSnapshot();
-      return psram.freeHeap >= planeBytes + PSRAM_PLANE_RESERVE && psram.maxAllocHeap >= planeBytes;
-    }
+  const auto planeBufferFits = [planeBytes] {
     return ESP.getFreeHeap() >= planeBytes + PLANE_BUFFER_FREE_HEAP_RESERVE &&
            ESP.getMaxAllocHeap() >= planeBytes + PLANE_BUFFER_MAX_ALLOC_RESERVE;
   };
-  const auto allocatePlane = [planeBytes, usePsramPlanes] {
-    return usePsramPlanes ? makePsramByteBufferNoThrow(planeBytes) : makeHeapByteBufferNoThrow(planeBytes);
-  };
+  const auto allocatePlane = [planeBytes] { return makeHeapByteBufferNoThrow(planeBytes); };
   auto lsbPlaneBuf = (asyncRefreshPending && planeBufferFits()) ? allocatePlane() : HeapByteBuffer{};
   auto msbPlaneBuf = (lsbPlaneBuf && planeBufferFits()) ? allocatePlane() : HeapByteBuffer{};
 
   if (lsbPlaneBuf) {
-    if (usePsramPlanes) {
-      LOG_INF("EPS", "Using PSRAM grayscale planes: bytes=%u count=%u", static_cast<unsigned>(planeBytes),
-              msbPlaneBuf ? 2U : 1U);
-    } else {
 #if defined(ENABLE_SERIAL_LOG) && defined(LOG_LEVEL) && LOG_LEVEL >= 2
-      const auto heap = MemoryBudget::snapshot();
-      LOG_DBG("EPS", "Using internal grayscale planes: bytes=%u count=%u free=%u max=%u",
-              static_cast<unsigned>(planeBytes), msbPlaneBuf ? 2U : 1U, heap.freeHeap, heap.maxAllocHeap);
+    const auto heap = MemoryBudget::snapshot();
+    LOG_DBG("EPS", "Using internal grayscale planes: bytes=%u count=%u free=%u max=%u",
+            static_cast<unsigned>(planeBytes), msbPlaneBuf ? 2U : 1U, heap.freeHeap, heap.maxAllocHeap);
 #endif
-    }
-#if defined(CROSSINK_MEMORY_TEST)
-    if (usePsramPlanes && msbPlaneBuf && needsTextGrayscale && !needsImageGrayscale &&
-        !renderer.grayPlanesAreAbsolute()) {
-      renderer.setRenderMode(GfxRenderer::GRAYSCALE_LSB);
-      renderer.beginGrayPairTarget(lsbPlaneBuf.get(), msbPlaneBuf.get());
-      renderer.clearScreen(0x00);
-      page.renderText(renderer, fontId, marginLeft, marginTop, foregroundBlack);
-      renderer.endStripTarget();
-    } else
-#endif
-    {
-      if (!renderPlaneToBuffer(GfxRenderer::GRAYSCALE_LSB, lsbPlaneBuf.get())) return failedImageReplay();
-      if (msbPlaneBuf && !renderPlaneToBuffer(GfxRenderer::GRAYSCALE_MSB, msbPlaneBuf.get()))
-        return failedImageReplay();
-    }
+    if (!renderPlaneToBuffer(GfxRenderer::GRAYSCALE_LSB, lsbPlaneBuf.get())) return failedImageReplay();
+    if (msbPlaneBuf && !renderPlaneToBuffer(GfxRenderer::GRAYSCALE_MSB, msbPlaneBuf.get())) return failedImageReplay();
 
     renderer.waitRefreshComplete();
     renderer.writeGrayscalePlaneStrip(true, lsbPlaneBuf.get(), 0, displayHeight);
@@ -169,10 +109,8 @@ bool runTiledGrayscalePass(GfxRenderer& renderer, const Page& page, const int fo
     renderer.waitRefreshComplete();
 #if defined(ENABLE_SERIAL_LOG) && defined(LOG_LEVEL) && LOG_LEVEL >= 2
     const auto internal = MemoryBudget::snapshot();
-    const auto psram = MemoryBudget::psramSnapshot();
-    LOG_DBG("EPS", "Grayscale plane staging unavailable; using strip scratch (plane=%u internal=%u/%u psram=%u/%u)",
-            static_cast<unsigned>(planeBytes), internal.freeHeap, internal.maxAllocHeap, psram.freeHeap,
-            psram.maxAllocHeap);
+    LOG_DBG("EPS", "Grayscale plane staging unavailable; using strip scratch (plane=%u internal=%u/%u)",
+            static_cast<unsigned>(planeBytes), internal.freeHeap, internal.maxAllocHeap);
 #endif
   }
 
@@ -187,9 +125,8 @@ bool runTiledGrayscalePass(GfxRenderer& renderer, const Page& page, const int fo
     return false;
   }
 
-  // Use all available scratch rows: a retained PSRAM plane visits the page
-  // once per mask instead of once per 80-row band. The live BW framebuffer
-  // and the display/cleanup sequence remain unchanged.
+  // Use all available scratch rows. The live BW framebuffer and the
+  // display/cleanup sequence remain unchanged.
   const int scratchRows =
       static_cast<int>(std::min(scratchSize / displayWidthBytes, static_cast<size_t>(displayHeight)));
   // Capture complete line bounds on the first strip; later strips skip all

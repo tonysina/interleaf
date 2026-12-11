@@ -4067,7 +4067,11 @@ void XMLCALL ChapterHtmlSlimParser::characterData(void* userData, const XML_Char
 
   // Collect ruby text instead of normal word processing
   if (self->collectingRubyText) {
-    self->rubyTextBuffer.append(s, len);
+    // Untrusted ruby text: cap it so a huge <rt> cannot exhaust the heap; ruby is a few glyphs wide.
+    constexpr size_t kMaxRubyTextBytes = 512;
+    if (self->rubyTextBuffer.size() < kMaxRubyTextBytes) {
+      self->rubyTextBuffer.append(s, std::min<size_t>(len, kMaxRubyTextBytes - self->rubyTextBuffer.size()));
+    }
     return;
   }
 
@@ -4347,6 +4351,9 @@ void XMLCALL ChapterHtmlSlimParser::endElement(void* userData, const XML_Char* n
     if (self->inRuby && self->currentTextBlock) {
       const int currentWordCount = static_cast<int>(self->currentTextBlock->size());
       const int baseWordCount = currentWordCount - self->rubyStartWordIndex;
+      // The cap in characterData() may have cut a codepoint in half.
+      self->rubyTextBuffer.resize(static_cast<size_t>(
+          utf8SafeTruncateBuffer(self->rubyTextBuffer.data(), static_cast<int>(self->rubyTextBuffer.size()))));
       std::string cleanRuby = trimAndNormalize(self->rubyTextBuffer);
       if (!cleanRuby.empty()) {
         if (baseWordCount > 0) {

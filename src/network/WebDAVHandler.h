@@ -5,8 +5,16 @@
 
 namespace webtransfer {
 bool isWebSocketUploadInProgress();
+// True (and logged) when a browser page from another site sent the request.
+bool isForeignOrigin(WebServer& server);
 
+// Every mutating route calls this first: it refuses cross-site requests (CSRF)
+// and any mutation while a WebSocket upload holds the card.
 inline bool rejectMutationDuringWebSocketUpload(WebServer& server) {
+  if (isForeignOrigin(server)) {
+    server.send(403, "text/plain", "Cross-site request refused");
+    return true;
+  }
   if (!isWebSocketUploadInProgress()) return false;
   server.send(423, "text/plain", "A file transfer is in progress");
   return true;

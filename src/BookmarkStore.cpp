@@ -328,6 +328,19 @@ bool readBookmarkFileHeader(const std::string& fullPath, const char* name, Bookm
   }
   return true;
 }
+
+// Same rounding as pageFromStoredProgress in EpubReaderActivity.cpp. Comparing float ranges let
+// float32 error match a neighbouring page's bookmark.
+int pageIndexOf(float progress, int pageCount) {
+  if (progress <= 0.0f) return 0;
+  if (progress >= 1.0f) return pageCount - 1;
+  return std::min(static_cast<int>(progress * static_cast<float>(pageCount) + 0.001f), pageCount - 1);
+}
+
+bool isOnPage(const Bookmark& b, uint16_t spineIndex, float pageProgress, int pageCount) {
+  return pageCount > 0 && b.spineIndex == spineIndex &&
+         pageIndexOf(b.progress, pageCount) == pageIndexOf(pageProgress, pageCount);
+}
 }  // namespace
 
 BookmarkStore BookmarkStore::instance;
@@ -443,10 +456,7 @@ BookmarkStore::AddResult BookmarkStore::addBookmark(uint16_t spineIndex, float p
     LOG_ERR("BKS", "Cannot add bookmarks after an unsuccessful load");
     return AddResult::Unavailable;
   }
-  const auto matchesPage = [&](const Bookmark& b) {
-    return pageCount > 0 && b.spineIndex == spineIndex && b.progress >= progress &&
-           b.progress < progress + 1.0f / static_cast<float>(pageCount);
-  };
+  const auto matchesPage = [&](const Bookmark& b) { return isOnPage(b, spineIndex, progress, pageCount); };
   const size_t kept = bookmarks.size() - std::count_if(bookmarks.begin(), bookmarks.end(), matchesPage);
   if (kept >= MAX_BOOKMARKS) {
     LOG_ERR("BKS", "Bookmark limit (%u) reached", MAX_BOOKMARKS);
@@ -482,13 +492,8 @@ BookmarkStore::AddResult BookmarkStore::addBookmark(uint16_t spineIndex, float p
 
 void BookmarkStore::removeBookmarkForPage(uint16_t spineIndex, float pageProgress, int pageCount) {
   if (!writable || pageCount <= 0) return;
-  float pageSlice = 1.0f / static_cast<float>(pageCount);
-  float pageStart = pageProgress;
-  float pageEnd = pageProgress + pageSlice;
-
-  auto it = std::find_if(bookmarks.begin(), bookmarks.end(), [&](const Bookmark& b) {
-    return b.spineIndex == spineIndex && b.progress >= pageStart && b.progress < pageEnd;
-  });
+  auto it = std::find_if(bookmarks.begin(), bookmarks.end(),
+                         [&](const Bookmark& b) { return isOnPage(b, spineIndex, pageProgress, pageCount); });
   if (it == bookmarks.end()) return;
 
   bookmarks.erase(it);
@@ -506,14 +511,8 @@ bool BookmarkStore::removeBookmarkAt(size_t index) {
 }
 
 bool BookmarkStore::hasBookmarkForPage(uint16_t spineIndex, float pageProgress, int pageCount) {
-  if (pageCount <= 0) return false;
-  float pageSlice = 1.0f / static_cast<float>(pageCount);
-  float pageStart = pageProgress;
-  float pageEnd = pageProgress + pageSlice;
-
-  return std::any_of(bookmarks.begin(), bookmarks.end(), [&](const Bookmark& b) {
-    return b.spineIndex == spineIndex && b.progress >= pageStart && b.progress < pageEnd;
-  });
+  return std::any_of(bookmarks.begin(), bookmarks.end(),
+                     [&](const Bookmark& b) { return isOnPage(b, spineIndex, pageProgress, pageCount); });
 }
 
 bool BookmarkStore::applySyncedBookmark(const Bookmark& bookmark) {

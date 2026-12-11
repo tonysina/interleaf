@@ -23,7 +23,6 @@ const ReleaseNoteItem RELEASE_NOTES[] = {
     {StrId::STR_NOTES_2_0_0_BOOKS_TITLE, StrId::STR_NOTES_2_0_0_BOOKS_BODY, nullptr, 0, nullptr},
     {StrId::STR_NOTES_2_0_0_SYNC_TITLE, StrId::STR_NOTES_2_0_0_SYNC_BODY, SYNC_PATH, sizeof(SYNC_PATH) / sizeof(StrId),
      nullptr},
-    {StrId::STR_RELEASE_NOTES_FULL_CHANGELOG, StrId::_COUNT, nullptr, 0, RELEASE_NOTES_CHANGELOG_URL},
 };
 const size_t RELEASE_NOTES_COUNT = sizeof(RELEASE_NOTES) / sizeof(RELEASE_NOTES[0]);
 

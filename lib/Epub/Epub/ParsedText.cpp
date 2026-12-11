@@ -1041,7 +1041,7 @@ bool ParsedText::layoutAndExtractLines(
     return true;
   }
 
-  Arena layoutArena(psramHeapAvailable() ? ArenaBacking::PsramPreferred : ArenaBacking::Default);
+  Arena layoutArena;
   if (!layoutArena.init(LAYOUT_ARENA_SLAB_BYTES)) {
     LOG_ERR("PTX", "Failed to allocate layout scratch arena (%u bytes)",
             static_cast<unsigned>(LAYOUT_ARENA_SLAB_BYTES));

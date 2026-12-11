@@ -8,7 +8,6 @@
 #include <vector>
 
 #include "RecentBooksStore.h"
-#include "components/TouchRegistry.h"
 #include "components/UITheme.h"
 #include "components/UiAppHelpers.h"
 #include "fontIds.h"
@@ -95,7 +94,6 @@ void Lyra3CoversTheme::drawRecentBookCover(GfxRenderer& renderer, Rect rect, con
 
       int tileX = Lyra3CoversMetrics::values.contentSidePadding + tileWidth * i;
       const int targetHeight = titleTop + titleLineHeight * maxTitleLines;
-      TouchRegistry::getInstance().add(Rect{tileX, tileY, tileWidth, targetHeight}, i, TouchRegistry::Cover);
 
       const int maxLineWidth = tileWidth - 2 * hPaddingInSelection;
 

@@ -8,7 +8,6 @@
 #include <variant>
 
 #include "reader/EpubReaderMenuModel.h"
-#include "util/FrontlightPanelModel.h"
 
 struct WifiResult {
   bool connected = false;
@@ -147,11 +146,11 @@ struct ClippingJumpResult {
   bool settingsChanged = false;
 };
 
-using ResultVariant = std::variant<std::monostate, WifiResult, KeyboardResult, MenuResult, ChapterResult, PercentResult,
-                                   IntervalResult, OptionSelectionResult, PageResult, NetworkModeResult, FootnoteResult,
-                                   BookmarkResult, FileBrowserActionResult, NoteEditorMenuResult, FilePathResult,
-                                   WordResult, ReadingStatsResult, ProgressSyncResult, ClippingResult,
-                                   DictionaryClippingRequest, ClippingJumpResult, FrontlightPanelResult>;
+using ResultVariant =
+    std::variant<std::monostate, WifiResult, KeyboardResult, MenuResult, ChapterResult, PercentResult, IntervalResult,
+                 OptionSelectionResult, PageResult, NetworkModeResult, FootnoteResult, BookmarkResult,
+                 FileBrowserActionResult, NoteEditorMenuResult, FilePathResult, WordResult, ReadingStatsResult,
+                 ProgressSyncResult, ClippingResult, DictionaryClippingRequest, ClippingJumpResult>;
 
 struct ActivityResult {
   bool isCancelled = false;

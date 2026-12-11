@@ -2,9 +2,18 @@
 
 #include <FsHelpers.h>
 #include <Logging.h>
+#include <Utf8.h>
 #include <XmlParserUtils.h>
 
+#include <algorithm>
+
 #include "Epub/BookMetadataCache.h"
+
+namespace {
+// TOC labels come from the (untrusted) book. Cap them so a huge label cannot exhaust the heap or
+// exceed the TOC reader's string limit, which would leave the book unopenable.
+constexpr size_t MAX_TOC_LABEL_BYTES = 512;
+}  // namespace
 
 bool TocNcxParser::setup() {
   parser = XML_ParserCreate(nullptr);
@@ -114,8 +123,8 @@ void XMLCALL TocNcxParser::startElement(void* userData, const XML_Char* name, co
 
 void XMLCALL TocNcxParser::characterData(void* userData, const XML_Char* s, const int len) {
   auto* self = static_cast<TocNcxParser*>(userData);
-  if (self->state == IN_NAV_LABEL_TEXT) {
-    self->currentLabel.append(s, len);
+  if (self->state == IN_NAV_LABEL_TEXT && self->currentLabel.size() < MAX_TOC_LABEL_BYTES) {
+    self->currentLabel.append(s, std::min<size_t>(len, MAX_TOC_LABEL_BYTES - self->currentLabel.size()));
   }
 }
 
@@ -155,6 +164,9 @@ void XMLCALL TocNcxParser::endElement(void* userData, const XML_Char* name) {
         anchor = FsHelpers::decodeUriEscapes(rawTarget.substr(pos + 1));
       }
 
+      // The cap may have cut a codepoint in half.
+      self->currentLabel.resize(static_cast<size_t>(
+          utf8SafeTruncateBuffer(self->currentLabel.data(), static_cast<int>(self->currentLabel.size()))));
       if (self->cache) {
         self->cache->createTocEntry(self->currentLabel, href, anchor, self->currentDepth);
       }

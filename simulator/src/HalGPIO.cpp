@@ -1,7 +1,5 @@
 #include "HalGPIO.h"
 
-#include <BoardConfig.h>
-
 #include "esp_heap_caps.h"
 // Keep the font dependency visible to PlatformIO across the renderer/HAL cycle.
 #include <EpdFontFamily.h>
@@ -38,12 +36,6 @@ extern GfxRenderer renderer;
 
 static constexpr int NUM_BUTTONS = 7;
 static constexpr SDL_Scancode SIMULATOR_SLEEP_SCANCODE = SDL_SCANCODE_S;
-static constexpr SDL_Scancode HOME_KEY_SCANCODE = SDL_SCANCODE_H;
-static constexpr int TOUCH_TAP_SLOP_PX = 28;
-static constexpr int TOUCH_SWIPE_MIN_PX = 60;
-static constexpr unsigned long TOUCH_SWIPE_MAX_MS = 700;
-static constexpr unsigned long TOUCH_LONG_PRESS_MS = 500;
-static constexpr unsigned long HOME_KEY_LONG_PRESS_MS = 700;
 
 static const SDL_Scancode buttonScancode[NUM_BUTTONS] = {
     SDL_SCANCODE_ESCAPE,  // BTN_BACK
@@ -103,192 +95,18 @@ bool pop(char& ch, int& special, uint8_t& mods) {
 
 namespace {
 
-struct TouchState {
-  bool down = false;
-  bool pressedThisFrame = false;
-  bool releasedThisFrame = false;
-  bool movedBeyondTapSlop = false;
-  bool longPressFired = false;
-  bool contactSuppressed = false;
-  bool activityThisFrame = false;
-  float startNx = 0.0f;
-  float startNy = 0.0f;
-  float currentNx = 0.0f;
-  float currentNy = 0.0f;
-  unsigned long pressedAt = 0;
-  unsigned long lastHeldMs = 0;
-};
-
-TouchState touchState;
-bool homeKeyDown = false;
-bool homeKeyPressedThisFrame = false;
-bool homeKeyTappedThisFrame = false;
-bool homeKeyLongPressedThisFrame = false;
-bool homeKeyLongFired = false;
-unsigned long homeKeyPressedAt = 0;
-
-enum class SyntheticAction { KeyDown, KeyUp, TouchDown, TouchUp, HomeDown, HomeUp, Sleep, Quit, KeyInput };
+enum class SyntheticAction { KeyDown, KeyUp, Sleep, Quit, KeyInput };
 
 struct SyntheticEvent {
   unsigned long atMs;
   SyntheticAction action;
   int button = -1;
-  float logicalNx = 0.0f;
-  float logicalNy = 0.0f;
   bool handled = false;
   std::string keySpec;  // KEY: action payload, interpreted when processed
 };
 
 std::vector<SyntheticEvent> syntheticEvents;
 bool syntheticEventsInitialized = false;
-
-float clamp01(float value) { return std::max(0.0f, std::min(1.0f, value)); }
-
-void logicalToPanelNormalized(float logicalNx, float logicalNy, float& panelNx, float& panelNy) {
-  const int logicalWidth = renderer.getScreenWidth();
-  const int logicalHeight = renderer.getScreenHeight();
-  const int lx = static_cast<int>(clamp01(logicalNx) * static_cast<float>(logicalWidth - 1));
-  const int ly = static_cast<int>(clamp01(logicalNy) * static_cast<float>(logicalHeight - 1));
-
-  int physicalX = 0;
-  int physicalY = 0;
-  switch (renderer.getOrientation()) {
-    case GfxRenderer::Portrait:
-      physicalX = ly;
-      physicalY = HalDisplay::DISPLAY_HEIGHT - 1 - lx;
-      break;
-    case GfxRenderer::PortraitInverted:
-      physicalX = HalDisplay::DISPLAY_WIDTH - 1 - ly;
-      physicalY = lx;
-      break;
-    case GfxRenderer::LandscapeClockwise:
-      physicalX = HalDisplay::DISPLAY_WIDTH - 1 - lx;
-      physicalY = HalDisplay::DISPLAY_HEIGHT - 1 - ly;
-      break;
-    case GfxRenderer::LandscapeCounterClockwise:
-    default:
-      physicalX = lx;
-      physicalY = ly;
-      break;
-  }
-
-  panelNx = clamp01(static_cast<float>(physicalX) / static_cast<float>(HalDisplay::DISPLAY_WIDTH - 1));
-  panelNy = clamp01(static_cast<float>(physicalY) / static_cast<float>(HalDisplay::DISPLAY_HEIGHT - 1));
-}
-
-void updateTouchMovement(float panelNx, float panelNy) {
-  touchState.currentNx = panelNx;
-  touchState.currentNy = panelNy;
-  const float dx = (touchState.currentNx - touchState.startNx) * HalDisplay::DISPLAY_WIDTH;
-  const float dy = (touchState.currentNy - touchState.startNy) * HalDisplay::DISPLAY_HEIGHT;
-  if (std::abs(dx) > TOUCH_TAP_SLOP_PX || std::abs(dy) > TOUCH_TAP_SLOP_PX) {
-    touchState.movedBeyondTapSlop = true;
-  }
-}
-
-void beginTouchAtPanel(float panelNx, float panelNy) {
-  if (!BoardConfig::hasTouch()) return;
-  touchState.down = true;
-  touchState.pressedThisFrame = true;
-  touchState.activityThisFrame = true;
-  touchState.movedBeyondTapSlop = false;
-  touchState.longPressFired = false;
-  touchState.contactSuppressed = false;
-  touchState.startNx = panelNx;
-  touchState.startNy = panelNy;
-  touchState.currentNx = panelNx;
-  touchState.currentNy = panelNy;
-  touchState.pressedAt = SDL_GetTicks();
-}
-
-void beginTouch(float logicalNx, float logicalNy) {
-  float panelNx = 0.0f;
-  float panelNy = 0.0f;
-  logicalToPanelNormalized(logicalNx, logicalNy, panelNx, panelNy);
-  beginTouchAtPanel(panelNx, panelNy);
-}
-
-void moveTouchAtPanel(float panelNx, float panelNy) {
-  if (!touchState.down) return;
-  updateTouchMovement(panelNx, panelNy);
-}
-
-void moveTouch(float logicalNx, float logicalNy) {
-  float panelNx = 0.0f;
-  float panelNy = 0.0f;
-  logicalToPanelNormalized(logicalNx, logicalNy, panelNx, panelNy);
-  moveTouchAtPanel(panelNx, panelNy);
-}
-
-void endTouchAtPanel(float panelNx, float panelNy) {
-  if (!touchState.down) return;
-  moveTouchAtPanel(panelNx, panelNy);
-  touchState.down = false;
-  touchState.releasedThisFrame = true;
-  touchState.activityThisFrame = true;
-  touchState.lastHeldMs = SDL_GetTicks() - touchState.pressedAt;
-}
-
-void endTouch(float logicalNx, float logicalNy) {
-  float panelNx = 0.0f;
-  float panelNy = 0.0f;
-  logicalToPanelNormalized(logicalNx, logicalNy, panelNx, panelNy);
-  endTouchAtPanel(panelNx, panelNy);
-}
-
-void beginHomeKey() {
-  if (!BoardConfig::hasHomeKey() || homeKeyDown) return;
-  homeKeyDown = true;
-  homeKeyPressedThisFrame = true;
-  homeKeyLongFired = false;
-  homeKeyPressedAt = SDL_GetTicks();
-}
-
-void endHomeKey() {
-  if (!homeKeyDown) return;
-  if (!homeKeyLongFired && SDL_GetTicks() - homeKeyPressedAt < HOME_KEY_LONG_PRESS_MS) {
-    homeKeyTappedThisFrame = true;
-  }
-  homeKeyDown = false;
-}
-
-void updateHomeKeyHold() {
-  if (homeKeyDown && !homeKeyLongFired && SDL_GetTicks() - homeKeyPressedAt >= HOME_KEY_LONG_PRESS_MS) {
-    homeKeyLongFired = true;
-    homeKeyLongPressedThisFrame = true;
-  }
-}
-
-bool parseTouchSpec(const std::string& detail, float& x1, float& y1, float& x2, float& y2, unsigned long& duration,
-                    bool swipe) {
-  unsigned parsedDuration = swipe ? 250 : 80;
-  int parsed = 0;
-  if (swipe) {
-    parsed = std::sscanf(detail.c_str(), "%f,%f,%f,%f,%u", &x1, &y1, &x2, &y2, &parsedDuration);
-    if (parsed < 4) return false;
-  } else {
-    parsed = std::sscanf(detail.c_str(), "%f,%f,%u", &x1, &y1, &parsedDuration);
-    if (parsed < 2) return false;
-    x2 = x1;
-    y2 = y1;
-  }
-
-  // Scripts normally use logical display pixels because those coordinates are
-  // easy to read from UI layouts and screenshots. Preserve support for the
-  // earlier 0.0-1.0 normalized form so existing local QA scripts keep working.
-  const auto normalize = [](float value, int extent) {
-    if (value >= 0.0f && value <= 1.0f) return value;
-    return clamp01(value / static_cast<float>(std::max(1, extent - 1)));
-  };
-  const int logicalWidth = renderer.getScreenWidth();
-  const int logicalHeight = renderer.getScreenHeight();
-  x1 = normalize(x1, logicalWidth);
-  y1 = normalize(y1, logicalHeight);
-  x2 = normalize(x2, logicalWidth);
-  y2 = normalize(y2, logicalHeight);
-  duration = parsedDuration;
-  return true;
-}
 
 void requestSimulatorSleep() {
   simulatorSleepRequested = true;
@@ -343,22 +161,6 @@ void initializeSyntheticEvents() {
         syntheticEvents.push_back({atMs, SyntheticAction::Quit});
       } else if (key == "S" || key == "SLEEP") {
         syntheticEvents.push_back({atMs, SyntheticAction::Sleep});
-      } else if (key == "HOME") {
-        const unsigned long holdMs =
-            secondColon == std::string::npos ? 80 : std::strtoul(item.substr(secondColon + 1).c_str(), nullptr, 10);
-        syntheticEvents.push_back({atMs, SyntheticAction::HomeDown});
-        syntheticEvents.push_back({atMs + holdMs, SyntheticAction::HomeUp});
-      } else if ((key == "TAP" || key == "SWIPE") && secondColon != std::string::npos) {
-        float x1 = 0.0f;
-        float y1 = 0.0f;
-        float x2 = 0.0f;
-        float y2 = 0.0f;
-        unsigned long duration = 0;
-        const bool swipe = key == "SWIPE";
-        if (parseTouchSpec(item.substr(secondColon + 1), x1, y1, x2, y2, duration, swipe)) {
-          syntheticEvents.push_back({atMs, SyntheticAction::TouchDown, -1, x1, y1});
-          syntheticEvents.push_back({atMs + duration, SyntheticAction::TouchUp, -1, x2, y2});
-        }
       } else if (key == "KEY" && secondColon != std::string::npos) {
         // Host keystroke for the keyboard mode's fake radio: ENTER, BACKSPACE,
         // TAB, ESC, UP/DOWN/LEFT/RIGHT, or printable text. The spec keeps its
@@ -404,18 +206,6 @@ void processSyntheticEvents() {
       case SyntheticAction::KeyUp:
         releasedThisFrame[event.button] = true;
         syntheticButtonDown[event.button] = false;
-        break;
-      case SyntheticAction::TouchDown:
-        beginTouch(event.logicalNx, event.logicalNy);
-        break;
-      case SyntheticAction::TouchUp:
-        endTouch(event.logicalNx, event.logicalNy);
-        break;
-      case SyntheticAction::HomeDown:
-        beginHomeKey();
-        break;
-      case SyntheticAction::HomeUp:
-        endHomeKey();
         break;
       case SyntheticAction::Sleep:
         requestSimulatorSleep();
@@ -473,13 +263,6 @@ static void clearButtonState() {
     buttonPressTime[i] = 0;
     syntheticButtonDown[i] = false;
   }
-  touchState = {};
-  homeKeyDown = false;
-  homeKeyPressedThisFrame = false;
-  homeKeyTappedThisFrame = false;
-  homeKeyLongPressedThisFrame = false;
-  homeKeyLongFired = false;
-  homeKeyPressedAt = 0;
 }
 
 static int scancodeToButton(SDL_Scancode sc) {
@@ -522,12 +305,6 @@ void HalGPIO::beginFrame() {
     pressedThisFrame[i] = false;
     releasedThisFrame[i] = false;
   }
-  touchState.pressedThisFrame = false;
-  touchState.releasedThisFrame = false;
-  touchState.activityThisFrame = false;
-  homeKeyPressedThisFrame = false;
-  homeKeyTappedThisFrame = false;
-  homeKeyLongPressedThisFrame = false;
 }
 
 // SDL's event queue and macOS input handling allocate on the Mac's heap, not the X3's: keep them out of the model.
@@ -559,7 +336,7 @@ void HalGPIO::update() {
     } else if ((e.type == SDL_KEYDOWN || e.type == SDL_KEYUP) && keyboardCapturing &&
                isLetterKey(e.key.keysym.scancode) && (e.key.keysym.mod & KMOD_CTRL) != 0) {
       // Ctrl+letter in the keyboard mode is a shortcut for the fake Bluetooth keyboard (US key position), never
-      // Home/Sleep/Power and never text.
+      // Sleep/Power and never text.
       if (e.type == SDL_KEYDOWN) {
         const bool shift = (e.key.keysym.mod & KMOD_SHIFT) != 0;
         const int letter = e.key.keysym.scancode - SDL_SCANCODE_A;
@@ -569,12 +346,8 @@ void HalGPIO::update() {
       continue;
     } else if ((e.type == SDL_KEYDOWN || e.type == SDL_KEYUP) && keyboardCapturing && textOwning &&
                isLetterKey(e.key.keysym.scancode)) {
-      continue;  // typing in the keyboard mode: H, S and P are letters there, not Home, Sleep and Power
+      continue;  // typing in the keyboard mode: S and P are letters there, not Sleep and Power
     } else if (e.type == SDL_KEYDOWN && !e.key.repeat) {
-      if (e.key.keysym.scancode == HOME_KEY_SCANCODE) {
-        beginHomeKey();
-        continue;
-      }
       if (e.key.keysym.scancode == SIMULATOR_SLEEP_SCANCODE) {
         requestSimulatorSleep();
         continue;
@@ -596,10 +369,6 @@ void HalGPIO::update() {
         if (special != simulatorKeyboard::None) simulatorKeyboard::push(0, special);
       }
     } else if (e.type == SDL_KEYUP) {
-      if (e.key.keysym.scancode == HOME_KEY_SCANCODE) {
-        endHomeKey();
-        continue;
-      }
       int btn = scancodeToButton(e.key.keysym.scancode);
       // Only a press that went to the button releases it: Esc that closed the find field in the
       // editor went to the fake keyboard, and its release must not also be an X3 Back.
@@ -626,25 +395,9 @@ void HalGPIO::update() {
       releasedThisFrame[mouseHeldButton] = true;
       syntheticButtonDown[mouseHeldButton] = false;
       mouseHeldButton = -1;
-    } else if (e.type == SDL_MOUSEBUTTONDOWN && e.button.button == SDL_BUTTON_LEFT) {
-      float panelNx = 0.0f;
-      float panelNy = 0.0f;
-      simulatorWindowPointToPanelNormalized(e.button.x, e.button.y, panelNx, panelNy);
-      beginTouchAtPanel(panelNx, panelNy);
-    } else if (e.type == SDL_MOUSEMOTION && touchState.down) {
-      float panelNx = 0.0f;
-      float panelNy = 0.0f;
-      simulatorWindowPointToPanelNormalized(e.motion.x, e.motion.y, panelNx, panelNy);
-      moveTouchAtPanel(panelNx, panelNy);
-    } else if (e.type == SDL_MOUSEBUTTONUP && e.button.button == SDL_BUTTON_LEFT) {
-      float panelNx = 0.0f;
-      float panelNy = 0.0f;
-      simulatorWindowPointToPanelNormalized(e.button.x, e.button.y, panelNx, panelNy);
-      endTouchAtPanel(panelNx, panelNy);
     }
   }
   processSyntheticEvents();
-  updateHomeKeyHold();
 }
 
 void HalGPIO::setKeyboardCapture(bool enabled) { keyboardCapturing = enabled; }
@@ -698,78 +451,6 @@ unsigned long HalGPIO::getPowerButtonHeldTime() const {
   return SDL_GetTicks() - buttonPressTime[BTN_POWER];
 }
 
-bool HalGPIO::hasTouch() const { return BoardConfig::hasTouch(); }
-
-bool HalGPIO::supportsMultiTouch() const { return BoardConfig::hasTouch(); }
-
-bool HalGPIO::hasHomeKey() const { return BoardConfig::hasHomeKey(); }
-
-bool HalGPIO::wasHomeKeyPressed() const { return homeKeyPressedThisFrame; }
-
-bool HalGPIO::wasHomeKeyTapped() const { return homeKeyTappedThisFrame; }
-
-bool HalGPIO::wasHomeKeyLongPressed() const { return homeKeyLongPressedThisFrame; }
-
-bool HalGPIO::wasTouchTap(float& nx, float& ny) const {
-  if (!touchState.releasedThisFrame || touchState.movedBeyondTapSlop || touchState.contactSuppressed) return false;
-  nx = touchState.startNx;
-  ny = touchState.startNy;
-  return true;
-}
-
-bool HalGPIO::wasTouchDown(float& nx, float& ny) const {
-  if (!touchState.pressedThisFrame) return false;
-  nx = touchState.startNx;
-  ny = touchState.startNy;
-  return true;
-}
-
-bool HalGPIO::wasTouchReleased() const { return touchState.releasedThisFrame && !touchState.contactSuppressed; }
-
-bool HalGPIO::isTouchTapCandidate(float& nx, float& ny, unsigned long& heldMs) const {
-  if (!touchState.down || touchState.movedBeyondTapSlop || touchState.contactSuppressed) {
-    heldMs = 0;
-    return false;
-  }
-  nx = touchState.startNx;
-  ny = touchState.startNy;
-  heldMs = SDL_GetTicks() - touchState.pressedAt;
-  return true;
-}
-
-bool HalGPIO::wasTouchLongPress(float& nx, float& ny) const {
-  unsigned long heldMs = 0;
-  if (touchState.longPressFired || !isTouchTapCandidate(nx, ny, heldMs) || heldMs < TOUCH_LONG_PRESS_MS) return false;
-  touchState.longPressFired = true;
-  return true;
-}
-
-void HalGPIO::suppressTouchContact() {
-  if (touchState.down) touchState.contactSuppressed = true;
-}
-
-bool HalGPIO::isTouchHeldAt(float& nx, float& ny) const {
-  if (!touchState.down || touchState.contactSuppressed) return false;
-  nx = touchState.currentNx;
-  ny = touchState.currentNy;
-  return true;
-}
-
-unsigned long HalGPIO::lastTouchHeldMs() const { return touchState.lastHeldMs; }
-
-bool HalGPIO::wasSwipe(float& nxStart, float& nyStart, float& nxEnd, float& nyEnd) const {
-  if (!touchState.releasedThisFrame || touchState.lastHeldMs > TOUCH_SWIPE_MAX_MS) return false;
-  const float dx = (touchState.currentNx - touchState.startNx) * HalDisplay::DISPLAY_WIDTH;
-  const float dy = (touchState.currentNy - touchState.startNy) * HalDisplay::DISPLAY_HEIGHT;
-  if (std::abs(dx) < TOUCH_SWIPE_MIN_PX && std::abs(dy) < TOUCH_SWIPE_MIN_PX) return false;
-  nxStart = touchState.startNx;
-  nyStart = touchState.startNy;
-  nxEnd = touchState.currentNx;
-  nyEnd = touchState.currentNy;
-  return true;
-}
-
-bool HalGPIO::wasTouchActivity() const { return touchState.activityThisFrame; }
 void HalGPIO::setSharedConfirmPowerShortPressEmitsPower(bool /*enabled*/) {}
 
 bool HalGPIO::consumeSimulatorSleepRequest() {

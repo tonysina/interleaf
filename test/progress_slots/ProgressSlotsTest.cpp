@@ -71,10 +71,10 @@ TEST_F(ProgressSlotsTest, GlobalSizedPayloadRoundTripsWithoutChangingPayloadByte
   ASSERT_TRUE(two_slot::write("TEST", path.c_str(), (path + ".bak").c_str(), bytes, sizeof(bytes)));
   bytes[100] = 17;
   ASSERT_TRUE(two_slot::write("TEST", path.c_str(), (path + ".bak").c_str(), bytes, sizeof(bytes)));
-  uint8_t result[two_slot::MAX_PAYLOAD_BYTES] = {};
-  ASSERT_EQ(two_slot::read(
-                "TEST", path.c_str(), (path + ".bak").c_str(), sizeof(bytes),
-                [](const uint8_t* data, size_t size) { return size == 159 && data[0] == 3; }, result),
-            sizeof(bytes));
+  uint8_t result[two_slot::MAX_FILE_BYTES] = {};
+  const std::string newest = two_slot::preferredPath("TEST", path, sizeof(bytes));
+  const auto slot = two_slot::readSlot("TEST", newest.c_str(), sizeof(bytes), result);
+  EXPECT_EQ(slot.slot.kind, progress_record::SlotKind::Versioned);
+  ASSERT_EQ(slot.size, sizeof(bytes));
   EXPECT_EQ(memcmp(bytes, result, sizeof(bytes)), 0);
 }

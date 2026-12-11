@@ -1,7 +1,6 @@
 #include "HyphenationPackStore.h"
 
 #include <Arduino.h>
-#include <AssetCacheReadSession.h>
 #include <AssetCacheStorage.h>
 #include <AssetFlashLayout.h>
 #include <HalStorage.h>
@@ -46,19 +45,13 @@ bool initialize(bool create) {
   // image. Only an explicit install may create its backing storage later.
   if (initialized) return !create || flash.begin(true);
   if (!flash.begin(create)) return false;
-  AssetCacheReadSession reads(flash);
-  if (!reads) {
-    LOG_ERR("HYPH", "Cannot read installed pack cache");
-    return false;
-  }
   const hyphenation_pack::Flash region{nullptr, capacity(), readFlash, writeFlash, eraseFlash, [] { delay(1); }};
   size_t reservedTail = 0;
 #if CROSSINK_SHAPING_FLASH_CACHE
   const size_t proposedReserve = asset_flash_layout::shapingReserve(capacity());
   // An older full bank stays editable until its next rewrite frees the tail.
   // FlashBlobCache makes the same check and refuses that occupied region.
-  if (!flash.usesSd() && proposedReserve &&
-      hyphenation_pack::tailAvailable(region, capacity() / 2, capacity() / 2, proposedReserve))
+  if (proposedReserve && hyphenation_pack::tailAvailable(region, capacity() / 2, capacity() / 2, proposedReserve))
     reservedTail = proposedReserve;
 #endif
   const auto result = store.begin(region, supported, reservedTail, localSupported);

@@ -5,7 +5,8 @@
 #include <utility>
 
 enum class PendingOverlayOrigin : uint8_t { None = 0, Reader, Home, FileBrowser, Library };
-enum class PendingOverlayType : uint8_t { None = 0, ReaderDrawer, FrontlightDrawer };
+// 2 was the touch-only FrontlightDrawer; state files holding it load as None.
+enum class PendingOverlayType : uint8_t { None = 0, ReaderDrawer };
 
 struct PendingOverlayResume {
   PendingOverlayOrigin origin = PendingOverlayOrigin::None;
@@ -20,10 +21,6 @@ struct PendingOverlayResume {
   std::string fileBrowserPath;
   std::string libraryQuery;
   bool returnHomeAfterReaderFlow = false;
-  // A book can override global orientation. Preserve that layout while a
-  // reader-originated sync restarts through the network boot flow.
-  uint8_t readerOrientation = 0;
-  bool preserveReaderOrientation = false;
 
   bool valid() const {
     if (origin == PendingOverlayOrigin::Library) return true;

@@ -85,9 +85,6 @@ class OpdsBookBrowserActivity final : public Activity {
 
   freeink::ui::GfxRendererTarget uiTarget;  // must precede `app`: the app holds a reference to it
   UiApp app;
-  // render() rebuilds the app's interaction table; loop() only routes touch
-  // snapshots against it while this is true (the two run on different tasks).
-  std::atomic<bool> uiReady{false};
   int visibleRows = 1;  // rows per page at the current scale; set by the screen builder
   // Wrapped only when a preview opens or its available width changes.
   std::vector<std::string> descriptionLines;

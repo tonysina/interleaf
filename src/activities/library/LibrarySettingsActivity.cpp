@@ -20,9 +20,7 @@ LibrarySettingsActivity::LibrarySettingsActivity(GfxRenderer& renderer, MappedIn
 
 void LibrarySettingsActivity::onEnter() {
   Activity::onEnter();
-  showSelection = !mappedInput.hasTouchHardware();
   applySharedUiTheme(app, uiTarget);
-  app.on(ACTION_ROW, &LibrarySettingsActivity::onRow, this);
   app.setScreen(&LibrarySettingsActivity::screen, this);
   ignoreConfirmRelease = mappedInput.isPressed(MappedInputManager::Button::Confirm);
   requestUpdate();
@@ -69,20 +67,9 @@ void LibrarySettingsActivity::toggle(const int row) {
   requestUpdate();
 }
 
-void LibrarySettingsActivity::onRow(const fui::ActionEvent& event, void* user) {
-  auto* self = static_cast<LibrarySettingsActivity*>(user);
-  if (event.value < 0 || event.value >= ROW_COUNT) return;
-  self->selection = event.value;
-  self->showSelection = false;
-  self->topIndex = self->listNav.top;
-  self->app.clearTapFlash();
-  self->toggle(event.value);
-}
-
 void LibrarySettingsActivity::loop() {
   RenderLock lock;
-  if (TouchHeaderBackButton::wasTapped(mappedInput, renderer) ||
-      mappedInput.wasPressed(MappedInputManager::Button::Back)) {
+  if (mappedInput.wasPressed(MappedInputManager::Button::Back)) {
     finishAfterBackPress();
     return;
   }
@@ -93,39 +80,11 @@ void LibrarySettingsActivity::loop() {
     if (!mappedInput.isPressed(MappedInputManager::Button::Confirm)) ignoreConfirmRelease = false;
     return;
   }
-  if (uiReady) {
-    const auto snap = touchSnapshotFrom(mappedInput);
-    if (snap.touchPressed || snap.touchReleased) {
-      const auto event = app.route(snap);
-      if (app.invalidated()) requestUpdate();
-      if (event) return;
-    }
-  }
   if (mappedInput.wasReleased(MappedInputManager::Button::Confirm)) {
     toggle(selection);
     return;
   }
-  const auto swipe = mappedInput.wasSwipe();
-  if (swipe == MappedInputManager::SwipeDir::Up || swipe == MappedInputManager::SwipeDir::Down) {
-    showSelection = false;
-    listNav.top = topIndex;
-    listNav.scrollBy(
-        swipe == MappedInputManager::SwipeDir::Up ? listNav.pageRowsFor(ROW_COUNT) : -listNav.pageRowsFor(ROW_COUNT),
-        ROW_COUNT);
-    topIndex = listNav.top;
-    requestUpdate();
-    return;
-  }
   const auto move = [this](int next) {
-    if (!showSelection) {
-      showSelection = true;
-      listNav.selected = selection;
-      listNav.top = topIndex;
-      listNav.follow(ROW_COUNT);
-      topIndex = listNav.top;
-      requestUpdate();
-      return;
-    }
     selection = next;
     listNav.selected = selection;
     listNav.top = topIndex;
@@ -201,7 +160,7 @@ void LibrarySettingsActivity::buildScreen(UiApp::ScreenType& screen) {
   props.rowProvider = &LibrarySettingsActivity::provideRow;
   props.rowProviderCtx = this;
   props.count = ROW_COUNT;
-  props.selectedIndex = showSelection ? selection : -1;
+  props.selectedIndex = selection;
   props.action = ACTION_ROW;
   props.inputMask = fui::InputTouch;
   props.rowHeight = 44;
@@ -213,7 +172,7 @@ void LibrarySettingsActivity::buildScreen(UiApp::ScreenType& screen) {
   props.rowStyles.selected.background = fui::Paint::dither(fui::Color::LightGray);
   props.rowStyles.selected.foreground = fui::Paint::solid(fui::Color::Black);
   props.rowStyles.active = props.rowStyles.selected;
-  listNav.selected = showSelection ? selection : -1;
+  listNav.selected = selection;
   listNav.top = topIndex;
   listNav.syncToProps(screen.body(), props.rowHeight, props.rowGap, ROW_COUNT, props);
   topIndex = listNav.top;
@@ -221,19 +180,14 @@ void LibrarySettingsActivity::buildScreen(UiApp::ScreenType& screen) {
 }
 
 void LibrarySettingsActivity::render(RenderLock&&) {
-  uiReady = false;
   for (int pass = 0; pass < 8; ++pass) {
     renderer.clearScreen();
     const auto header = TouchHeaderBackButton::headerRect(renderer, mappedInput);
-    if (mappedInput.hasTouchHardware())
-      TouchHeaderBackButton::draw(renderer, uiTarget, header, tr(STR_LIBRARY_SETTINGS), false);
-    else
-      GUI.drawHeader(renderer, header, tr(STR_LIBRARY_SETTINGS));
+    GUI.drawHeader(renderer, header, tr(STR_LIBRARY_SETTINGS));
     renderUiApp(app, uiTarget);
     topIndex = listNav.top;
     if (!listNav.consumeRebuildNeeded()) break;
   }
-  uiReady = true;
   const auto labels = mappedInput.mapLabels(mappedInput.withBackArrow(tr(STR_BACK)), tr(STR_SELECT), nullptr, nullptr);
   GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
   renderer.displayBuffer();

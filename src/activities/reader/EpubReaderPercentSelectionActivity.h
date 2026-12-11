@@ -28,14 +28,12 @@ class EpubReaderPercentSelectionActivity final : public Activity {
   bool allowPowerAsConfirmInReaderMode() const override { return true; }
 
  private:
-  // FreeInkApp hosts the 4x3 numeric keypad (touch always; non-touch once the user
-  // holds Confirm to enter it) and its backspace icon. The shared CrossInk back
+  // FreeInkApp hosts the 4x3 numeric keypad (once the user holds Confirm to
+  // enter it) and its backspace icon. The shared CrossInk back
   // header stays separate. 12 grid keys + 1 backspace, one spare slot; 2 handlers.
   using UiApp = freeink::ui::FreeInkApp<14, 2>;
 
   static void percentScreen(UiApp::ScreenType& screen, void* user);
-  static void onKeypadKeyEvent(const freeink::ui::ActionEvent& event, void* user);
-  static void onKeypadBackspaceEvent(const freeink::ui::ActionEvent& event, void* user);
   void buildPercentScreen(UiApp::ScreenType& screen);
   void buildKeypadScreen(UiApp::ScreenType& screen, char* line, size_t lineSize);
   void cancel();
@@ -52,9 +50,6 @@ class EpubReaderPercentSelectionActivity final : public Activity {
 
   freeink::ui::GfxRendererTarget uiTarget;  // must precede `app`: the app holds a reference to it
   UiApp app;
-  // render() rebuilds the app's interaction table; loop() only routes touch
-  // snapshots against it while this is true (the two run on different tasks).
-  std::atomic<bool> uiReady{false};
 
   // Change the current value by a delta (page count, or centipercent) and wrap within bounds.
   void adjustValue(int delta);
@@ -62,8 +57,8 @@ class EpubReaderPercentSelectionActivity final : public Activity {
   // to the actual delta for the current mode's storage unit.
   int deltaForDisplayStep(int displaySteps) const;
 
-  // Numeric keypad entry, alongside the slider. Touch always shows the keypad;
-  // non-touch defaults to the slider and enters keypad entry via long-press Confirm.
+  // Numeric keypad entry, alongside the slider. The screen starts on the slider
+  // and enters keypad entry via long-press Confirm.
   bool isKeypadVisible() const;
   void enterKeypad();
   void exitKeypad();

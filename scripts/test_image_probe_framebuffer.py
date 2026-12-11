@@ -178,7 +178,7 @@ struct EpubReaderActivity : Activity {
     ++handoffs; dictionaryReusesPage = child->reuse; dictionaryWordHoldAction = child->wordHoldAction;
   }
   SNAPSHOT_METHOD
-  void openWordSelect(bool, int, int, bool);
+  void openWordSelect(bool);
   void onInputLockChanged(bool);
   void restoreStalePageBufferForInputLock();
   void requestUpdate() { ++updates; }
@@ -219,7 +219,7 @@ int main() {
   assert(reader.renderer.frameBuffer[0] == 0x99);  // Error frame, never a white base.
   SETTINGS.wordHoldAction = 2;
   readerSettingsFixture.wordHoldAction = CrossPointSettings::WORD_HOLD_USE_GLOBAL;
-  reader.openWordSelect(true, 0, 0, false);
+  reader.openWordSelect(true);
   assert(reader.handoffs == 1 && !reader.dictionaryReusesPage);
   assert(reader.dictionaryWordHoldAction == SETTINGS.wordHoldAction);
   activityManager.active = false;
@@ -229,7 +229,7 @@ int main() {
   reader.onInputLockChanged(true);
   assert(reader.syncRenders == 1 && !reader.pageBufferStale);
   readerSettingsFixture.wordHoldAction = 1;
-  reader.openWordSelect(true, 0, 0, false);
+  reader.openWordSelect(true);
   assert(reader.handoffs == 2 && reader.dictionaryReusesPage);
   assert(reader.dictionaryWordHoldAction == readerSettingsFixture.wordHoldAction);
   for (bool rejected : {false, true}) {

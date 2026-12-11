@@ -10,7 +10,7 @@
 
 class GfxRenderer;
 
-// Screen-lifetime thumbnail decoding and PSRAM region snapshots.
+// Screen-lifetime thumbnail decoding. Region snapshots need PSRAM, so the X3 renders covers uncached.
 class HomeCoverCache {
  public:
   static constexpr size_t MAX_COVERS = 7;

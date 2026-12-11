@@ -20,12 +20,9 @@ class ControlsOptionsActivity final : public Activity {
   int settingsCount = 0;
   std::vector<SettingInfo> settings;
   std::vector<SettingInfo> powerSettings;
-  std::vector<SettingInfo> homeButtonSettings;
   std::vector<SettingInfo> frontButtonSettings;
   std::vector<SettingInfo> sideButtonSettings;
   std::vector<SettingInfo> tapsGesturesSettings;
-  std::vector<SettingInfo> twoFingerSwipeSettings;
-  std::vector<SettingInfo> edgeGestureSettings;
   const std::vector<SettingInfo>* currentSettings = nullptr;
   SettingAction activeSubmenu = SettingAction::None;
   SettingAction parentSubmenu = SettingAction::None;
@@ -36,7 +33,6 @@ class ControlsOptionsActivity final : public Activity {
   static constexpr freeink::ui::ActionId ACTION_ROW = 1;
   freeink::ui::GfxRendererTarget uiTarget;  // Must precede app: the app holds a reference to it.
   UiApp app;
-  std::atomic<bool> uiReady{false};
   int visibleRows = 1;
   int topIndex = 0;
 
@@ -52,7 +48,6 @@ class ControlsOptionsActivity final : public Activity {
   bool currentSettingStepsInPlace() const;
   void stepCurrentSetting(int direction);
   static void optionsScreen(UiApp::ScreenType& screen, void* user);
-  static void onRowEvent(const freeink::ui::ActionEvent& event, void* user);
   void buildOptionsScreen(UiApp::ScreenType& screen);
 
  public:
@@ -65,5 +60,4 @@ class ControlsOptionsActivity final : public Activity {
   void loop() override;
   void render(RenderLock&&) override;
   bool allowPowerAsConfirmInReaderMode() const override { return true; }
-  bool allowGlobalHomeGesture() const override { return false; }
 };

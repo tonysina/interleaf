@@ -3,7 +3,6 @@
 #include <ContentProtection.h>
 #include <Memory.h>
 #include <Print.h>
-#include <ZipDirectoryCache.h>
 
 #include <array>
 #include <cstdint>
@@ -113,7 +112,6 @@ class Epub {
   uint32_t totalReferencePages = 0;
   bool referencePagesUseCharacters = false;
   bool xLocationsLoaded = false;
-  mutable ZipDirectoryCache zipDirectoryCache;
   OpenFailure lastLoadFailure = OpenFailure::None;
   bool sourceSpineMapDeclared = false;
   enum class CssParseStatus : uint8_t {
@@ -217,8 +215,6 @@ class Epub {
   // Publisher-font access also reverses declared Adobe font obfuscation.
   bool readFontContentsToStream(const std::string& itemHref, Print& out, size_t chunkSize) const;
   bool extractItemToFile(const std::string& itemHref, const std::string& destPath, size_t chunkSize = 4096) const;
-  // Transient image source, PSRAM only; an empty result uses the SD fallback.
-  HeapByteBuffer readItemToPsram(const std::string& itemHref, size_t& size) const;
   bool getItemSize(const std::string& itemHref, size_t* size) const;
   struct ItemIdentity {
     uint32_t crc32 = 0;

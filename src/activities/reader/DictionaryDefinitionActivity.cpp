@@ -41,7 +41,6 @@ Rect dictionaryHeaderRect(const GfxRenderer& renderer, const int contentX, const
 
 static constexpr char kBullet[] = "- ";
 static constexpr const char kEtymologyTreeMarker[] = "Etymology tree";
-static constexpr int kDictionarySwitchTouchHeight = 56;
 
 class DictionaryDefinitionActivity;
 
@@ -1259,11 +1258,8 @@ void DictionaryDefinitionActivity::loop() {
   const bool powerReleased = mappedInput.wasReleased(MappedInputManager::Button::Power);
   const bool powerPrevious = powerReleased && powerAction == CrossPointSettings::PREVIOUS_PAGE;
   const bool powerNext = powerReleased && powerAction == CrossPointSettings::PAGE_TURN;
-  const auto swipe = mappedInput.wasSwipe();
-  const bool prevPage = powerPrevious || DictUtils::dictionaryPageButtonTriggered(mappedInput, true) ||
-                        swipe == MappedInputManager::SwipeDir::Down;
-  const bool nextPage = powerNext || DictUtils::dictionaryPageButtonTriggered(mappedInput, false) ||
-                        swipe == MappedInputManager::SwipeDir::Up;
+  const bool prevPage = powerPrevious || DictUtils::dictionaryPageButtonTriggered(mappedInput, true);
+  const bool nextPage = powerNext || DictUtils::dictionaryPageButtonTriggered(mappedInput, false);
 
   if (prevPage && currentPage > 0) {
     currentPage--;

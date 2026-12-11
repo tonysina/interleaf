@@ -98,7 +98,7 @@ bool ExternalSorter::begin(const SortConfig& sortConfig, const uint16_t expected
   config = sortConfig;
   failed = false;
   const uint16_t wanted = expected == 0 ? 1 : expected;
-  const uint16_t limit = testRunCapacity != 0 ? testRunCapacity : psramHeapAvailable() ? wanted : SORT_RUN_ENTRIES;
+  const uint16_t limit = testRunCapacity != 0 ? testRunCapacity : SORT_RUN_ENTRIES;
   capacity = std::min(wanted, limit);
   while (!buffer.allocate(capacity)) {
     if (capacity <= SORT_MIN_RUN_ENTRIES) {

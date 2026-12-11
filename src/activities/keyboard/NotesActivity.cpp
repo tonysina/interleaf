@@ -822,11 +822,7 @@ void NotesActivity::drawChrome() {
     std::snprintf(selectedTitle, sizeof(selectedTitle), tr(STR_NOTES_SELECTED_FORMAT), tickedCount());
     title = selectedTitle;
   }
-  if (mappedInput.hasTouchHardware()) {
-    TouchHeaderBackButton::drawCompact(renderer, title);
-  } else {
-    CompactHeader::drawTitle(renderer, title);
-  }
+  CompactHeader::drawTitle(renderer, title);
 }
 
 void NotesActivity::drawFooter() {

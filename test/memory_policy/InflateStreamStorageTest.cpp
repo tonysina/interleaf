@@ -67,7 +67,7 @@ TEST_F(InflateStreamStorageTest, StreamingAndOneShotExactOutput) {
     for (bool chunks : {false, true}) {
       InflateStream stream;
       ASSERT_TRUE(stream.init(streaming));
-      EXPECT_EQ(stream.windowPool(), streaming ? MemoryPool::Psram : MemoryPool::None);
+      EXPECT_EQ(stream.windowPool(), streaming ? MemoryPool::Internal : MemoryPool::None);
       decode(stream, chunks);
       ASSERT_TRUE(stream.init(streaming));
       decode(stream, !chunks);
@@ -91,25 +91,6 @@ TEST_F(InflateStreamStorageTest, LoanAndOccupiedLoan) {
   first.deinit();
   second.deinit();
   EXPECT_TRUE(buildscratch::available(scratch.size()));
-}
-TEST_F(InflateStreamStorageTest, ExternalFailureAllowsOnlyAdmittedInternalFallback) {
-  InflateStream stream;
-  fakeheap::external.fail = 1;
-  ASSERT_TRUE(stream.init(true));
-  EXPECT_EQ(stream.windowPool(), MemoryPool::Internal);
-  decode(stream, true);
-  stream.deinit();
-  fakeheap::external.fail = 1;
-  fakeheap::internal.free = InflateStream::requiredStorageSize(true);  // no reserve
-  EXPECT_FALSE(stream.init(true));
-  EXPECT_TRUE(fakeheap::live.empty());
-  size_t n = 10;
-  uint8_t out[10];
-  EXPECT_EQ(stream.readAtMost(out, 10, &n), InflateStream::Status::Error);
-  fakeheap::reset(false);
-  ASSERT_TRUE(stream.init(true));
-  EXPECT_EQ(stream.windowPool(), MemoryPool::Internal);
-  decode(stream, false);
 }
 TEST_F(InflateStreamStorageTest, StateFailureAndC3WindowFailureCleanUpImmediately) {
   InflateStream stream;

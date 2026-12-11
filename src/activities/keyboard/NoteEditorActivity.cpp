@@ -737,11 +737,7 @@ void NoteEditorActivity::render(RenderLock&&) {
     } else {
       note::filenameToTitle(filename_.c_str(), headerTitle, sizeof(headerTitle));
     }
-    if (mappedInput.hasTouchHardware()) {
-      TouchHeaderBackButton::draw(renderer, header, headerTitle, false);
-    } else {
-      GUI.drawHeader(renderer, header, headerTitle);
-    }
+    GUI.drawHeader(renderer, header, headerTitle);
   }
 
   // Status line at the bottom, in black: it shows whether the note is saved. Focus mode shows only what

@@ -6,10 +6,6 @@
 
 #include <cstdint>
 
-#if defined(CROSSINK_LANGUAGE_BACKEND_PSRAM)
-#include <Memory.h>
-#endif
-
 class I18n {
  public:
   static I18n& getInstance();
@@ -81,8 +77,8 @@ class I18n {
   static const char* sourceContract();
   static const char* keysetContract();
   static bool supportedDownload(const char* code);
-  // Diagnostic only: compares identical bytes in embedded flash, mapped flash,
-  // and (where available) PSRAM. No backend switch or timing on the hot path.
+  // Diagnostic only: compares identical bytes in embedded flash and mapped
+  // flash. No backend switch or timing on the hot path.
   void benchmark() const;
 
  private:
@@ -93,9 +89,6 @@ class I18n {
   AssetCacheStorage::Mapping mapping_;
   language_cache::Metadata active_;
   const uint8_t* activeData_ = nullptr;
-#if defined(CROSSINK_LANGUAGE_BACKEND_PSRAM)
-  HeapByteBuffer psram_;  // Diagnostic backend only; normal firmware keeps mapped flash.
-#endif
   uint64_t generation_ = 0;
   int slot_ = -1;
   bool begun_ = false;

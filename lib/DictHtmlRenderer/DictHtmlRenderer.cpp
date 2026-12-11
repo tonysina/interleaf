@@ -191,6 +191,7 @@ void DictHtmlRenderer::reset() {
   normalizedHtml_.clear();
   discardTagUntilClose_ = false;
   tagStack.clear();
+  ignoredDepth = 0;
   parseError = false;
   fmt = FormatState{};
   newlinePending = false;
@@ -288,6 +289,10 @@ void DictHtmlRenderer::flushPending() { pushSpan(); }
 void XMLCALL DictHtmlRenderer::onStart(void* ud, const XML_Char* name, const XML_Char** atts) {
   auto* self = static_cast<DictHtmlRenderer*>(ud);
   if (self->parseError) return;
+  if (self->tagStack.size() >= MAX_TAG_DEPTH) {
+    ++self->ignoredDepth;
+    return;
+  }
 
   TagAction action = classify(name);
 
@@ -406,6 +411,10 @@ void XMLCALL DictHtmlRenderer::onEnd(void* ud, const XML_Char* name) {
   (void)name;
   auto* self = static_cast<DictHtmlRenderer*>(ud);
   if (self->parseError) return;
+  if (self->ignoredDepth > 0) {
+    --self->ignoredDepth;
+    return;
+  }
   if (self->tagStack.empty()) return;
 
   StackEntry& entry = self->tagStack.back();

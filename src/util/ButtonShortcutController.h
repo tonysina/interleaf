@@ -33,9 +33,7 @@ class ButtonShortcutController {
     FileBrowser = 22,
     CreateClipping = 23,
     LookupWord = 24,
-    ToggleHomeButton = 25,
     QuickActions = 26,
-    ToggleFrontlight = 27,
     ToggleTouchscreen = 28,
     PreviousPage = 29,
     NearbyPositionSync = 30,
@@ -47,7 +45,7 @@ class ButtonShortcutController {
     TogglePageTurnGestures = 36,
   };
 
-  enum class Event : uint8_t { None, QuickLockChanged, Screenshot, PageTurn, ConfiguredAction, TouchscreenEscapeHatch };
+  enum class Event : uint8_t { None, QuickLockChanged, Screenshot, PageTurn, ConfiguredAction };
 
   struct Result {
     Event event = Event::None;
@@ -93,14 +91,14 @@ class ButtonShortcutController {
     return blockAction ? Result{Event::None, true} : Result{Event::Screenshot, true};
   }
 
-  Result updateUpDown(uint32_t nowMs, bool upPressed, bool downPressed, ChordAction action, bool touchscreenEscapeHatch,
+  Result updateUpDown(uint32_t nowMs, bool upPressed, bool downPressed, ChordAction action,
                       bool modalOwnsInput = false) {
     if (upDownChordActive_) {
       if (!upPressed && !downPressed) upDownChordActive_ = false;
       return {Event::None, true};
     }
 
-    if (!upPressed || !downPressed || (!modalOwnsInput && !touchscreenEscapeHatch && action == ChordAction::Disabled)) {
+    if (!upPressed || !downPressed || (!modalOwnsInput && action == ChordAction::Disabled)) {
       // An idle Up + Down controller must not preempt the reader's permitted
       // Quick Lock unlock trigger (for example, long-press Menu or Back).
       // Locked input is consumed by the main Quick Lock path after it has
@@ -113,7 +111,6 @@ class ButtonShortcutController {
     if (quickLockState_.isLocked() && !canRunChordWhileQuickLocked(action, QuickLockTrigger::UpDown)) {
       return {Event::None, true};
     }
-    if (touchscreenEscapeHatch) return {Event::TouchscreenEscapeHatch, true};
     return dispatchChord(nowMs, action, QuickLockTrigger::UpDown);
   }
 

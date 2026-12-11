@@ -34,7 +34,6 @@ class EpubReaderFootnotesActivity final : public Activity {
   using UiApp = freeink::ui::FreeInkApp<20, 4>;
   freeink::ui::GfxRendererTarget uiTarget;
   UiApp app;
-  std::atomic<bool> uiReady{false};
   int visibleRows = 1;
   int topIndex = 0;
   bool ignoreInitialBackRelease = false;
@@ -42,7 +41,6 @@ class EpubReaderFootnotesActivity final : public Activity {
   bool ignoreInitialPowerRelease = false;
 
   static void listScreen(UiApp::ScreenType& screen, void* user);
-  static void onRowEvent(const freeink::ui::ActionEvent& event, void* user);
   void buildListScreen(UiApp::ScreenType& screen);
   void selectFootnote();
 };

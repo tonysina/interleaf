@@ -4,15 +4,10 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
   set(REPO_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../..")
   enable_testing()
 endif()
-foreach(target AssetCacheStorageTest AssetCacheNoPsramTest)
-  add_executable(${target} AssetCacheStorageTest.cpp
-    ${REPO_ROOT}/lib/AssetCacheStorage/AssetCacheStorage.cpp
-    ${REPO_ROOT}/lib/HalFlashPartition/HalFlashPartition.cpp)
-  target_include_directories(${target} PRIVATE stubs ${REPO_ROOT}/test/language_cache/stubs
-    ${REPO_ROOT}/lib/AssetCacheStorage ${REPO_ROOT}/lib/HalFlashPartition)
-  target_compile_definitions(${target} PRIVATE SIMULATOR)
-  target_compile_features(${target} PRIVATE cxx_std_20)
-  target_compile_options(${target} PRIVATE -Wall -Wextra -Werror -UNDEBUG)
-  add_test(NAME ${target} COMMAND ${target})
-endforeach()
-target_compile_definitions(AssetCacheStorageTest PRIVATE CROSSINK_ASSET_CACHE_TEST_PSRAM)
+add_executable(AssetCacheNoPsramTest AssetCacheStorageTest.cpp ${REPO_ROOT}/lib/HalFlashPartition/HalFlashPartition.cpp)
+target_include_directories(AssetCacheNoPsramTest PRIVATE ${REPO_ROOT}/test/language_cache/stubs
+  ${REPO_ROOT}/lib/AssetCacheStorage ${REPO_ROOT}/lib/HalFlashPartition)
+target_compile_definitions(AssetCacheNoPsramTest PRIVATE SIMULATOR)
+target_compile_features(AssetCacheNoPsramTest PRIVATE cxx_std_20)
+target_compile_options(AssetCacheNoPsramTest PRIVATE -Wall -Wextra -Werror -UNDEBUG)
+add_test(NAME AssetCacheNoPsramTest COMMAND AssetCacheNoPsramTest)

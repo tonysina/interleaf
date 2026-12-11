@@ -39,11 +39,6 @@ class HomeActivity final : public Activity {
   bool gridHasContinueReading = false;
   int selectorIndex = 0;
   int lastCarouselBookIndex = 0;  // remembered position when leaving carousel row
-  int carouselCoverTouchDownIndex = -1;
-  bool carouselCoverTouchDownWasSelected = false;
-  // Touch menus use a momentary pressed state. Keep it separate from the
-  // keyboard selection so a returned Home screen cannot retain an icon tint.
-  int carouselMenuTouchDownIndex = -1;
   bool recentsLoading = false;
   bool recentsLoaded = false;
   // Silent restarts keep the panel's previous frame. The first Home paint may
@@ -90,11 +85,6 @@ class HomeActivity final : public Activity {
   bool carouselFramesReady = false;
   bool carouselFramesInverted = false;
   bool carouselWarmupPending = false;
-  ScreenInsets insetsBeforeFrontlightPanel;
-  uint8_t themeBeforeFrontlightPanel = 0;
-  uint8_t scaleBeforeFrontlightPanel = 0;
-  uint32_t filenameFontBeforeFrontlightPanel = 0;
-  uint8_t statusSizeBeforeFrontlightPanel = 0;
 
   std::vector<RecentBook> recentBooks;
   const HomeMenuItem initialMenuItem;
@@ -155,7 +145,4 @@ class HomeActivity final : public Activity {
   bool handleShortcutAction(CrossPointSettings::SHORT_PWRBTN action) override;
   std::string getCurrentBookPath() const override;
   std::string getCurrentBookTitle() const override;
-  std::unique_ptr<Activity> createFrontlightReadingStatsActivity() override;
-  void onFrontlightPanelOpened() override;
-  void onFrontlightPanelClosed() override;
 };

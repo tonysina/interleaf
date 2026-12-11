@@ -3,6 +3,7 @@
 #include <HalStorage.h>
 #include <Logging.h>
 #include <Memory.h>
+#include <OwnedFileSwap.h>
 #include <Utf8.h>
 
 #include <algorithm>
@@ -166,44 +167,40 @@ std::string Dictionary::readDictPath(const char* cachePath) {
   return readConfiguredDictPath(cachePath);
 }
 
+namespace {
+// dictionary.bin holds one folder path. A corrupt or wrong file can be any size, so anything
+// outside 1..255 bytes reads as "not set" instead of a huge allocation.
+std::string readDictBin(const char* binPath) {
+  // dictionary.bin is saved with OwnedFileSwap; finish an interrupted save first.
+  if (!OwnedFileSwap::recover(binPath)) return "";
+  HalFile f;
+  if (!Storage.openFileForRead("DICT", binPath, f)) return "";
+  const size_t sz = f.fileSize();
+  if (sz == 0 || sz > 255) {
+    if (sz > 255) LOG_ERR("DICT", "Ignoring %s: %u bytes", binPath, static_cast<unsigned>(sz));
+    f.close();
+    return "";
+  }
+  char buf[255];
+  const int n = f.read(buf, sz);
+  f.close();
+  return n > 0 ? std::string(buf, static_cast<size_t>(n)) : "";
+}
+}  // namespace
+
 std::string Dictionary::readConfiguredDictPath(const char* cachePath) {
   char binPath[128];
 
   // Try per-book dictionary.bin first when cachePath is provided.
   if (cachePath && cachePath[0] != '\0') {
     snprintf(binPath, sizeof(binPath), "%s/%s", cachePath, DICT_BIN);
-    HalFile f;
-    if (Storage.openFileForRead("DICT", binPath, f)) {
-      const int sz = static_cast<int>(f.fileSize());
-      if (sz > 0) {
-        std::string result(sz, '\0');
-        const int n = f.read(&result[0], sz);
-        f.close();
-        if (n > 0) {
-          result.resize(static_cast<size_t>(n));
-          return result;
-        }
-      } else {
-        f.close();
-      }
-    }
+    std::string result = readDictBin(binPath);
+    if (!result.empty()) return result;
     // Per-book file absent or empty ("Use Global") — fall through to global.
   }
 
   snprintf(binPath, sizeof(binPath), "%s/%s", GLOBAL_DICT_DIR, DICT_BIN);
-  HalFile f;
-  if (!Storage.openFileForRead("DICT", binPath, f)) return "";
-  const int sz = static_cast<int>(f.fileSize());
-  if (sz <= 0) {
-    f.close();
-    return "";
-  }
-  std::string result(sz, '\0');
-  const int n = f.read(&result[0], sz);
-  f.close();
-  if (n <= 0) return "";
-  result.resize(static_cast<size_t>(n));
-  return result;
+  return readDictBin(binPath);
 }
 
 void Dictionary::setLookupDictPathOverride(const char* folderPath) {
@@ -797,21 +794,6 @@ bool DictionaryDefinitionSource::open(const DictLocation& location) {
   return true;
 }
 
-std::string Dictionary::readDefinition(const std::string& path, uint32_t offset, uint32_t size) {
-  HalFile dict;
-  if (!Storage.openFileForRead("DICT", path.c_str(), dict)) return "";
-
-  dict.seekSet(offset);
-
-  std::string def(size, '\0');
-  int bytesRead = dict.read(reinterpret_cast<uint8_t*>(&def[0]), size);
-  dict.close();
-
-  if (bytesRead < 0) return "";
-  if (static_cast<uint32_t>(bytesRead) < size) def.resize(bytesRead);
-  return def;
-}
-
 DictDefinitionSlice Dictionary::resolveDefinitionSlice(const DictLocation& location, const DictInfo& info,
                                                        const DictionaryDefinitionSource& source) {
   DictDefinitionSlice slice;
@@ -1100,17 +1082,6 @@ DictLocation Dictionary::locateWithStemVariantsIn(const std::string& folderPath,
 // ---------------------------------------------------------------------------
 // Lookup (convenience wrapper — locate + read into string)
 // ---------------------------------------------------------------------------
-
-std::string Dictionary::lookup(const std::string& word, const DictLookupCallbacks& cbs, const char* cachePath) {
-  auto loc = locate(word, cbs, cachePath);
-  if (!loc.found) return "";
-  const DictInfo info = readInfo(loc.folderPath.c_str());
-  DictionaryDefinitionSource source;
-  if (!source.open(loc)) return "";
-  const DictDefinitionSlice slice = resolveDefinitionSlice(loc, info, source);
-  if (!slice.found) return "";
-  return readDefinition(source.path(), slice.offset, slice.size);
-}
 
 // ---------------------------------------------------------------------------
 // Alternate-form lookup (.syn)

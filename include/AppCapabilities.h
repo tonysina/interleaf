@@ -1,28 +1,10 @@
 #pragma once
 
-// The app deliberately has a build-time touch capability, separate from a
-// runtime probe. Button-only images must not retain the touch UI merely because
-// the shared source tree also builds for Sticky.
-
-#ifndef CROSSINK_APP_CAP_USB_DRIVE
-#error "Define CROSSINK_APP_CAP_USB_DRIVE as 0 or 1 in the PlatformIO environment"
-#endif
-
-#if CROSSINK_APP_CAP_USB_DRIVE != 0 && CROSSINK_APP_CAP_USB_DRIVE != 1
-#error "CROSSINK_APP_CAP_USB_DRIVE must be 0 or 1"
-#endif
-
-// Native simulator BoardConfig deliberately has no FREEINK_CAP_TOUCH macro.
-// Firmware builds must keep the app and SDK capability selections in lockstep.
+// The X3 is button-only. Firmware builds must keep the SDK board selection in
+// lockstep: a touch-capable board config would need the removed touch UI.
 #if !defined(SIMULATOR)
 #include <BoardConfig.h>
-#if CROSSINK_APP_CAP_TOUCH != FREEINK_CAP_TOUCH
-#error "CROSSINK_APP_CAP_TOUCH must match FREEINK_CAP_TOUCH"
-#endif
-#if CROSSINK_APP_CAP_USB_DRIVE != FREEINK_CAP_USB_MSC
-#error "CROSSINK_APP_CAP_USB_DRIVE must match FREEINK_CAP_USB_MSC"
+#if FREEINK_CAP_TOUCH
+#error "InterLeaf supports only the button-only X3 board (FREEINK_CAP_TOUCH must be 0)"
 #endif
 #endif
-
-// Every button-only reader uses the full-screen menu and its bounded sample preview.
-#define CROSSINK_APP_READER_SAMPLE_PREVIEW (!CROSSINK_APP_CAP_TOUCH)

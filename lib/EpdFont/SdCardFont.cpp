@@ -201,13 +201,7 @@ bool canStageInternalMiniBitmap(const size_t bytes) {
 HeapByteBuffer allocateMiniBitmap(const uint32_t needed, const bool preserveInternalReserve) {
   const size_t bytes = needed > 0 ? needed : 1;
   HeapByteBuffer bitmap;
-  if (psramHeapAvailable()) {
-    if (MemoryBudget::canAllocatePsram(bytes)) bitmap = makePsramByteBufferNoThrow(bytes);
-    if (!bitmap && MemoryBudget::canAllocateInternal(bytes, MemoryBudget::EPUB_FONT_INTERNAL_RESERVE,
-                                                     MINI_RETAIN_MIN_MAX_ALLOC_HEAP)) {
-      bitmap = makeInternalByteBufferNoThrow(bytes);
-    }
-  } else if (!preserveInternalReserve || canStageInternalMiniBitmap(bytes)) {
+  if (!preserveInternalReserve || canStageInternalMiniBitmap(bytes)) {
     bitmap = makeDefaultByteBufferNoThrow(bytes);
   }
   return bitmap;
@@ -1369,19 +1363,13 @@ void SdCardFont::prepareContentBitmaps() {
   contentBitmapsAttempted_ = true;
   if (!contentBitmapBytes_) return;
   const size_t idealBytes = size_t(std::min(contentBitmapBytes_, CONTENT_BITMAP_SLOT_MAX)) * CONTENT_METRICS_CACHE_SIZE;
-  size_t bytes = idealBytes;
-  if (psramHeapAvailable()) {
-    if (!MemoryBudget::canAllocatePsram(bytes)) return;
-    contentBitmaps_ = makePsramByteBufferNoThrow(bytes);
-  } else {
-    bytes = std::min<size_t>(idealBytes, contentBitmapInternalLimit_);
-    if (!bytes || !MemoryBudget::canAllocateInternal(bytes, MemoryBudget::EPUB_FONT_INTERNAL_RESERVE,
-                                                     MINI_RETAIN_MIN_MAX_ALLOC_HEAP + bytes))
-      return;
-    contentBitmaps_ = makeInternalByteBufferNoThrow(bytes);
-  }
-  // One font-lifetime buffer: up to 8KB inside the C3 resident ceiling, or
-  // 64KB of PSRAM. Too large for stack; reused across pages and gray passes.
+  const size_t bytes = std::min<size_t>(idealBytes, contentBitmapInternalLimit_);
+  if (!bytes || !MemoryBudget::canAllocateInternal(bytes, MemoryBudget::EPUB_FONT_INTERNAL_RESERVE,
+                                                   MINI_RETAIN_MIN_MAX_ALLOC_HEAP + bytes))
+    return;
+  // One font-lifetime buffer: up to 8KB inside the C3 resident ceiling. Too
+  // large for stack; reused across pages and gray passes.
+  contentBitmaps_ = makeInternalByteBufferNoThrow(bytes);
   if (!contentBitmaps_) {
     LOG_ERR("SDCF", "Cannot allocate content bitmap cache (%zu bytes); streaming glyphs", bytes);
     return;
@@ -1611,7 +1599,6 @@ int SdCardFont::failPrewarm(const int missed) {
 int SdCardFont::prewarmStyle(uint8_t styleIdx, const uint32_t* codepoints, uint32_t cpCount, bool metadataOnly,
                              const bool includeKerning, bool pageOnlyUnderPressure) {
   auto& s = styles_[styleIdx];
-  const bool internalOnly = !psramHeapAvailable();
   const uint32_t* const requestedCodepoints = codepoints;
   const uint32_t requestedCount = cpCount;
   const bool requestedMetadataOnly = metadataOnly;
@@ -1679,7 +1666,7 @@ int SdCardFont::prewarmStyle(uint8_t styleIdx, const uint32_t* codepoints, uint3
   const bool hasResidentMini = s.miniGlyphCount > 0 && s.miniIntervalCount > 0;
   // A staged replacement cannot even clear the existing metadata floor in
   // this case. Skip the union altogether rather than cold-building a larger set.
-  if (internalOnly && !metadataOnly && hasResidentMini &&
+  if (!metadataOnly && hasResidentMini &&
       (ESP.getFreeHeap() < MINI_RETAIN_MIN_FREE_HEAP || ESP.getMaxAllocHeap() < MINI_RETAIN_MIN_MAX_ALLOC_HEAP)) {
     pageOnlyUnderPressure = true;
     freeStyleMiniData(s);
@@ -1769,7 +1756,7 @@ int SdCardFont::prewarmStyle(uint8_t styleIdx, const uint32_t* codepoints, uint3
   const uint32_t stagedBytes = validCount * (sizeof(EpdGlyph) + sizeof(EpdUnicodeInterval));
   if (incremental && (ESP.getFreeHeap() < stagedBytes + MINI_RETAIN_MIN_FREE_HEAP ||
                       ESP.getMaxAllocHeap() < MINI_RETAIN_MIN_MAX_ALLOC_HEAP)) {
-    if (internalOnly && !metadataOnly) {
+    if (!metadataOnly) {
       mappings.reset();
       unionCps.reset();
       freeStyleMiniData(s);
@@ -1898,7 +1885,7 @@ int SdCardFont::prewarmStyle(uint8_t styleIdx, const uint32_t* codepoints, uint3
         // A temporary replacement retains the old pixels until I/O succeeds.
         // The live old buffer is included in the allocator's free-space snapshot;
         // require the font reserve before admitting this extra payload.
-        if (internalOnly && !canStageInternalMiniBitmap(totalBitmapSize)) {
+        if (!canStageInternalMiniBitmap(totalBitmapSize)) {
           // The exact bitmap length is only known after reading glyph metadata.
           // Reclaim the old mini and all union scratch before one page-only
           // attempt; shaping and persistent layout advances are independent.
@@ -1945,17 +1932,6 @@ int SdCardFont::prewarmStyle(uint8_t styleIdx, const uint32_t* codepoints, uint3
     std::sort(readOrder.get(), readOrder.get() + readCount,
               [&](uint32_t a, uint32_t b) { return glyphs[a].dataOffset < glyphs[b].dataOffset; });
 
-#if defined(CROSSINK_MEMORY_TEST)
-    // Borrow PSRAM only for this prewarm, with the usual font headroom.
-    // Missing PSRAM or a failed admission preserves the one-glyph path.
-    constexpr size_t BITMAP_BATCH_BYTES = 16 * 1024;
-    constexpr size_t BITMAP_BATCH_MAX_GAP = 1024;
-    const auto batch = readCount > 1 && MemoryBudget::canAllocatePsram(BITMAP_BATCH_BYTES)
-                           ? makePsramByteBufferNoThrow(BITMAP_BATCH_BYTES)
-                           : HeapByteBuffer{};
-    uint32_t batchStart = 0;
-    uint64_t batchEnd = 0;
-#endif
     uint32_t miniBitmapOffset = incremental ? s.miniBitmapUsed : 0;
     uint32_t lastBitmapEnd = UINT32_MAX;
     for (uint32_t i = 0; i < readCount; i++) {
@@ -1968,51 +1944,18 @@ int SdCardFont::prewarmStyle(uint8_t styleIdx, const uint32_t* codepoints, uint3
       }
 
       uint32_t fileOff = s.bitmapFileOffset + glyph.dataOffset;
-#if defined(CROSSINK_MEMORY_TEST)
-      if (batch && glyph.dataLength <= BITMAP_BATCH_BYTES) {
-        const uint64_t glyphEnd = static_cast<uint64_t>(fileOff) + glyph.dataLength;
-        if (fileOff < batchStart || glyphEnd > batchEnd) {
-          batchStart = fileOff;
-          batchEnd = glyphEnd;
-          for (uint32_t next = i + 1; next < readCount; ++next) {
-            const auto& candidate = glyphs[readOrder[next]];
-            if (!candidate.dataLength) continue;
-            const uint64_t start = static_cast<uint64_t>(s.bitmapFileOffset) + candidate.dataOffset;
-            const uint64_t end = start + candidate.dataLength;
-            if (start > batchEnd + BITMAP_BATCH_MAX_GAP || end - batchStart > BITMAP_BATCH_BYTES) break;
-            batchEnd = std::max(batchEnd, end);
-          }
-          const auto bytes = static_cast<size_t>(batchEnd - batchStart);
-          if (batchStart != lastBitmapEnd) {
-            if (!file.seekSet(batchStart)) {
-              LOG_ERR("SDCF", "Prewarm: failed to seek to bitmap batch (style %u)", styleIdx);
-              return failed();
-            }
-            ++seekCount;
-          }
-          if (file.read(batch.get(), bytes) != static_cast<int>(bytes)) {
-            LOG_ERR("SDCF", "Prewarm: short bitmap batch (style %u)", styleIdx);
-            return failed();
-          }
-          lastBitmapEnd = static_cast<uint32_t>(batchEnd);
-        }
-        memcpy(bitmap + miniBitmapOffset, batch.get() + (fileOff - batchStart), glyph.dataLength);
-      } else
-#endif
-      {
-        if (fileOff != lastBitmapEnd) {
-          if (!file.seekSet(fileOff)) {
-            LOG_ERR("SDCF", "Prewarm: failed to seek to bitmap (style %u)", styleIdx);
-            return failed();
-          }
-          seekCount++;
-        }
-        if (file.read(bitmap + miniBitmapOffset, glyph.dataLength) != static_cast<int>(glyph.dataLength)) {
-          LOG_ERR("SDCF", "Prewarm: short bitmap read (style %u)", styleIdx);
+      if (fileOff != lastBitmapEnd) {
+        if (!file.seekSet(fileOff)) {
+          LOG_ERR("SDCF", "Prewarm: failed to seek to bitmap (style %u)", styleIdx);
           return failed();
         }
-        lastBitmapEnd = fileOff + glyph.dataLength;
+        seekCount++;
       }
+      if (file.read(bitmap + miniBitmapOffset, glyph.dataLength) != static_cast<int>(glyph.dataLength)) {
+        LOG_ERR("SDCF", "Prewarm: short bitmap read (style %u)", styleIdx);
+        return failed();
+      }
+      lastBitmapEnd = fileOff + glyph.dataLength;
 
       glyph.dataOffset = miniBitmapOffset;
       miniBitmapOffset += glyph.dataLength;

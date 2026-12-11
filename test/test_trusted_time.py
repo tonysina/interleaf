@@ -16,6 +16,10 @@ STUBS = {
 #include <sys/time.h>
 inline int simulatedSetTime(const timeval*, const void*) { return 0; }
 #define settimeofday simulatedSetTime
+// note() reads time(): a non-zero fakeNow stands in for an SNTP-set clock.
+inline time_t fakeNow = 0;
+inline time_t simulatedTime(time_t* out) { return fakeNow ? fakeNow : ::time(out); }
+#define time(out) simulatedTime(out)
 using portMUX_TYPE = int;
 #define portMUX_INITIALIZER_UNLOCKED 0
 #define portENTER_CRITICAL(lock) ((void)(lock))
@@ -200,6 +204,34 @@ int main() {
   enabled = false;
   trustedtime::startSync();
   assert(strcmp(getenv("TZ"), "UTC0") == 0);
+
+  // note() on SNTP sync takes the same window as adopt(): one spoofed reply
+  // must not ratchet the floor forever.
+  trustedtime::init();  // installs onTimeSynced as the SNTP callback
+  const int64_t floor = storedFloor;
+  storedFloor = 0;  // no floor yet: only the 2100 range check applies
+  fakeNow = 4102444801;
+  syncCallback(nullptr);
+  assert(storedFloor == 0);
+  storedFloor = floor;
+  fakeNow = floor + 400 * 86400;  // more than a year past the trusted floor
+  syncCallback(nullptr);
+  assert(storedFloor == floor);
+  fakeNow = floor + 3600;  // a real sync still advances it
+  syncCallback(nullptr);
+  assert(storedFloor == floor + 3600);
+
+  // The spoofed time note() refused stays in time(): trustedNow() and adopt()
+  // (deep-sleep wake keeps the clock) must apply the same window to it.
+  fakeNow = 4102444799;  // 2099, inside the range but years past the floor
+  syncCallback(nullptr);
+  assert(storedFloor == floor + 3600);
+  assert(trustedtime::trustedNow() == floor + 3600);
+  trustedtime::adopt(floor + 7200);  // a valid RTC reading
+  assert(storedFloor == floor + 7200);
+  fakeNow = 4102444801;  // past 2100
+  assert(trustedtime::trustedNow() == floor + 7200);
+  fakeNow = 0;
 }
 '''
 

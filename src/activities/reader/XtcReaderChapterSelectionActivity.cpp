@@ -47,24 +47,18 @@ void XtcReaderChapterSelectionActivity::onEnter() {
   }
   ignoreInitialUpRelease = mappedInput.isPhysicalPressed(MappedInputManager::Button::Up);
   ignoreInitialDownRelease = mappedInput.isPhysicalPressed(MappedInputManager::Button::Down);
-  mappedInput.setReaderTouchscreenOverride(true);
   if (!xtc) return;
 
   selectorIndex = findChapterIndexForPage(currentPage);
   topIndex = 0;
   visibleRows = 1;
   initialViewportPending = true;
-  uiReady = false;
   applySharedUiTheme(app, uiTarget);
-  app.on(ACTION_ROW, &XtcReaderChapterSelectionActivity::onRowEvent, this);
   app.setScreen(&XtcReaderChapterSelectionActivity::chapterScreen, this);
   requestUpdate();
 }
 
-void XtcReaderChapterSelectionActivity::onExit() {
-  mappedInput.setReaderTouchscreenOverride(false);
-  Activity::onExit();
-}
+void XtcReaderChapterSelectionActivity::onExit() { Activity::onExit(); }
 
 void XtcReaderChapterSelectionActivity::selectChapter() {
   xtc::ChapterInfo chapter{};
@@ -72,15 +66,6 @@ void XtcReaderChapterSelectionActivity::selectChapter() {
     setResult(PageResult{chapter.startPage});
     finish();
   }
-}
-
-void XtcReaderChapterSelectionActivity::onRowEvent(const fui::ActionEvent& event, void* user) {
-  auto* self = static_cast<XtcReaderChapterSelectionActivity*>(user);
-  const int totalItems = static_cast<int>(self->xtc->getChapterCount());
-  if (event.value < 0 || event.value >= totalItems) return;
-  self->selectorIndex = event.value;
-  self->app.clearTapFlash();
-  self->selectChapter();
 }
 
 void XtcReaderChapterSelectionActivity::loop() {
@@ -95,31 +80,11 @@ void XtcReaderChapterSelectionActivity::loop() {
   const int totalItems = static_cast<int>(xtc->getChapterCount());
   const auto& metrics = UITheme::getInstance().getMetrics();
   const Rect safe = UITheme::getInstance().getScreenSafeArea(renderer, true, false);
-  const Rect header = TouchHeaderBackButton::headerRect(renderer, mappedInput, safe);
-  if (TouchHeaderBackButton::wasTapped(mappedInput, header) ||
-      mappedInput.wasReleased(MappedInputManager::Button::Back)) {
+  if (mappedInput.wasReleased(MappedInputManager::Button::Back)) {
     ActivityResult result;
     result.isCancelled = true;
     setResult(std::move(result));
     finish();
-    return;
-  }
-  if (uiReady) {
-    const fui::InputSnapshot snap = touchSnapshotFrom(mappedInput);
-    if (snap.touchPressed || snap.touchReleased) {
-      const auto event = app.route(snap);
-      if (app.invalidated()) requestUpdate();
-      if (event) return;
-    }
-  }
-  const auto swipe = mappedInput.wasSwipe();
-  if (swipe == MappedInputManager::SwipeDir::Up || swipe == MappedInputManager::SwipeDir::Down) {
-    const int delta = swipe == MappedInputManager::SwipeDir::Up ? visibleRows : -visibleRows;
-    const int next = scrollListBy(topIndex, delta, visibleRows, totalItems);
-    if (next != topIndex) {
-      topIndex = next;
-      requestUpdate();
-    }
     return;
   }
   const auto moveSelection = [this, totalItems](const int index) {
@@ -192,14 +157,8 @@ void XtcReaderChapterSelectionActivity::render(RenderLock&&) {
   const auto& metrics = UITheme::getInstance().getMetrics();
   const Rect safe = UITheme::getInstance().getScreenSafeArea(renderer, true, false);
   const Rect header = TouchHeaderBackButton::headerRect(renderer, mappedInput, safe);
-  if (mappedInput.hasTouchHardware()) {
-    TouchHeaderBackButton::draw(renderer, uiTarget, header, tr(STR_SELECT_CHAPTER), true);
-  } else {
-    GUI.drawHeader(renderer, header, tr(STR_SELECT_CHAPTER), nullptr, true);
-  }
-  uiReady = false;
+  GUI.drawHeader(renderer, header, tr(STR_SELECT_CHAPTER), nullptr, true);
   renderUiApp(app, uiTarget);
-  uiReady = true;
   const auto labels = mappedInput.mapLabels(mappedInput.withBackArrow(tr(STR_BACK)), tr(STR_SELECT), nullptr, nullptr);
   GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4, true);
   renderer.displayBuffer();

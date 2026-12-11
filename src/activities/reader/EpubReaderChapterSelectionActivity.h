@@ -24,7 +24,6 @@ class EpubReaderChapterSelectionActivity final : public Activity {
   int selectorIndex = 0;
   freeink::ui::GfxRendererTarget uiTarget;
   UiApp app;
-  std::atomic<bool> uiReady{false};
   int visibleRows = 1;
   int topIndex = 0;
   bool initialViewportPending = true;
@@ -32,7 +31,6 @@ class EpubReaderChapterSelectionActivity final : public Activity {
   std::array<freeink::ui::ListItem, CHAPTER_WINDOW_SIZE> itemWindow{};
 
   static void chapterScreen(UiApp::ScreenType& screen, void* user);
-  static void onRowEvent(const freeink::ui::ActionEvent& event, void* user);
   void buildChapterScreen(UiApp::ScreenType& screen);
   void selectChapter();
 

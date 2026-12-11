@@ -21,7 +21,6 @@ class DictionarySuggestionsActivity final : public Activity {
   static constexpr freeink::ui::ActionId ACTION_ROW = 1;
 
   static void suggestionsScreen(UiApp::ScreenType& screen, void* user);
-  static void onRowEvent(const freeink::ui::ActionEvent& event, void* user);
   void buildSuggestionsScreen(UiApp::ScreenType& screen);
 
   std::vector<std::string> suggestions;
@@ -29,7 +28,6 @@ class DictionarySuggestionsActivity final : public Activity {
   int selectedIndex = 0;
   freeink::ui::GfxRendererTarget uiTarget;
   UiApp app;
-  bool uiReady = false;
   int visibleRows = 1;
   int topIndex = 0;
 };

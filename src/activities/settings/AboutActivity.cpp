@@ -27,7 +27,6 @@ enum Row {
   Display,
   Resolution,
   Touch,
-  FrontlightRow,
   Rtc,
   ImuRow,
   SdTransport,
@@ -53,7 +52,6 @@ constexpr StrId labels[] = {StrId::STR_ABOUT_DEVICE,
                             StrId::STR_ABOUT_DISPLAY,
                             StrId::STR_ABOUT_RESOLUTION,
                             StrId::STR_ABOUT_TOUCH,
-                            StrId::STR_FRONTLIGHT,
                             StrId::STR_ABOUT_RTC,
                             StrId::STR_ABOUT_IMU,
                             StrId::STR_ABOUT_SD_TRANSPORT,
@@ -94,7 +92,6 @@ void AboutActivity::onEnter() {
   LOG_DBG("ABOUT", "Activity allocation: %u bytes; snapshot: %u bytes", static_cast<unsigned>(sizeof(*this)),
           static_cast<unsigned>(sizeof(snapshot)));
   applySharedUiTheme(app, uiTarget);
-  app.on(1, &AboutActivity::onExport, this);
   app.setScreen(&AboutActivity::aboutScreen, this);
   requestUpdate();
 }
@@ -102,21 +99,11 @@ void AboutActivity::onEnter() {
 void AboutActivity::loop() {
   RenderLock lock(*this);  // Protect viewport state shared with the render task.
   if (scopePopup.handleInput(mappedInput, [this] { requestUpdate(); })) return;
-  if (uiReady) {
-    auto input = touchSnapshotFrom(mappedInput);
-    if (input.touchPressed || input.touchReleased) {
-      const bool wasTouchActive = app.touchActive();
-      const auto event = app.route(input);
-      if (app.invalidated() || wasTouchActive != app.touchActive()) requestUpdate();
-      if (event) return;
-    }
-  }
   if (mappedInput.wasReleased(MappedInputManager::Button::Confirm)) {
     chooseExportScope();
     return;
   }
-  if (TouchHeaderBackButton::wasTapped(mappedInput, renderer) ||
-      mappedInput.wasPressed(MappedInputManager::Button::Back)) {
+  if (mappedInput.wasPressed(MappedInputManager::Button::Back)) {
     finishAfterBackPress();
     return;
   }
@@ -127,20 +114,9 @@ void AboutActivity::loop() {
       requestUpdate();
     }
   };
-  const auto swipe = mappedInput.wasSwipe();
-  if (swipe == MappedInputManager::SwipeDir::Up || swipe == MappedInputManager::SwipeDir::Down) {
-    scroll(swipe == MappedInputManager::SwipeDir::Up ? visibleRows : -visibleRows);
-    return;
-  }
   // Whole-page navigation fires once on release; held buttons must not skip diagnostics.
   buttonNavigator.onNextRelease([&] { scroll(visibleRows); });
   buttonNavigator.onPreviousRelease([&] { scroll(-visibleRows); });
-}
-
-void AboutActivity::onExport(const fui::ActionEvent&, void* user) {
-  auto& self = *static_cast<AboutActivity*>(user);
-  self.app.clearTapFlash();
-  self.chooseExportScope();
 }
 
 void AboutActivity::chooseExportScope() {
@@ -254,9 +230,6 @@ void AboutActivity::provideRow(void* user, uint16_t index, fui::ListItem& item) 
         item.subtitle = buf;
       }
       break;
-    case FrontlightRow:
-      item.subtitle = presenceText(s.frontlight);
-      break;
     case Rtc:
       item.subtitle = presenceText(s.rtc);
       break;
@@ -330,8 +303,7 @@ void AboutActivity::aboutScreen(UiApp::ScreenType& screen, void* user) {
   const auto& metrics = UITheme::getInstance().getMetrics();
   const Rect header = TouchHeaderBackButton::headerRect(self.renderer, self.mappedInput);
   const auto safe = screen.frame().safeRect();
-  const Rect hints =
-      UITheme::getInstance().getScreenSafeArea(self.renderer, !self.mappedInput.hasTouchHardware(), false);
+  const Rect hints = UITheme::getInstance().getScreenSafeArea(self.renderer, true, false);
   const int contentTop = std::max({static_cast<int>(safe.y), header.y + header.height, hints.y});
   // Hint strips rotate with the physical buttons; intersect them with bezel-safe bounds.
   screen.setContentMargin(fui::Insets{static_cast<int16_t>(contentTop - safe.y),
@@ -340,31 +312,6 @@ void AboutActivity::aboutScreen(UiApp::ScreenType& screen, void* user) {
                                       static_cast<int16_t>(std::max<int>(0, hints.x - safe.x))});
   screen.spacer(static_cast<int16_t>(metrics.verticalSpacing));
   self.exportButtonRect = Rect();
-  if (self.mappedInput.hasTouchHardware()) {
-    const int actionHeight = std::max<int>(TouchActionButtons::kDefaultHeight, screen.theme().rowHeight);
-    const auto sideMargin = static_cast<int16_t>(metrics.listSidePadding);
-    const auto actionRect = screen.take(fui::LayoutAnchor::Top, actionHeight, screen.theme().spaceSm)
-                                .inset(fui::Insets{0, sideMargin, 0, sideMargin});
-    const auto actions = TouchActionButtons::vertical(
-        Rect{actionRect.x, actionRect.y, actionRect.width, actionRect.height}, 1, actionHeight, 0);
-    self.exportButtonRect = actions.buttons[0];
-    // Register precisely the existing action's visual bounds; FreeInkUI retains
-    // press feedback and release/drag-off routing without a second touch handler.
-    screen.frame().hit(actionRect, 1, 0, fui::InputTouch);
-    const auto state = screen.frame().stateFor(1);
-    const int selected = fui::hasState(state, fui::StateActive) || fui::hasState(state, fui::StateFocused) ? 0 : -1;
-    auto actionText = screen.theme().bodyText;
-    actionText.bold = true;
-    actionText.maxLines = 1;
-    // Fit localized labels and the existing result messages without render-loop
-    // strings. The actual full-width action helper still paints the whole button.
-    fui::layoutText(self.uiTarget, actionRect.inset(fui::Insets{0, screen.theme().spaceSm, 0, screen.theme().spaceSm}),
-                    I18N.get(self.exportStatus), actionText, [&](const char* line, fui::Rect) {
-                      const char* actionLabels[] = {line};
-                      TouchActionButtons::draw(self.renderer, actions, actionLabels, 0, selected,
-                                               uiScaleSpec().bodyFontId);
-                    });
-  }
   fui::ListProps props;
   props.count = RowCount;
   props.rowProvider = &AboutActivity::provideRow;
@@ -393,13 +340,8 @@ void AboutActivity::render(RenderLock&&) {
   if (scopePopup.processRender(renderer, mappedInput)) return;
   renderer.clearScreen();
   const Rect header = TouchHeaderBackButton::headerRect(renderer, mappedInput);
-  if (mappedInput.hasTouchHardware())
-    TouchHeaderBackButton::draw(renderer, uiTarget, header, tr(STR_ABOUT), false);
-  else
-    GUI.drawHeader(renderer, header, tr(STR_ABOUT));
-  uiReady = false;
+  GUI.drawHeader(renderer, header, tr(STR_ABOUT));
   renderUiApp(app, uiTarget);
-  uiReady = true;
   const auto labels =
       mappedInput.mapLabels(mappedInput.withBackArrow(tr(STR_BACK)), tr(STR_SUPPORT_EXPORT_SHORT), nullptr, nullptr);
   GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);

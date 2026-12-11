@@ -36,34 +36,6 @@ class HalGPIO {
 #endif
 
  public:
-  struct TouchContact {
-    uint8_t id = 0;
-    float nx = 0.0f;
-    float ny = 0.0f;
-  };
-
-  struct TouchSnapshot {
-    uint8_t count = 0;
-    uint8_t reportedCount = 0;
-    TouchContact contacts[2];
-  };
-
-  struct CompletedMultiTouchSwipe {
-    uint8_t contactCount = 0;
-    float nxStart = 0.0f;
-    float nyStart = 0.0f;
-    float nxEnd = 0.0f;
-    float nyEnd = 0.0f;
-    unsigned long durationMs = 0;
-  };
-
-  struct CompletedMultiTouchRotation {
-    float degrees = 0.0f;
-    float nxCenter = 0.0f;
-    float nyCenter = 0.0f;
-    unsigned long durationMs = 0;
-  };
-
   HalGPIO() = default;
 
   // While true, host keyboard input (SDL text + Return/Backspace/Tab/arrows/
@@ -85,27 +57,6 @@ class HalGPIO {
   bool wasAnyReleased() const;
   unsigned long getHeldTime() const;
   unsigned long getPowerButtonHeldTime() const;
-  bool hasTouch() const;
-  // SDL currently injects one pointer, but touch device profiles should still
-  // expose their hardware capability so firmware settings can be inspected.
-  bool supportsMultiTouch() const;
-  constexpr TouchSnapshot getTouchSnapshot() const { return {}; }
-  constexpr bool wasCompletedMultiTouchSwipe(CompletedMultiTouchSwipe&) const { return false; }
-  constexpr bool wasCompletedMultiTouchRotation(CompletedMultiTouchRotation&) const { return false; }
-  bool hasHomeKey() const;
-  bool wasHomeKeyPressed() const;
-  bool wasHomeKeyTapped() const;
-  bool wasHomeKeyLongPressed() const;
-  bool wasTouchTap(float& nx, float& ny) const;
-  bool wasTouchDown(float& nx, float& ny) const;
-  bool wasTouchReleased() const;
-  bool isTouchTapCandidate(float& nx, float& ny, unsigned long& heldMs) const;
-  bool wasTouchLongPress(float& nx, float& ny) const;
-  void suppressTouchContact();
-  bool isTouchHeldAt(float& nx, float& ny) const;
-  unsigned long lastTouchHeldMs() const;
-  bool wasSwipe(float& nxStart, float& nyStart, float& nxEnd, float& nyEnd) const;
-  bool wasTouchActivity() const;
   void setSharedConfirmPowerShortPressEmitsPower(bool enabled);
   bool consumeSimulatorSleepRequest();
 

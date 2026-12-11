@@ -139,7 +139,6 @@ void CrossPointState::toJson(JsonDocument& doc) const {
   doc["pendingClippingIndex"] = pendingClippingIndex;
   doc["showBootScreen"] = showBootScreen;
   doc["quickLockResumePending"] = quickLockResumePending;
-  doc["quickLockRestoreFrontlight"] = quickLockRestoreFrontlight;
   doc["releaseNotesSeen"] = releaseNotesSeen;
   doc["releaseNotesUpdateTried"] = releaseNotesUpdateTried;
   doc["pendingOverlayOrigin"] = static_cast<uint8_t>(pendingOverlayResume.origin);
@@ -152,8 +151,6 @@ void CrossPointState::toJson(JsonDocument& doc) const {
   doc["pendingOverlayFileBrowserPath"] = pendingOverlayResume.fileBrowserPath;
   doc["pendingOverlayLibraryQuery"] = pendingOverlayResume.libraryQuery;
   doc["pendingOverlayReturnHome"] = pendingOverlayResume.returnHomeAfterReaderFlow;
-  doc["pendingOverlayReaderOrientation"] = pendingOverlayResume.readerOrientation;
-  doc["pendingOverlayPreserveReaderOrientation"] = pendingOverlayResume.preserveReaderOrientation;
 }
 
 bool CrossPointState::fromJson(JsonVariantConst doc) {
@@ -197,12 +194,14 @@ bool CrossPointState::fromJson(JsonVariantConst doc) {
   pendingClippingIndex = doc["pendingClippingIndex"] | static_cast<uint16_t>(UINT16_MAX);
   showBootScreen = doc["showBootScreen"] | true;
   quickLockResumePending = doc["quickLockResumePending"] | false;
-  quickLockRestoreFrontlight = doc["quickLockRestoreFrontlight"] | false;
   releaseNotesSeen = doc["releaseNotesSeen"] | static_cast<uint16_t>(0);
   releaseNotesUpdateTried = doc["releaseNotesUpdateTried"] | static_cast<uint16_t>(0);
   pendingOverlayResume.origin =
       static_cast<PendingOverlayOrigin>(doc["pendingOverlayOrigin"] | static_cast<uint8_t>(0));
-  pendingOverlayResume.overlay = static_cast<PendingOverlayType>(doc["pendingOverlayType"] | static_cast<uint8_t>(0));
+  const uint8_t overlayType = doc["pendingOverlayType"] | static_cast<uint8_t>(0);
+  pendingOverlayResume.overlay = overlayType == static_cast<uint8_t>(PendingOverlayType::ReaderDrawer)
+                                     ? PendingOverlayType::ReaderDrawer
+                                     : PendingOverlayType::None;
   pendingOverlayResume.tab = doc["pendingOverlayTab"] | static_cast<uint8_t>(0);
   pendingOverlayResume.pane = doc["pendingOverlayPane"] | static_cast<uint8_t>(0);
   pendingOverlayResume.selectedIndex = doc["pendingOverlaySelection"] | static_cast<int32_t>(0);
@@ -211,8 +210,6 @@ bool CrossPointState::fromJson(JsonVariantConst doc) {
   pendingOverlayResume.fileBrowserPath = doc["pendingOverlayFileBrowserPath"] | "";
   pendingOverlayResume.libraryQuery = doc["pendingOverlayLibraryQuery"] | "";
   pendingOverlayResume.returnHomeAfterReaderFlow = doc["pendingOverlayReturnHome"] | false;
-  pendingOverlayResume.readerOrientation = doc["pendingOverlayReaderOrientation"] | static_cast<uint8_t>(0);
-  pendingOverlayResume.preserveReaderOrientation = doc["pendingOverlayPreserveReaderOrientation"] | false;
   return true;
 }
 

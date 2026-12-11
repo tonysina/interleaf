@@ -98,60 +98,17 @@ static_assert(sizeof(JPEGDEC) <= MemoryBudget::JPEG_DECODER_APPROX_BYTES, "JPEGD
 static_assert(alignof(JPEGDEC) <= alignof(std::max_align_t), "JPEGDEC needs unsupported heap alignment");
 
 bool initJpegDecoder(HeapObject<JPEGDEC>& decoder, const char* imagePath) {
-  const MemoryPool preferredPool = MemoryBudget::jpegDecoderPool(sizeof(JPEGDEC));
-  if (preferredPool == MemoryPool::None) {
-    MemoryBudget::hasHeapForJpegDecoder("JPG", sizeof(JPEGDEC), imagePath);
-    return false;
-  }
+  if (!MemoryBudget::hasHeapForJpegDecoder("JPG", sizeof(JPEGDEC), imagePath)) return false;
 
-  if (decoder.init(preferredPool)) {
-    const auto internal = byteHeapSnapshot(MemoryPool::Internal);
-    const auto psram = byteHeapSnapshot(MemoryPool::Psram);
-    LOG_DBG("JPG", "JPEG decoder pool=%s bytes=%u; internal free=%u max=%u; psram free=%u max=%u",
-            memoryPoolName(decoder.pool()), static_cast<unsigned>(sizeof(JPEGDEC)),
-            static_cast<unsigned>(internal.free), static_cast<unsigned>(internal.largest),
-            static_cast<unsigned>(psram.free), static_cast<unsigned>(psram.largest));
-    return true;
-  }
-
-  if (preferredPool != MemoryPool::Psram) {
-    const auto internal = byteHeapSnapshot(MemoryPool::Internal);
-    const auto psram = byteHeapSnapshot(MemoryPool::Psram);
-    LOG_ERR("JPG",
-            "Failed to allocate JPEG decoder in internal heap (%u bytes; internal free=%u max=%u; psram free=%u "
-            "max=%u)",
-            static_cast<unsigned>(sizeof(JPEGDEC)), static_cast<unsigned>(internal.free),
-            static_cast<unsigned>(internal.largest), static_cast<unsigned>(psram.free),
-            static_cast<unsigned>(psram.largest));
-    return false;
-  }
-
-  // A pool snapshot is only a preflight. If PSRAM changed before allocation,
-  // take a fresh snapshot and use the established internal route only when it
-  // remains safe; never weaken the C3 threshold as a fallback.
   const auto internal = byteHeapSnapshot(MemoryPool::Internal);
-  const auto psram = byteHeapSnapshot(MemoryPool::Psram);
-  LOG_ERR("JPG",
-          "Failed to allocate JPEG decoder in PSRAM (%u bytes; internal free=%u max=%u; psram free=%u max=%u); "
-          "checking internal fallback",
-          static_cast<unsigned>(sizeof(JPEGDEC)), static_cast<unsigned>(internal.free),
-          static_cast<unsigned>(internal.largest), static_cast<unsigned>(psram.free),
-          static_cast<unsigned>(psram.largest));
-  if (!MemoryBudget::canUseInternalHeapForJpegDecoder(internal)) {
-    MemoryBudget::hasHeapForJpegDecoder("JPG", sizeof(JPEGDEC), imagePath);
-    return false;
-  }
   if (!decoder.init(MemoryPool::Internal)) {
-    LOG_ERR("JPG", "Failed to allocate JPEG decoder in safe internal fallback (%u bytes)",
-            static_cast<unsigned>(sizeof(JPEGDEC)));
+    LOG_ERR("JPG", "Failed to allocate JPEG decoder in internal heap (%u bytes; internal free=%u max=%u)",
+            static_cast<unsigned>(sizeof(JPEGDEC)), static_cast<unsigned>(internal.free),
+            static_cast<unsigned>(internal.largest));
     return false;
   }
-
-  LOG_DBG("JPG", "JPEG decoder pool=internal fallback bytes=%u; internal free=%u max=%u; psram free=%u max=%u",
-          static_cast<unsigned>(sizeof(JPEGDEC)), static_cast<unsigned>(byteHeapSnapshot(MemoryPool::Internal).free),
-          static_cast<unsigned>(byteHeapSnapshot(MemoryPool::Internal).largest),
-          static_cast<unsigned>(byteHeapSnapshot(MemoryPool::Psram).free),
-          static_cast<unsigned>(byteHeapSnapshot(MemoryPool::Psram).largest));
+  LOG_DBG("JPG", "JPEG decoder pool=internal bytes=%u; internal free=%u max=%u", static_cast<unsigned>(sizeof(JPEGDEC)),
+          static_cast<unsigned>(internal.free), static_cast<unsigned>(internal.largest));
   return true;
 }
 

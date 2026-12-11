@@ -16,7 +16,6 @@
 #include "DeviceCapabilities.h"
 #include "RecentBooksStore.h"
 #include "activities/reader/BookReadingStats.h"
-#include "components/TouchRegistry.h"
 #include "components/UITheme.h"
 #include "components/UiAppHelpers.h"
 #include "components/icons/readingStatsIcons.h"
@@ -248,7 +247,6 @@ void LyraTheme::drawListWithMetrics(const GfxRenderer& renderer, Rect rect, int 
                         true);
       continue;
     }
-    TouchRegistry::getInstance().add(Rect{rect.x, itemY, contentWidth, currentRowHeight}, i, TouchRegistry::Item);
 
     int rowTextWidth = textWidth;
 
@@ -316,8 +314,6 @@ void LyraTheme::drawListWithMetrics(const GfxRenderer& renderer, Rect rect, int 
 
 void LyraTheme::drawButtonHints(GfxRenderer& renderer, const char* btn1, const char* btn2, const char* btn3,
                                 const char* btn4, const bool allowInvertedText) const {
-  if (gpio.hasTouch()) return;
-
   const GfxRenderer::Orientation orig_orientation = renderer.getOrientation();
   const bool invertText = allowInvertedText && orig_orientation == GfxRenderer::Orientation::PortraitInverted;
   renderer.setOrientation(GfxRenderer::Orientation::Portrait);
@@ -349,7 +345,6 @@ void LyraTheme::drawButtonHints(GfxRenderer& renderer, const char* btn1, const c
     const int bx = boxes.x[i];
     const int width = boxes.width[i];
     if (labels[i][0] != '\0') {
-      TouchRegistry::getInstance().add(Rect{bx, pageHeight - buttonY, width, buttonHeight}, i, TouchRegistry::Button);
       renderer.fillRoundedRect(bx, pageHeight - buttonY, width, buttonHeight, cornerRadius, Color::White);
       renderer.drawRoundedRect(bx, pageHeight - buttonY, width, buttonHeight, 1, cornerRadius, true, true, false, false,
                                true);
@@ -379,8 +374,6 @@ void LyraTheme::drawButtonHints(GfxRenderer& renderer, const char* btn1, const c
 }
 
 void LyraTheme::drawSideButtonHints(const GfxRenderer& renderer, const char* topBtn, const char* bottomBtn) const {
-  if (gpio.hasTouch()) return;
-
   const int screenWidth = renderer.getScreenWidth();
   constexpr int buttonWidth = LyraMetrics::values.sideButtonHintsWidth;  // Width on screen (height when rotated)
   constexpr int buttonHeight = 78;                                       // Height on screen (width when rotated)
@@ -451,10 +444,6 @@ void LyraTheme::drawRecentBookCover(GfxRenderer& renderer, Rect rect, const std:
   // Draw cover image as background if available (inside the box)
   // Only load from SD on first render, then use stored buffer
   if (hasContinueReading) {
-    TouchRegistry::getInstance().add(Rect{rect.x + LyraMetrics::values.contentSidePadding, tileY, tileWidth,
-                                          LyraMetrics::values.homeCoverHeight + 2 * hPaddingInSelection},
-                                     0, TouchRegistry::Cover);
-
     RecentBook book = recentBooks[0];
     if (!coverRendered) {
       std::string coverPath = book.coverBmpPath;
@@ -623,8 +612,6 @@ void LyraTheme::drawButtonMenu(GfxRenderer& renderer, Rect rect, int buttonCount
     }
     Rect tileRect =
         Rect{rect.x + menuMetrics.contentSidePadding, rect.y + displayIndex * rowStep, tileWidth, rowHeight};
-    TouchRegistry::getInstance().add(
-        buttonMenuTouchTarget(tileRect, rect, i == buttonCount - 1, menuMetrics.menuSpacing), i, TouchRegistry::Item);
 
     const bool selected = selectedIndex == i;
 

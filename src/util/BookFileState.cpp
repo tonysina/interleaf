@@ -9,6 +9,8 @@
 
 #include "BookmarkStore.h"
 #include "ClippingStore.h"
+#include "sync/BookSyncFile.h"
+#include "sync/SyncPending.h"
 
 namespace BookActions {
 namespace {
@@ -71,6 +73,11 @@ void clearFileMetadata(const std::string& fullPath) {
 bool removeBookFile(const std::string& path) {
   if (!Storage.remove(path.c_str())) return false;
   clearFileMetadata(path);
+  if (isBookFile(path)) {
+    // A deleted book has nothing left to upload or pull.
+    SyncPending::removePath(path);
+    BookSyncFile::onDeleted(path);
+  }
   return true;
 }
 

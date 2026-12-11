@@ -1578,8 +1578,7 @@ bool StatsUploadActivity::cancelClippings(void* context) {
   auto& self = *static_cast<StatsUploadActivity*>(context);
   self.mappedInput.update();
   self.clippingCancelled = self.clippingCancelled || self.mappedInput.isPressed(MappedInputManager::Button::Back) ||
-                           self.mappedInput.wasPressed(MappedInputManager::Button::Back) ||
-                           TouchHeaderBackButton::wasTapped(self.mappedInput, self.renderer);
+                           self.mappedInput.wasPressed(MappedInputManager::Button::Back);
   return self.clippingCancelled;
 }
 
@@ -1599,17 +1598,14 @@ void StatsUploadActivity::loop() {
   // Each upload step blocks and buttons are polled, so a held Exit also counts
   // while uploading; a quick press during a request would otherwise be missed.
   if (mappedInput.wasPressed(MappedInputManager::Button::Back) ||
-      (!singleBook() && state == State::Uploading && mappedInput.isPressed(MappedInputManager::Button::Back)) ||
-      TouchHeaderBackButton::wasTapped(mappedInput, renderer)) {
+      (!singleBook() && state == State::Uploading && mappedInput.isPressed(MappedInputManager::Button::Back))) {
     mappedInput.suppressNextBackRelease();
     leave();
     return;
   }
   if (state == State::Done && !failures.empty()) {
     // Scroll the failure list: buttons, or a swipe like other touch lists.
-    const auto swipe = mappedInput.wasSwipe();
-    if ((swipe == MappedInputManager::SwipeDir::Up || mappedInput.wasPressed(MappedInputManager::Button::Down)) &&
-        failuresBelow) {
+    if ((mappedInput.wasPressed(MappedInputManager::Button::Down)) && failuresBelow) {
       {
         RenderLock lock(*this);
         ++failureScroll;
@@ -1617,8 +1613,7 @@ void StatsUploadActivity::loop() {
       requestUpdate();
       return;
     }
-    if ((swipe == MappedInputManager::SwipeDir::Down || mappedInput.wasPressed(MappedInputManager::Button::Up)) &&
-        failureScroll > 0) {
+    if ((mappedInput.wasPressed(MappedInputManager::Button::Up)) && failureScroll > 0) {
       {
         RenderLock lock(*this);
         --failureScroll;
@@ -1628,14 +1623,7 @@ void StatsUploadActivity::loop() {
     }
   }
   if (state == State::Ready || state == State::Done) {
-    int x = 0, y = 0;
     bool actionTapped = false;
-    if (mappedInput.wasScreenTapped(x, y)) {
-      const auto area = UITheme::getInstance().getScreenSafeArea(renderer, true, false);
-      const auto layout =
-          TouchActionButtons::vertical(Rect{area.x + 20, area.y + area.height - 80, area.width - 40, 56}, 1);
-      actionTapped = TouchActionButtons::indexAt(layout, x, y) == 0;
-    }
     if (mappedInput.wasReleased(MappedInputManager::Button::Confirm) || actionTapped) {
       if (state == State::Done) {
         leave();
@@ -1657,10 +1645,7 @@ void StatsUploadActivity::render(RenderLock&&) {
   renderer.clearScreen();
   const auto header = TouchHeaderBackButton::headerRect(renderer, mappedInput);
   const char* heading = title();
-  if (mappedInput.hasTouchHardware())
-    TouchHeaderBackButton::draw(renderer, header, heading, false);
-  else
-    GUI.drawHeader(renderer, header, heading);
+  GUI.drawHeader(renderer, header, heading);
   const auto area = UITheme::getInstance().getScreenSafeArea(renderer, true, false);
   const bool listFailures = state == State::Done && !failures.empty();
   // A failure list needs the room below the results.
@@ -1769,7 +1754,7 @@ void StatsUploadActivity::render(RenderLock&&) {
       rowY += UITheme::drawCenteredStatusRow(renderer, area, UI_10_FONT_ID, rowY, tr(STR_CLIPPINGS), clippingsText) + 8;
     if (listFailures) {
       // Each failed book with what failed and why, as far as the screen allows.
-      const int bottom = area.y + area.height - (mappedInput.hasTouchHardware() ? 90 : 60);
+      const int bottom = area.y + area.height - (60);
       const int lineHeight = renderer.getLineHeight(UI_10_FONT_ID);
       const int padding = UITheme::getInstance().getMetrics().contentSidePadding;
       const Rect listArea{area.x + padding, area.y, area.width - padding * 2, area.height};
@@ -1807,12 +1792,6 @@ void StatsUploadActivity::render(RenderLock&&) {
     }
   }
   const char* action = asking ? tr(STR_SYNC) : state == State::Done ? tr(STR_BACK) : "";
-  if (action[0] && mappedInput.hasTouchHardware()) {
-    const auto layout =
-        TouchActionButtons::vertical(Rect{area.x + 20, area.y + area.height - 80, area.width - 40, 56}, 1);
-    const char* labels[] = {action};
-    TouchActionButtons::draw(renderer, layout, labels, 0);
-  }
   // Mid-run, Back leaves the whole sync rather than one book or screen. When
   // done, Confirm also leaves, but a second Back hint would only repeat the first.
   const auto labels = mappedInput.mapLabels(mappedInput.withBackArrow(running ? tr(STR_EXIT) : tr(STR_BACK)),

@@ -7,14 +7,12 @@
 
 #include "BookLoadingFeedback.h"
 #include "CrossPointSettings.h"
-#include "DeferredGrayscale.h"
 #include "ReaderButtonShortcuts.h"
 #include "ReaderProgressSaveDebouncer.h"
 #include "activities/Activity.h"
 #include "components/OptionPopup.h"
 
 class TxtReaderActivity final : public Activity {
-  ReaderUtils::DeferredGrayscalePlanes deferredGrayscalePlanes;
 #ifdef SIMULATOR
   friend struct ReaderMenuOrientationSmokeTest;
   friend struct StatusBarFeatureSmokeTest;
@@ -84,7 +82,6 @@ class TxtReaderActivity final : public Activity {
   void saveProgressBeforeRestart();
   void loadProgress();
   void toggleDarkMode();
-  void toggleHomeButtonInReader();
   bool consumeLongPowerButtonRelease();
   bool consumeLongPowerButtonHold();
   static bool supportsQuickAction(CrossPointSettings::SHORT_PWRBTN action);
@@ -117,8 +114,7 @@ class TxtReaderActivity final : public Activity {
   void onExit() override;
   void loop() override;
   void render(RenderLock&&) override;
-  bool handleTwoFingerSwipeAction(CrossPointSettings::TWO_FINGER_SWIPE_ACTION action) override;
-  bool handleTwoFingerRotation(bool clockwise) override;
+  bool handleTwoFingerRotation(bool clockwise);
   bool prepareManualRefresh() override {
     pagesUntilFullRefresh = -1;
     return true;
@@ -126,9 +122,6 @@ class TxtReaderActivity final : public Activity {
   bool isReaderActivity() const override { return true; }
   bool isBookReaderActivity() const override { return true; }
   bool usesMenuButtonOrientation() const override { return quickActionsPopup.isActive(); }
-  bool usesFullScreenReaderVerticalSwipes() const override {
-    return mappedInput.hasTouchHardware() && !mappedInput.hasHomeKey();
-  }
   bool canSnapshotForSleepOverlay() const override { return true; }
   bool allowPowerAsConfirmInReaderMode() const override { return quickActionsPopup.isActive(); }
   bool blocksGlobalInput() const override { return quickActionsPopup.isActive(); }
@@ -136,9 +129,6 @@ class TxtReaderActivity final : public Activity {
   bool handleShortcutAction(CrossPointSettings::SHORT_PWRBTN action) override;
   std::string getCurrentBookPath() const override { return txt ? txt->getPath() : std::string{}; }
   std::string getCurrentBookTitle() const override { return txt ? txt->getTitle() : std::string{}; }
-  bool getFrontlightPanelBookDetails(FrontlightPanelBookDetails& details) override;
-  void onFrontlightPanelOpened() override { saveProgressBeforeRestart(); }
-  bool handleFrontlightPanelResult(const FrontlightPanelResult& result) override;
 
   // Renders the last saved page to the frame buffer without flushing to display.
   // Used by SleepActivity to prepare the background for the overlay sleep mode.

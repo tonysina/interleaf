@@ -36,16 +36,6 @@ OpdsSettingsActivity::OpdsSettingsActivity(GfxRenderer& renderer, MappedInputMan
       uiTarget(makeUiTarget(renderer)),
       app(uiTarget, uiTarget.deviceContext()) {}
 
-void OpdsSettingsActivity::onRowEvent(const fui::ActionEvent& event, void* user) {
-  auto* self = static_cast<OpdsSettingsActivity*>(user);
-  if (event.value < 0 || event.value >= static_cast<int16_t>(self->getMenuItemCount())) return;
-  self->selectedIndex = static_cast<size_t>(event.value);
-  // Activation opens a keyboard or leaves the screen; a lingering flash would
-  // gray an unrelated row.
-  self->app.clearTapFlash();
-  self->handleSelection();
-}
-
 int OpdsSettingsActivity::getMenuItemCount() const {
   return isNewServer ? BASE_ITEMS : BASE_ITEMS + 1;  // +1 for Delete
 }
@@ -72,11 +62,9 @@ void OpdsSettingsActivity::onEnter() {
   }
 
   updateDownloadFolderLabel();
-  uiReady = false;
   visibleRows = 1;
   topIndex = 0;
   applySharedUiTheme(app, uiTarget);
-  app.on(ACTION_ROW, &OpdsSettingsActivity::onRowEvent, this);
   app.setScreen(&OpdsSettingsActivity::listScreen, this);
   requestUpdate();
 }
@@ -84,21 +72,6 @@ void OpdsSettingsActivity::onEnter() {
 void OpdsSettingsActivity::onExit() { Activity::onExit(); }
 
 void OpdsSettingsActivity::loop() {
-  if (TouchHeaderBackButton::wasTapped(mappedInput, renderer)) {
-    finish();
-    return;
-  }
-  // Touch goes through the FreeInkApp: render() registered the row hit rects;
-  // route the snapshot and let onRowEvent dispatch.
-  if (uiReady) {
-    const fui::InputSnapshot snap = touchSnapshotFrom(mappedInput);
-    if (snap.touchPressed || snap.touchReleased) {
-      const auto event = app.route(snap);
-      if (app.invalidated()) requestUpdate();
-      if (event) return;  // dispatched to onRowEvent
-    }
-  }
-
   if (mappedInput.wasPressed(MappedInputManager::Button::Back)) {
     finish();
     return;
@@ -115,13 +88,6 @@ void OpdsSettingsActivity::loop() {
   }
 
   const int menuItems = getMenuItemCount();
-  const auto swipe = mappedInput.wasSwipe();
-  if (swipe == MappedInputManager::SwipeDir::Up || swipe == MappedInputManager::SwipeDir::Down) {
-    topIndex = scrollListBy(topIndex, swipe == MappedInputManager::SwipeDir::Up ? visibleRows : -visibleRows,
-                            visibleRows, menuItems);
-    requestUpdate();
-    return;
-  }
   buttonNavigator.onNext([this, menuItems](const bool repeat) {
     selectedIndex = ButtonNavigator::nextIndex(selectedIndex, menuItems, repeat);
     topIndex = followListSelection(selectedIndex, topIndex, visibleRows, menuItems);
@@ -280,7 +246,7 @@ void OpdsSettingsActivity::editDownloadFolder() {
   options.emplace_back(tr(STR_OPDS_CUSTOM_FOLDER));
   const uint8_t selected = editServer.downloadFolder.empty() ? 0 : editServer.downloadFolder == "/" ? 1 : 2;
   auto picker = makeUniqueNoThrow<OptionSelectionActivity>(
-      renderer, mappedInput, "OpdsFolder", StrId::STR_OPDS_DOWNLOAD_FOLDER, std::move(options), selected, false, true);
+      renderer, mappedInput, "OpdsFolder", StrId::STR_OPDS_DOWNLOAD_FOLDER, std::move(options), selected, false);
   if (!picker) {
     LOG_ERR("OPS", "Cannot allocate folder picker");
     showSaveError = true;
@@ -388,14 +354,8 @@ void OpdsSettingsActivity::render(RenderLock&&) {
   // Header via GUI.drawHeader (already FreeInkUI-themed) for the battery
   // indicator; the rest of the screen renders through the app.
   const Rect headerRect = TouchHeaderBackButton::headerRect(renderer, mappedInput);
-  if (mappedInput.hasTouchHardware()) {
-    TouchHeaderBackButton::draw(renderer, uiTarget, headerRect, header, false);
-  } else {
-    GUI.drawHeader(renderer, headerRect, header);
-  }
-  uiReady = false;
+  GUI.drawHeader(renderer, headerRect, header);
   renderUiApp(app, uiTarget);
-  uiReady = true;
 
   const auto labels = mappedInput.mapLabels(mappedInput.withBackArrow(tr(STR_BACK)), tr(STR_SELECT),
                                             selectedIndex == 4 || selectedIndex == 5 ? tr(STR_PREVIOUS_VALUE) : nullptr,

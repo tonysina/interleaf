@@ -1247,6 +1247,67 @@ TEST_P(HttpDownloaderTest, ScopedSessionIsOptInBoundedAndOriginScoped) {
   EXPECT_FALSE(reuseRequests.back());
   EXPECT_EQ(secureLive, 0u);
 }
+TEST_P(HttpDownloaderTest, CredentialedHttpsNeverUsesUnverifiedWolfSsl) {
+  if (GetParam() != HttpDownloader::Transport::WOLFSSL) GTEST_SKIP();
+  replies.assign(4, Reply{200, "ok", 2});
+  HttpDownloader::DownloadOptions options;
+  options.transport = GetParam();
+  auto sink = [](const uint8_t*, size_t) { return true; };
+  // Basic credentials for an https origin: the verifying esp_http_client path.
+  ASSERT_EQ(HttpDownloader::streamUrl("https://example.com/", sink, nullptr, "user", "pass", options),
+            HttpDownloader::OK);
+  EXPECT_TRUE(secureIds.empty());
+  EXPECT_EQ(httpReceiveBuffers.size(), 1u);
+  EXPECT_EQ(requests.back()["Authorization"], "Basic credentials");
+  // Custom headers count as credentials too.
+  const std::vector<HttpDownloader::Header> headers{{"X-Api-Key", "secret"}};
+  options.headers = &headers;
+  ASSERT_EQ(HttpDownloader::streamUrl("https://example.com/", sink, nullptr, "", "", options), HttpDownloader::OK);
+  EXPECT_TRUE(secureIds.empty());
+  EXPECT_EQ(httpReceiveBuffers.size(), 2u);
+  options.headers = nullptr;
+  // Anonymous https and credentialed plain http keep the wolfSSL transport.
+  ASSERT_EQ(HttpDownloader::streamUrl("https://example.com/", sink, nullptr, "", "", options), HttpDownloader::OK);
+  ASSERT_EQ(HttpDownloader::streamUrl("http://example.com/", sink, nullptr, "user", "pass", options),
+            HttpDownloader::OK);
+  EXPECT_EQ(secureIds.size(), 2u);
+  EXPECT_EQ(httpReceiveBuffers.size(), 2u);
+}
+TEST_P(HttpDownloaderTest, CrossOriginDownloadFromCredentialedCatalogKeepsWolfSsl) {
+  if (GetParam() != HttpDownloader::Transport::WOLFSSL) GTEST_SKIP();
+  replies = {{200, "ok", 2}, {302, "", 0, "", true, "https://opds.example/private"}, {200, "ok", 2}};
+  HttpDownloader::DownloadOptions options;
+  options.transport = GetParam();
+  options.authorizationOrigin = "https://opds.example";
+  auto sink = [](const uint8_t*, size_t) { return true; };
+  // The CDN gets no credentials, so it keeps wolfSSL (TLS 1.3) instead of esp_http_client.
+  ASSERT_EQ(HttpDownloader::streamUrl("https://cdn.example/book.epub", sink, nullptr, "user", "pass", options),
+            HttpDownloader::OK);
+  EXPECT_EQ(secureIds.size(), 1u);
+  EXPECT_TRUE(httpReceiveBuffers.empty());
+  EXPECT_EQ(requests.back().count("Authorization"), 0u);
+  // A redirect back to the credential origin over unverified TLS still withholds them.
+  ASSERT_EQ(HttpDownloader::streamUrl("https://cdn.example/go", sink, nullptr, "user", "pass", options),
+            HttpDownloader::OK);
+  EXPECT_EQ(secureIds.size(), 3u);
+  EXPECT_EQ(requests.back().count("Authorization"), 0u);
+}
+TEST_P(HttpDownloaderTest, VerifyingPathClosesTheKeptWolfSslSession) {
+  if (GetParam() != HttpDownloader::Transport::WOLFSSL) GTEST_SKIP();
+  replies.assign(2, Reply{200, "ok", 2});
+  HttpDownloader::DownloadOptions options;
+  options.transport = GetParam();
+  HttpDownloader::Session session;
+  options.session = &session;
+  auto sink = [](const uint8_t*, size_t) { return true; };
+  // OpdsCatalogClient: an anonymous probe keeps a wolfSSL connection, then retries with credentials.
+  ASSERT_EQ(HttpDownloader::streamUrl("https://example.com/", sink, nullptr, "", "", options), HttpDownloader::OK);
+  EXPECT_EQ(secureLive, 1u);
+  ASSERT_EQ(HttpDownloader::streamUrl("https://example.com/", sink, nullptr, "user", "pass", options),
+            HttpDownloader::OK);
+  EXPECT_EQ(httpReceiveBuffers.size(), 1u);
+  EXPECT_EQ(secureLive, 0u);
+}
 TEST_P(HttpDownloaderTest, ScopedSessionClosesOnFailureCancellationAndLowHeap) {
   if (GetParam() != HttpDownloader::Transport::WOLFSSL) GTEST_SKIP();
   replies.assign(10, Reply{200, "ok", 2});

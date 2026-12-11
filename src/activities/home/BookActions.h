@@ -43,6 +43,5 @@ bool toggleBookCompleted(const std::string& fullPath, const std::string& display
 // False when every recents slot is pinned.
 bool toggleBookPinned(const std::string& fullPath, const std::string& displayName, bool& pinned);
 void drawToast(const GfxRenderer& renderer, const char* msg, const char* detail = nullptr);
-void showTouchscreenToast(const GfxRenderer& renderer);
 
 }  // namespace BookActions

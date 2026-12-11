@@ -25,21 +25,8 @@ FORBIDDEN_SYMBOLS = (
 )
 
 
-def _capability_enabled(env):
-    for define in env.get("CPPDEFINES", []):
-        if isinstance(define, (list, tuple)):
-            name, value = define[0], define[1]
-        else:
-            name, value = define, None
-        if name == "CROSSINK_APP_CAP_TOUCH":
-            return str(value) == "1"
-    raise RuntimeError("CROSSINK_APP_CAP_TOUCH is missing from CPPDEFINES")
-
-
 def audit_app_touch_gate(target, source, env):
-    del source
-    if _capability_enabled(env):
-        return
+    del source  # The X3 image never has touch UI, so every build is audited.
 
     compiler = os.path.basename(env.subst("$CC"))
     if not compiler.endswith("gcc"):

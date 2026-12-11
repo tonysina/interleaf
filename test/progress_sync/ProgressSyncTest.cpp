@@ -7,7 +7,8 @@
 #include "SyncJsonAllocator.h"
 
 bool KOReaderCredentialStore::hasCredentials() const { return true; }
-std::string KOReaderCredentialStore::getBaseUrl() const { return "https://sync.test"; }
+std::string testBaseUrl = "http://sync.test";
+std::string KOReaderCredentialStore::getBaseUrl() const { return testBaseUrl; }
 std::string KOReaderCredentialStore::getMd5Password() const { return "hash"; }
 SyncServerSupport KOReaderCredentialStore::getServerSupport() const { return SyncServerSupport::SUPPORTED; }
 
@@ -29,6 +30,7 @@ class ProgressSync : public ::testing::Test {
   Client::ChangesPage result;
   void SetUp() override {
     testHttp = {};
+    testBaseUrl = "http://sync.test";
     ESP = {};
     Storage.files.clear();
     failBookmarkWriteOpen = failBookmarkSync = failBookmarkClose = false;
@@ -156,6 +158,25 @@ TEST_F(ProgressSync, PreservesTlsFloors) {
   ESP.largest = Client::MIN_MAX_ALLOC_HEAP_FOR_TLS - 1;
   EXPECT_EQ(pull(), Client::LOW_MEMORY);
   EXPECT_TRUE(testHttp.urls.empty());
+}
+TEST_F(ProgressSync, RefusesCredentialsOverUnverifiedHttps) {
+  // SecureNet cannot verify the certificate, so no request may carry x-auth-* over https.
+  KOReaderProgress progress{};
+  progress.document = DOCUMENT;
+  std::vector<KOReaderProgress> batch{progress};
+  for (const auto* url : {"https://sync.test", "HTTPS://sync.test"}) {
+    testBaseUrl = url;
+    testHttp.replies = {{"{}"}};
+    EXPECT_TRUE(Client::refusesUnverifiedTls()) << url;
+    EXPECT_EQ(Client::authenticate(), Client::NETWORK_ERROR) << url;
+    EXPECT_EQ(Client::getProgress(DOCUMENT, progress), Client::NETWORK_ERROR) << url;
+    EXPECT_EQ(Client::updateProgress(progress), Client::NETWORK_ERROR) << url;
+    EXPECT_EQ(Client::updateProgressBatch(batch), Client::NETWORK_ERROR) << url;
+    EXPECT_EQ(pull(), Client::NETWORK_ERROR) << url;
+    EXPECT_TRUE(testHttp.urls.empty()) << url;
+  }
+  testBaseUrl = "http://sync.test";
+  EXPECT_FALSE(Client::refusesUnverifiedTls());
 }
 TEST_F(ProgressSync, SingleProgressUsesSameStagedAndCompleteResponseRules) {
   KOReaderProgress progress;

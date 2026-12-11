@@ -95,7 +95,7 @@ TEST_F(SdFontBitmapStorageTest, ProductionLoadGrowRetainReleaseAndReload) {
   ASSERT_EQ(font.prewarm("A", 1), 0);
   auto* data = font.getEpdFont()->data;
   ASSERT_NE(data->bitmap, nullptr);
-  EXPECT_EQ(byteBufferPool(data->bitmap), MemoryPool::Psram);
+  EXPECT_EQ(byteBufferPool(data->bitmap), MemoryPool::Internal);
   EXPECT_EQ(memcmp(data->bitmap, fixture().data() + 64 + 24 + 4 * sizeof(EpdGlyph), 8), 0);
   const auto* first = data->bitmap;
   font.clearCache();
@@ -103,7 +103,7 @@ TEST_F(SdFontBitmapStorageTest, ProductionLoadGrowRetainReleaseAndReload) {
   EXPECT_EQ(font.getEpdFont()->data->bitmap, first);
   ASSERT_EQ(font.prewarm("ABC", 1), 0);
   data = font.getEpdFont()->data;
-  EXPECT_EQ(byteBufferPool(data->bitmap), MemoryPool::Psram);
+  EXPECT_EQ(byteBufferPool(data->bitmap), MemoryPool::Internal);
   for (uint32_t cp : {uint32_t('A'), uint32_t('B'), uint32_t('C'), 0xFFFDu}) {
     const auto* glyph = font.getEpdFont()->findGlyph(decoded, cp);
     ASSERT_NE(glyph, nullptr);
@@ -259,80 +259,6 @@ TEST_F(SdFontBitmapStorageTest, FailureAfterSharedStylesCanUnloadAndRetry) {
   ASSERT_EQ(font.prewarm("A", 0x0F), 0);
 }
 
-TEST_F(SdFontBitmapStorageTest, ContentGlyphsSurviveRedrawsAndReleaseTheirPsram) {
-  EpdGlyph decoded;
-  SdCardFont font;
-  const size_t budget = SdCardFont::contentResidentBytes("font.cpfont", 12 * 1024);
-  ASSERT_TRUE(font.load("font.cpfont", budget));
-  ASSERT_EQ(font.prewarm("ABC", 1, true), 0);
-  EXPECT_TRUE(fakeheap::live.empty());
-  ASSERT_EQ(font.prewarm("ABC", 1), 0);
-  ASSERT_EQ(fakeheap::live.size(), 1);
-  EXPECT_TRUE(fakeheap::live.begin()->second.external);
-  EXPECT_EQ(fakeheap::live.begin()->second.bytes, 128 * 8);
-  EXPECT_EQ(fakeheap::internal.attempts, 0);
-  const EpdGlyph* last = nullptr;
-  for (unsigned pass = 0; pass < 10; ++pass) {
-    const size_t reads = Storage.data("font.cpfont").readCalls;
-    for (unsigned i = 0; i < 3; ++i) {
-      const auto* glyph = font.getEpdFont()->findGlyph(decoded, 'A' + i);
-      ASSERT_NE(glyph, nullptr);
-      EXPECT_TRUE(font.isOverflowGlyph(glyph));
-      const auto* pixels = font.getOverflowBitmap(glyph);
-      ASSERT_NE(pixels, nullptr);
-      for (unsigned j = 0; j < 8; ++j) EXPECT_EQ(pixels[j], i * 8 + j);
-      last = glyph;
-    }
-    if (pass) EXPECT_EQ(Storage.data("font.cpfont").readCalls, reads);
-    // Menus and grayscale passes clear ordinary overflow slots between redraws.
-    font.clearCache();
-    {
-      SdCardFont::MetricsScope measure(&font);
-      EXPECT_EQ(font.getEpdFont()->findGlyph(decoded, 'C'), last);
-    }
-  }
-  const size_t attempts = fakeheap::external.attempts;
-  font.releaseForLowMemory(true);
-  EXPECT_TRUE(fakeheap::live.empty());
-  EXPECT_EQ(font.getOverflowBitmap(last), nullptr);
-  ASSERT_EQ(font.prewarm("ABC", 1), 0);
-  EXPECT_EQ(fakeheap::external.attempts, attempts + 1);
-  const auto* glyph = font.getEpdFont()->findGlyph(decoded, 'A');
-  ASSERT_NE(glyph, nullptr);
-  ASSERT_NE(font.getOverflowBitmap(glyph), nullptr);
-  EXPECT_EQ(font.getOverflowBitmap(glyph)[0], 0);
-  font.clearPersistentCache();
-  EXPECT_EQ(font.getOverflowBitmap(glyph), nullptr);
-  glyph = font.getEpdFont()->findGlyph(decoded, 'B');
-  ASSERT_NE(glyph, nullptr);
-  EXPECT_EQ(font.getOverflowBitmap(glyph)[0], 8);
-  ASSERT_TRUE(font.load("font.cpfont", budget));
-  EXPECT_TRUE(fakeheap::live.empty());
-}
-
-TEST_F(SdFontBitmapStorageTest, PsramContentCacheNeverFallsBackToInternalRamOrRetriesEachFrame) {
-  EpdGlyph decoded;
-  for (unsigned failure = 1; failure < 4; ++failure) {
-    fakeheap::reset(failure != 0);
-    SdCardFont font;
-    ASSERT_TRUE(font.load("font.cpfont", 12 * 1024));
-    if (failure == 1) fakeheap::external.free = MemoryBudget::EPUB_PSRAM_RESERVE;
-    if (failure == 2) fakeheap::external.largest = 1;
-    if (failure == 3) fakeheap::external.fail = 1;
-    for (unsigned pass = 0; pass < 3; ++pass) {
-      ASSERT_EQ(font.prewarm("ABC", 1), 0);
-      const auto* glyph = font.getEpdFont()->findGlyph(decoded, 'B');
-      ASSERT_NE(glyph, nullptr);
-      ASSERT_NE(font.getOverflowBitmap(glyph), nullptr);
-      EXPECT_EQ(font.getOverflowBitmap(glyph)[0], 8);
-      font.clearCache();
-      EXPECT_TRUE(fakeheap::live.empty());
-      EXPECT_EQ(fakeheap::internal.attempts, 0);
-      EXPECT_EQ(fakeheap::external.attempts, failure == 3 ? 1 : 0);
-    }
-  }
-}
-
 TEST_F(SdFontBitmapStorageTest, ContentBitmapReadFailureDoesNotPublishPartialPixels) {
   EpdGlyph decoded;
   for (bool psram : {false, true}) {
@@ -410,8 +336,7 @@ TEST_F(SdFontBitmapStorageTest, ContentCacheCollisionsAndOversizedGlyphsPreserve
     ASSERT_TRUE(font.load("collisions.cpfont", 12 * 1024));
     ASSERT_EQ(font.prewarm("", 1), 0);
     ASSERT_EQ(fakeheap::live.size(), 1);
-    const size_t expectedBytes =
-        psram ? 64 * 1024 : 12 * 1024 - SdCardFont::contentResidentBytes("collisions.cpfont", 12 * 1024);
+    const size_t expectedBytes = 12 * 1024 - SdCardFont::contentResidentBytes("collisions.cpfont", 12 * 1024);
     EXPECT_EQ(fakeheap::live.begin()->second.bytes, expectedBytes);
     for (unsigned pass = 0; pass < 2; ++pass) {
       // More distinct keys than slots forces eviction without knowing the hash.
@@ -430,7 +355,7 @@ TEST_F(SdFontBitmapStorageTest, ContentCacheCollisionsAndOversizedGlyphsPreserve
       for (unsigned j = 0; j < largeBytes; ++j) EXPECT_EQ(bitmap[j], 0x5A);
       font.clearCache();
     }
-    EXPECT_EQ(fakeheap::internal.attempts, psram ? 0u : 1u);
+    EXPECT_EQ(fakeheap::internal.attempts, 1u);
     EXPECT_EQ(Storage.openHandles("collisions.cpfont"), 0);
   }
 }
@@ -545,7 +470,7 @@ TEST_F(SdFontBitmapStorageTest, IncrementalStylesAndSupplementaryCoverageStayDis
   }
 }
 
-TEST_F(SdFontBitmapStorageTest, ZeroBitmapExtensionAndLowMemoryRebuildStayValid) {
+TEST_F(SdFontBitmapStorageTest, ZeroBitmapExtensionStaysValid) {
   EpdGlyph decoded;
   auto bytes = fixture();
   EpdGlyph space{};
@@ -565,12 +490,6 @@ TEST_F(SdFontBitmapStorageTest, ZeroBitmapExtensionAndLowMemoryRebuildStayValid)
   ASSERT_NE(blank, nullptr);
   EXPECT_EQ(blank->dataLength, 0);
   EXPECT_EQ(blank->advanceX, 64);
-  // Too little headroom for staging: use the existing cold rebuild, then recover.
-  fakeheap::internal.free = 40 * 1024 + 1;
-  ASSERT_EQ(font.prewarm("ABC", 1), 0);
-  const auto* glyph = font.getEpdFont()->findGlyph(decoded, 'C');
-  ASSERT_NE(glyph, nullptr);
-  EXPECT_EQ(font.getEpdFont()->data->bitmap[glyph->dataOffset], 16);
 }
 
 TEST_F(SdFontBitmapStorageTest, C3ContentCacheReusesPixelsWithinResidentCeiling) {

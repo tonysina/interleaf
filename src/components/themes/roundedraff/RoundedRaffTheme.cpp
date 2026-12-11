@@ -12,7 +12,6 @@
 #include <vector>
 
 #include "RecentBooksStore.h"
-#include "components/TouchRegistry.h"
 #include "components/UITheme.h"
 #include "components/UiAppHelpers.h"
 #include "fontIds.h"
@@ -87,7 +86,6 @@ void RoundedRaffTheme::drawRecentBookCover(GfxRenderer& renderer, Rect rect, con
   // Draw cover image as background if available (inside the box)
   // Only load from SD on first render, then use stored buffer
   if (hasContinueReading) {
-    TouchRegistry::getInstance().add(Rect{tileX, tileY, tileWidth, tileHeight}, 0, TouchRegistry::Cover);
     RecentBook book = recentBooks[0];
     if (!coverRendered) {
       std::string coverPath = book.coverBmpPath;
@@ -184,8 +182,6 @@ void RoundedRaffTheme::drawButtonMenu(GfxRenderer& renderer, Rect rect, int butt
         menuMaxWidth, renderer.getTextWidth(menuFontId, truncatedLabel.c_str(), EpdFontFamily::BOLD) + kRowPaddingX);
     const bool isSelected = selectedIndex == i;
     const Rect rowRect{rowX, rowY, menuMaxWidth, rowHeight};
-    TouchRegistry::getInstance().add(buttonMenuTouchTarget(rowRect, rect, i == buttonCount - 1, rowGap), i,
-                                     TouchRegistry::Item);
     renderer.fillRoundedRect(rowX, rowY, rowWidth, rowHeight, kMenuRadius, isSelected ? Color::Black : Color::White);
     const int textY = rowY + (rowHeight - textLineHeight) / 2;
     const int textX = rowX + kInteractiveInsetX;
@@ -301,7 +297,6 @@ void RoundedRaffTheme::drawList(const GfxRenderer& renderer, Rect rect, int item
       renderer.drawLine(rowX, rowY + currentRowHeight - 1, rowX + rowWidth, rowY + currentRowHeight - 1, true);
       continue;
     }
-    TouchRegistry::getInstance().add(Rect{rowX, rowY, rowWidth, currentRowHeight}, i, TouchRegistry::Item);
 
     renderer.fillRoundedRect(rowX, rowY, rowWidth, currentRowHeight, kRowRadius,
                              isSelected ? Color::Black : Color::White);
@@ -357,8 +352,6 @@ void RoundedRaffTheme::drawList(const GfxRenderer& renderer, Rect rect, int item
 
 void RoundedRaffTheme::drawButtonHints(GfxRenderer& renderer, const char* btn1, const char* btn2, const char* btn3,
                                        const char* btn4, const bool allowInvertedText) const {
-  if (gpio.hasTouch()) return;
-
   const GfxRenderer::Orientation origOrientation = renderer.getOrientation();
   const bool invertText = allowInvertedText && origOrientation == GfxRenderer::Orientation::PortraitInverted;
   renderer.setOrientation(GfxRenderer::Orientation::Portrait);
@@ -404,7 +397,6 @@ void RoundedRaffTheme::drawButtonHints(GfxRenderer& renderer, const char* btn1, 
     const int x = invertText ? pageWidth - boxes.x[i] - boxes.width[i] : boxes.x[i];
     const int textWidth = renderer.getTextWidth(guideFontId, text.c_str());
     renderer.drawText(guideFontId, x + (boxes.width[i] - textWidth) / 2, textY, text.c_str());
-    TouchRegistry::getInstance().add(Rect{boxes.x[i], outlineY, boxes.width[i], hintHeight}, i, TouchRegistry::Button);
   }
 
   renderer.setOrientation(origOrientation);

@@ -71,41 +71,6 @@ std::atomic<bool> quitRequested{false};
 static int currentWindowWidth = 0;
 static int currentWindowHeight = 0;
 
-void simulatorWindowPointToPanelNormalized(const int windowX, const int windowY, float& nx, float& ny) {
-  extern GfxRenderer renderer;
-  const bool portrait =
-      renderer.getOrientation() == GfxRenderer::Portrait || renderer.getOrientation() == GfxRenderer::PortraitInverted;
-  const int logicalX = windowX - (portrait ? kPanelX : 0) + SIMULATOR_BEZEL_INSET;
-  const int logicalY = windowY - (portrait ? kPanelY : 0) + SIMULATOR_BEZEL_INSET;
-  int panelX = 0;
-  int panelY = 0;
-
-  switch (renderer.getOrientation()) {
-    case GfxRenderer::Portrait:
-      panelX = logicalY;
-      panelY = HalDisplay::DISPLAY_HEIGHT - 1 - logicalX;
-      break;
-    case GfxRenderer::PortraitInverted:
-      panelX = HalDisplay::DISPLAY_WIDTH - 1 - logicalY;
-      panelY = logicalX;
-      break;
-    case GfxRenderer::LandscapeClockwise:
-      panelX = HalDisplay::DISPLAY_WIDTH - 1 - logicalX;
-      panelY = HalDisplay::DISPLAY_HEIGHT - 1 - logicalY;
-      break;
-    case GfxRenderer::LandscapeCounterClockwise:
-    default:
-      panelX = logicalX;
-      panelY = logicalY;
-      break;
-  }
-
-  panelX = std::clamp(panelX, 0, static_cast<int>(HalDisplay::DISPLAY_WIDTH) - 1);
-  panelY = std::clamp(panelY, 0, static_cast<int>(HalDisplay::DISPLAY_HEIGHT) - 1);
-  nx = static_cast<float>(panelX) / (HalDisplay::DISPLAY_WIDTH - 1);
-  ny = static_cast<float>(panelY) / (HalDisplay::DISPLAY_HEIGHT - 1);
-}
-
 namespace {
 
 struct GrayscalePreviewState {

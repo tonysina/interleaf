@@ -27,13 +27,11 @@ void KeyboardLayoutsActivity::onEnter() {
   topIndex = 0;
   visibleRows = 1;
   edited = false;
-  uiReady = false;
   for (uint8_t i = 0; i < keyboard_layouts::COUNT; ++i) {
     rowItems[i].label = I18N.getLanguageName(keyboard_layouts::ALL[i].language);
     rowItems[i].actionValue = static_cast<int16_t>(i);
   }
   applySharedUiTheme(app, uiTarget);
-  app.on(ACTION_ROW, &KeyboardLayoutsActivity::onRowEvent, this);
   app.setScreen(&KeyboardLayoutsActivity::listScreen, this);
   requestUpdate();
 }
@@ -62,40 +60,13 @@ void KeyboardLayoutsActivity::toggleSelected() {
   requestUpdate();
 }
 
-void KeyboardLayoutsActivity::onRowEvent(const fui::ActionEvent& event, void* user) {
-  auto* self = static_cast<KeyboardLayoutsActivity*>(user);
-  if (event.value < 0 || event.value >= keyboard_layouts::COUNT) return;
-  self->selectedIndex = event.value;
-  self->toggleSelected();
-}
-
 void KeyboardLayoutsActivity::loop() {
-  if (TouchHeaderBackButton::wasTapped(mappedInput, renderer) ||
-      mappedInput.wasPressed(MappedInputManager::Button::Back)) {
+  if (mappedInput.wasPressed(MappedInputManager::Button::Back)) {
     finish();
     return;
   }
-  if (uiReady) {
-    const auto snapshot = touchSnapshotFrom(mappedInput);
-    if (snapshot.touchPressed || snapshot.touchReleased) {
-      const auto event = app.route(snapshot);
-      if (app.invalidated()) requestUpdate();
-      if (event) return;
-    }
-  }
   if (mappedInput.wasReleased(MappedInputManager::Button::Confirm)) {
     toggleSelected();
-    return;
-  }
-
-  const auto swipe = mappedInput.wasSwipe();
-  if (swipe == MappedInputManager::SwipeDir::Up || swipe == MappedInputManager::SwipeDir::Down) {
-    const int next = scrollListBy(topIndex, swipe == MappedInputManager::SwipeDir::Up ? visibleRows : -visibleRows,
-                                  visibleRows, keyboard_layouts::COUNT);
-    if (next != topIndex) {
-      topIndex = next;
-      requestUpdate();
-    }
     return;
   }
 
@@ -150,14 +121,8 @@ void KeyboardLayoutsActivity::render(RenderLock&&) {
   renderer.clearScreen();
   const auto& metrics = UITheme::getInstance().getMetrics();
   const Rect header = TouchHeaderBackButton::headerRect(renderer, mappedInput);
-  if (mappedInput.hasTouchHardware()) {
-    TouchHeaderBackButton::draw(renderer, uiTarget, header, tr(STR_KEYBOARD_LAYOUTS), false);
-  } else {
-    GUI.drawHeader(renderer, header, tr(STR_KEYBOARD_LAYOUTS));
-  }
-  uiReady = false;
+  GUI.drawHeader(renderer, header, tr(STR_KEYBOARD_LAYOUTS));
   renderUiApp(app, uiTarget);
-  uiReady = true;
   const auto labels = mappedInput.mapLabels(mappedInput.withBackArrow(tr(STR_BACK)), tr(STR_SELECT), nullptr, nullptr);
   GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
   renderer.displayBuffer();

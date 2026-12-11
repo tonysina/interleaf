@@ -86,10 +86,7 @@ int configureUiList(fui::ListProps&, const TestTheme&, fui::Rect, UiListRowType)
 int scrollListBy(int top, int, int, int) { return top; }
 const char* tr(int) { return "Unknown"; }
 constexpr int STR_UNKNOWN_CHAPTER = 1, STR_NO_BOOKMARKS = 2;
-constexpr int ACTION_DELETE = 2, ACTION_ROW = 1;
-struct Swipe {
-  fui::ListRevealAction reveal(int) { return {}; }
-};
+constexpr int ACTION_ROW = 1;
 struct EpubReaderBookmarkListActivity {
   struct UiApp {
     using ScreenType = Screen;
@@ -98,7 +95,6 @@ struct EpubReaderBookmarkListActivity {
   char rowProgress[16]{};
   Renderer renderer;
   int mappedInput = 0, uiTarget = 0, selectedIndex = 0, topIndex = 0, visibleRows = 1;
-  Swipe swipeDelete;
   static void provideRow(void*, uint16_t, fui::ListItem&);
   void buildListScreen(Screen&);
 };

@@ -15,7 +15,6 @@
 #include "FinishedBookCache.h"
 #include "RecentBooksStore.h"
 #include "activities/Activity.h"
-#include "components/SwipeDeleteRow.h"
 #include "util/ButtonNavigator.h"
 
 class FileBrowserActivity final : public Activity {
@@ -84,10 +83,6 @@ class FileBrowserActivity final : public Activity {
 
   freeink::ui::GfxRendererTarget uiTarget;  // must precede `app`: the app holds a reference to it
   UiApp app;
-  SwipeDeleteRow swipeDelete;
-  // render() rebuilds the app's interaction table; loop() only routes touch
-  // snapshots against it while this is true (the two run on different tasks).
-  std::atomic<bool> uiReady{false};
   int visibleRows = 1;  // rows per page at the current scale; set by the screen builder
   int topIndex = 0;     // viewport scroll position, decoupled from the selection
   // The current FreeInkUI action payload is int16_t. For larger folders the
@@ -102,10 +97,6 @@ class FileBrowserActivity final : public Activity {
   bool isFinishedBook(const std::string& entry, const std::string& fullPath);
 
   static void listScreen(UiApp::ScreenType& screen, void* user);
-  static void onDeleteEvent(const freeink::ui::ActionEvent& event, void* user);
-  static void onRowEvent(const freeink::ui::ActionEvent& event, void* user);
-  static void onSettingsEvent(const freeink::ui::ActionEvent& event, void* user);
-  static void onSelectDirectoryEvent(const freeink::ui::ActionEvent& event, void* user);
   void buildListScreen(UiApp::ScreenType& screen);
   void selectDirectory();
   void activateSelected();
@@ -131,15 +122,11 @@ class FileBrowserActivity final : public Activity {
   const std::string& simulatorFolderPath() const { return basepath; }
   size_t simulatorSelectedIndex() const { return selectorIndex; }
   int simulatorTopIndex() const { return topIndex; }
-  bool simulatorDeleteRevealed() const { return swipeDelete.index >= 0; }
-  bool simulatorTouchActive() const { return app.touchActive(); }
   void simulatorOpenContextMenu() { showFileActionMenu(entryNameAt(selectorIndex)); }
   freeink::ui::Rect simulatorDirectorySelectRect() const { return directorySelectRect; }
 #endif
   explicit FileBrowserActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, std::string initialPath = "/",
                                Mode mode = Mode::Books, StrId directoryPickerTitle = StrId::STR_SELECT_RECEIVE_FOLDER);
-  bool handleFrontlightPanelResult(const FrontlightPanelResult& result) override;
-  void onFrontlightPanelClosed() override;
   void onEnter() override;
   void onExit() override;
   void loop() override;

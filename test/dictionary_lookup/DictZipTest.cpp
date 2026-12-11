@@ -116,6 +116,17 @@ class DictZipTest : public ::testing::Test {
     files["/test.ifo"] = "StarDict's dict ifo file\nsametypesequence=m\n";
     return Dictionary::locate("word");
   }
+  // What the reader shows for `word`: locate, open the definition source, resolve the slice.
+  std::string lookup(const std::string& word) {
+    const auto location = Dictionary::locate(word);
+    if (!location.found) return "";
+    DictionaryDefinitionSource source;
+    if (!source.open(location)) return "";
+    const auto slice =
+        Dictionary::resolveDefinitionSlice(location, Dictionary::readInfo(location.folderPath.c_str()), source);
+    if (!slice.found) return "";
+    return files[source.path()].substr(slice.offset, slice.size);
+  }
   bool extract(uint32_t offset, uint32_t size, DictZip::ExtractError* error = nullptr) {
     HalFile output;
     if (!Storage.openFileForWrite("TEST", "/output", output)) return false;
@@ -140,7 +151,7 @@ TEST_F(DictZipTest, DiscoversValidityAndBuildsQuickIndexForCompressedData) {
   EXPECT_TRUE(Dictionary::readInfo("/test").isCompressed);
   ASSERT_TRUE(Dictionary::prepareQuickIndex());
   EXPECT_TRUE(files.count("/test.qidx"));
-  EXPECT_EQ(Dictionary::lookup("word"), "a definition");
+  EXPECT_EQ(lookup("word"), "a definition");
   EXPECT_FALSE(files.count("/test.dict"));
   for (const auto& [path, data] : files) EXPECT_EQ(path.find("dict-entry-"), std::string::npos);
 }
@@ -163,7 +174,7 @@ TEST_F(DictZipTest, PrefersPlainDefinitionAndRetainsOriginalOffsets) {
   ASSERT_TRUE(source.open(location));
   EXPECT_EQ(source.path(), "/test.dict");
   EXPECT_EQ(source.offset(), 4u);
-  EXPECT_EQ(Dictionary::lookup("word"), "plain text");
+  EXPECT_EQ(lookup("word"), "plain text");
   source.reset();
   EXPECT_TRUE(files.count("/test.dict"));
 }
@@ -181,7 +192,7 @@ TEST_F(DictZipTest, ResolvesTypedHtmlAndBinaryFieldsInExtractedEntry) {
   ASSERT_TRUE(slice.found);
   EXPECT_TRUE(slice.isHtml);
   EXPECT_EQ(files[source.path()].substr(slice.offset, slice.size), "<p>HTML meaning</p>");
-  EXPECT_EQ(Dictionary::lookup("word"), "<p>HTML meaning</p>");
+  EXPECT_EQ(lookup("word"), "<p>HTML meaning</p>");
 }
 TEST_F(DictZipTest, RejectsOrdinaryGzipMalformedTablesAndOutOfBoundsRanges) {
   install("definition");
@@ -312,3 +323,21 @@ TEST_F(DictZipTest, OneShotInflateAndExactSizeChecksRemainIntact) {
   EXPECT_FALSE(reader.readExact(output.data(), data.size()));
 }
 }  // namespace
+TEST_F(DictZipTest, ConfiguredPathIgnoresOversizedDictionaryBin) {
+  files["/.crosspoint/dictionary.bin"] = "/dictionary/en";
+  EXPECT_EQ(Dictionary::readConfiguredDictPath(), "/dictionary/en");
+  files["/book/dictionary.bin"] = std::string(100 * 1024, 'x');  // corrupt per-book file: use the global one
+  EXPECT_EQ(Dictionary::readConfiguredDictPath("/book"), "/dictionary/en");
+  files["/book/dictionary.bin"] = "/dictionary/de";
+  EXPECT_EQ(Dictionary::readConfiguredDictPath("/book"), "/dictionary/de");
+  files["/.crosspoint/dictionary.bin"] = std::string(256, 'x');
+  EXPECT_EQ(Dictionary::readConfiguredDictPath(), "");
+  files["/.crosspoint/dictionary.bin"] = std::string(255, 'x');
+  EXPECT_EQ(Dictionary::readConfiguredDictPath(), std::string(255, 'x'));
+}
+TEST_F(DictZipTest, ConfiguredPathRecoversAnInterruptedSave) {
+  files["/.crosspoint/dictionary.bin.bak"] = "/dictionary/en";  // crash after moving the old file aside
+  EXPECT_EQ(Dictionary::readConfiguredDictPath(), "/dictionary/en");
+  EXPECT_TRUE(files.count("/.crosspoint/dictionary.bin"));
+  EXPECT_FALSE(files.count("/.crosspoint/dictionary.bin.bak"));
+}

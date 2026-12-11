@@ -7,7 +7,7 @@
 
 // Current button-only images target X3/X4/X4 Classic. Use the image capability
 // so a failed touch probe on another device cannot advertise front buttons.
-inline constexpr bool deviceHasFrontButtons() { return !CROSSINK_APP_CAP_TOUCH; }
+inline constexpr bool deviceHasFrontButtons() { return true; }
 
 inline bool deviceHasEdgeSideButtons(const HalGPIO& gpio) {
 #ifdef SIMULATOR
@@ -25,9 +25,3 @@ inline bool deviceUsesSideButtonHintGutters(const HalGPIO& gpio) {
   if (!deviceHasEdgeSideButtons(gpio)) return false;
   return true;
 }
-
-// Touch readers can safely dedicate both side buttons to a chord because Back
-// and Confirm remain available on-screen. X4 Classic has the same two edge
-// buttons plus a separate four-button front cluster, so it has the same escape
-// path without a touchscreen.
-inline bool deviceSupportsSideButtonChord(const HalGPIO& gpio) { return gpio.hasTouch(); }

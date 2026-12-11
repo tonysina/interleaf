@@ -28,9 +28,9 @@
 
 namespace {
 // AP Mode configuration
-constexpr const char* AP_SSID = "CrossPoint-Reader";
+constexpr const char* AP_SSID = "InterLeaf";
 constexpr const char* AP_PASSWORD = nullptr;  // Open network for ease of use
-constexpr const char* AP_HOSTNAME = "crosspoint";
+constexpr const char* AP_HOSTNAME = "interleaf";
 constexpr uint8_t AP_CHANNEL = 1;
 constexpr uint8_t AP_MAX_CONNECTIONS = 4;
 constexpr int QR_CODE_WIDTH = 198;
@@ -173,11 +173,6 @@ void CrossPointWebServerActivity::onNetworkModeSelected(const NetworkMode mode) 
   }
   LOG_DBG("WEBACT", "Network mode selected: %s", modeName);
 
-  if (mode == NetworkMode::USB_DRIVE) {
-    activityManager.goToUsbDrive();
-    return;
-  }
-
   if (mode == NetworkMode::SYNC_BOOKS || mode == NetworkMode::SYNC_READING_STATS ||
       mode == NetworkMode::SYNC_CLIPPINGS) {
     // Sync Books asks first; the targeted uploads start straight away. Each
@@ -230,9 +225,6 @@ void CrossPointWebServerActivity::onNetworkModeSelected(const NetworkMode mode) 
         break;
       case NetworkMode::CREATE_HOTSPOT:
         activityManager.goToHotspotFileTransfer(returnBookPath);
-        break;
-      case NetworkMode::USB_DRIVE:
-        activityManager.goToUsbDrive();
         break;
       case NetworkMode::OPDS_BROWSER:
       case NetworkMode::NEARBY_STATS_SYNC:
@@ -543,16 +535,11 @@ void CrossPointWebServerActivity::render(RenderLock&&) {
 
 void CrossPointWebServerActivity::renderHeader() const {
   const char* title = isApMode ? tr(STR_HOTSPOT_MODE) : tr(STR_FILE_TRANSFER);
-  if (mappedInput.hasTouchHardware()) {
-    TouchHeaderBackButton::drawCompact(renderer, title);
-  } else {
-    CompactHeader::drawTitle(renderer, title);
-  }
+  CompactHeader::drawTitle(renderer, title);
 }
 
 bool CrossPointWebServerActivity::exitRequested() const {
-  return TouchHeaderBackButton::wasTapped(mappedInput, renderer) ||
-         mappedInput.wasPressed(MappedInputManager::Button::Back) || mappedInput.wasHomeGesture();
+  return mappedInput.wasPressed(MappedInputManager::Button::Back);
 }
 
 void CrossPointWebServerActivity::renderServerRunning() const {

@@ -13,7 +13,6 @@
 #include "GlobalActions.h"
 #include "MappedInputManager.h"
 #include "ReaderGrayscale.h"
-#include "ReaderStatusBarTapTarget.h"
 #include "ReaderTiltPageTurn.h"
 #include "components/UITheme.h"
 
@@ -131,50 +130,6 @@ struct PageTurnResult {
   bool fromSideBtn;
   bool fromTilt;
 };
-
-struct TouchPageTurn {
-  bool prev;
-  bool next;
-  bool tapped;
-  int x;
-  int y;
-  unsigned long heldMs;
-};
-
-inline TouchPageTurn detectTouchPageTurn(const GfxRenderer& renderer, const MappedInputManager& input,
-                                         const bool rtlBook = false) {
-  (void)renderer;
-  (void)input;
-  (void)rtlBook;
-  return {false, false, false, 0, 0, 0};
-}
-
-inline bool isBottomStatusBarTap(const GfxRenderer& renderer, const int y, const int statusBarHeight) {
-  int orientedMarginTop, orientedMarginRight, orientedMarginBottom, orientedMarginLeft;
-  renderer.getOrientedViewableTRBL(&orientedMarginTop, &orientedMarginRight, &orientedMarginBottom,
-                                   &orientedMarginLeft);
-  return ReaderStatusBarTapTarget::containsBottom(y, renderer.getScreenHeight(), orientedMarginBottom, statusBarHeight);
-}
-
-inline bool isTopStatusBarTap(const GfxRenderer& renderer, const int y, const int statusBarHeight) {
-  return ReaderStatusBarTapTarget::containsTop(y, renderer.getScreenHeight(), UITheme::getTopStatusBarY(renderer),
-                                               statusBarHeight);
-}
-
-// Reader menu opens on an upward swipe anywhere on the open
-// page, or a long press of the capacitive home key (a short home tap still goes home).
-inline bool isTouchMenuGesture(const MappedInputManager& input) {
-  // The capacitive Home key is independent from screen touch. Its configured
-  // long-press reader-menu action must still work when screen touch is disabled.
-  return input.wasReaderMenuHold() || (input.hasTouch() && input.wasReaderMenuGesture());
-}
-
-// X4 Pro opens the reader menu with an upward swipe. Its top-edge downward
-// swipe is the opposite gesture and dismisses the menu instead of opening the
-// frontlight panel. Other touch boards retain their existing menu behavior.
-inline bool isTouchMenuDismissGesture(const MappedInputManager& input) {
-  return input.hasTouch() && input.hasHomeKey() && input.wasLightPanelGesture();
-}
 
 inline PageTurnResult detectPageTurn(const MappedInputManager& input) {
   const auto tilt = detectReaderTiltPageTurn(halTiltSensor, SETTINGS.tiltPageTurn, SETTINGS.tiltNextPageOnly);

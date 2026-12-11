@@ -15,6 +15,7 @@ target_include_directories(DictionaryLookupTest PRIVATE
   ${REPO_ROOT}/lib/InflateReader
   ${REPO_ROOT}/lib/uzlib/src
   ${REPO_ROOT}/lib/Memory
+  ${REPO_ROOT}/lib/FsHelpers
 )
 find_package(ZLIB REQUIRED)
 target_link_libraries(DictionaryLookupTest PRIVATE ZLIB::ZLIB crosspoint_test_common GTest::gtest_main)

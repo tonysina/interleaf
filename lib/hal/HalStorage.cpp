@@ -7,9 +7,6 @@
 #include <Logging.h>
 #include <SDCardManager.h>
 #include <esp_heap_caps.h>
-#if FREEINK_CAP_USB_MSC
-#include <UsbMassStorage.h>
-#endif
 
 #include <cassert>
 #include <cstdlib>
@@ -21,13 +18,6 @@
 #define SDCard SDCardManager::getInstance()
 
 HalStorage HalStorage::instance;
-
-#if FREEINK_CAP_USB_MSC
-class HalStorage::UsbDriveContext {
- public:
-  freeink::UsbMassStorage massStorage;
-};
-#endif
 
 namespace {
 constexpr uint16_t kFallbackYear = 2024;
@@ -119,11 +109,7 @@ void storageDateTimeCallback(uint16_t* date, uint16_t* time) {
 }
 }  // namespace
 
-HalStorage::HalStorage()
-#if FREEINK_CAP_USB_MSC
-    : usbDriveContext(new (std::nothrow) UsbDriveContext())
-#endif
-{
+HalStorage::HalStorage() {
   storageMutex = xSemaphoreCreateMutex();
   assert(storageMutex != nullptr);
 }
@@ -163,84 +149,6 @@ HalStorage::StartupError HalStorage::startupError() const {
 }
 
 bool HalStorage::ready() const { return SDCard.ready(); }
-
-bool HalStorage::beginUsbDrive() {
-#if FREEINK_CAP_USB_MSC
-  StorageLock lock;
-  if (!usbDriveContext) {
-    LOG_ERR("USB", "USB Drive context allocation failed");
-    return false;
-  }
-  auto* const blockDevice = SDCard.detachFilesystemForRawAccess();
-  if (!blockDevice) {
-    LOG_ERR("USB", "USB Drive requires a mounted SD filesystem");
-    return false;
-  }
-  if (!usbDriveContext->massStorage.begin(blockDevice)) {
-    LOG_ERR("USB", "USB Drive MSC initialization failed");
-    if (!SDCard.begin()) {
-      LOG_ERR("USB", "Unable to remount SD card after USB Drive startup failure");
-    }
-    return false;
-  }
-  return true;
-#elif defined(SIMULATOR) && CROSSINK_APP_CAP_USB_DRIVE
-  return true;
-#else
-  return false;
-#endif
-}
-
-bool HalStorage::disconnectUsbDriveHost() {
-#if FREEINK_CAP_USB_MSC
-  StorageLock lock;
-  return usbDriveContext && usbDriveContext->massStorage.disconnectHost();
-#else
-  return false;
-#endif
-}
-
-bool HalStorage::usbDriveHostSuspended() const {
-#if FREEINK_CAP_USB_MSC
-  StorageLock lock;
-  return usbDriveContext && usbDriveContext->massStorage.hostSuspended();
-#else
-  return false;
-#endif
-}
-
-bool HalStorage::endUsbDrive() {
-#if FREEINK_CAP_USB_MSC
-  StorageLock lock;
-  return !usbDriveContext || usbDriveContext->massStorage.end();
-#else
-  return true;
-#endif
-}
-
-UsbDriveState HalStorage::usbDriveState() const {
-#if FREEINK_CAP_USB_MSC
-  StorageLock lock;
-  if (!usbDriveContext) return UsbDriveState::Unsupported;
-  switch (usbDriveContext->massStorage.state()) {
-    case freeink::UsbMassStorageState::WaitingForHost:
-      return UsbDriveState::WaitingForHost;
-    case freeink::UsbMassStorageState::Connected:
-      return UsbDriveState::Connected;
-    case freeink::UsbMassStorageState::Accessed:
-      return UsbDriveState::Accessed;
-    case freeink::UsbMassStorageState::Ejected:
-      return UsbDriveState::Ejected;
-    case freeink::UsbMassStorageState::Disconnected:
-      return UsbDriveState::Disconnected;
-    case freeink::UsbMassStorageState::IoError:
-      return UsbDriveState::IoError;
-    case freeink::UsbMassStorageState::Idle:
-      break;
-  }
-#endif
-  return UsbDriveState::Unsupported;
-}
 
 // For the rest of the methods, we acquire the mutex to ensure thread safety
 

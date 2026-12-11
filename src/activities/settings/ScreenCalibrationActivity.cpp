@@ -127,7 +127,6 @@ void ScreenCalibrationActivity::onEnter() {
   device.safeArea = fui::Insets{SAFE_INSET, SAFE_INSET, SAFE_INSET, SAFE_INSET};
   app.setDevice(device);
   applySharedUiTheme(app, uiTarget);
-  app.on(ACTION_CONTROL, &ScreenCalibrationActivity::onControl, this);
   app.setScreen(&ScreenCalibrationActivity::calibrationScreen, this);
   LOG_DBG("CAL", "Calibration activity allocation: %u bytes", static_cast<unsigned>(sizeof(*this)));
   requestUpdate();
@@ -173,20 +172,6 @@ void ScreenCalibrationActivity::navigate(const int delta, const bool repeat) {
   requestUpdate();
 }
 
-void ScreenCalibrationActivity::onControl(const fui::ActionEvent& event, void* user) {
-  auto& self = *static_cast<ScreenCalibrationActivity*>(user);
-  // Rows, then decrease controls, then increase controls.
-  if (event.value >= ROW_COUNT) {
-    self.selected = (event.value - ROW_COUNT) % CONTROL_COUNT;
-    self.editing = true;
-    self.navigate(event.value < ROW_COUNT + CONTROL_COUNT ? -1 : 1);
-  } else {
-    self.selected = event.value;
-    self.editing = false;
-    self.activate();
-  }
-}
-
 void ScreenCalibrationActivity::loop() {
   RenderLock lock(*this);  // Draft, hit regions, and orientation share the render task.
   if (mappedInput.wasPressed(MappedInputManager::Button::Back)) {
@@ -197,14 +182,6 @@ void ScreenCalibrationActivity::loop() {
       finishAfterBackPress();
     }
     return;
-  }
-  if (uiReady) {
-    const auto input = touchSnapshotFrom(mappedInput);
-    if (input.touchPressed || input.touchReleased) {
-      const auto event = app.route(input);
-      if (app.invalidated()) requestUpdate();
-      if (event) return;
-    }
   }
   if (mappedInput.wasPressed(MappedInputManager::Button::Confirm)) {
     // Settings activates rows on release; do not let Save/Cancel reopen us.
@@ -230,9 +207,8 @@ void ScreenCalibrationActivity::calibrationScreen(UiApp::ScreenType& screen, voi
   const auto& renderer = self.renderer;
   const auto safe = screen.device().safeRect();
   const int lineHeight = renderer.getLineHeight(UI_10_FONT_ID);
-  const bool touch = self.mappedInput.hasTouch();
   const auto layout = ScreenCalibrationLayout::fit(screen.device().height, lineHeight, previewReserve(renderer),
-                                                   UITheme::getButtonHintsReserve(renderer), touch);
+                                                   UITheme::getButtonHintsReserve(renderer), false);
   const int panelY = layout.panelY;
   const int rowHeight = layout.rowHeight;
   const int stepSize = layout.stepSize;
@@ -320,17 +296,15 @@ void ScreenCalibrationActivity::calibrationScreen(UiApp::ScreenType& screen, voi
       std::min<int>(safe.bottom(), renderer.getScreenHeight() - UITheme::getButtonHintsReserve(renderer));
   const auto noteRect =
       fui::Rect{safe.x, static_cast<int16_t>(noteY), safe.width, static_cast<int16_t>(std::max(0, noteBottom - noteY))};
-  if (!touch) {
-    char upDown[48];
-    std::snprintf(upDown, sizeof(upDown), "%s/%s", tr(STR_DIR_UP), tr(STR_DIR_DOWN));
-    const KeyHint selectHints[] = {
-        {upDown, tr(STR_SELECT)}, {tr(STR_CONFIRM), tr(STR_CALIBRATION_EDIT_OR_APPLY)}, {tr(STR_BACK), tr(STR_CANCEL)}};
-    const KeyHint editHints[] = {{upDown, tr(STR_CALIBRATION_ADJUST)}, {tr(STR_CONFIRM), tr(STR_DONE)}};
-    if (self.editing)
-      drawKeyLegend(renderer, noteRect, editHints, 2);
-    else
-      drawKeyLegend(renderer, noteRect, selectHints, 3);
-  }
+  char upDown[48];
+  std::snprintf(upDown, sizeof(upDown), "%s/%s", tr(STR_DIR_UP), tr(STR_DIR_DOWN));
+  const KeyHint selectHints[] = {
+      {upDown, tr(STR_SELECT)}, {tr(STR_CONFIRM), tr(STR_CALIBRATION_EDIT_OR_APPLY)}, {tr(STR_BACK), tr(STR_CANCEL)}};
+  const KeyHint editHints[] = {{upDown, tr(STR_CALIBRATION_ADJUST)}, {tr(STR_CONFIRM), tr(STR_DONE)}};
+  if (self.editing)
+    drawKeyLegend(renderer, noteRect, editHints, 2);
+  else
+    drawKeyLegend(renderer, noteRect, selectHints, 3);
 }
 
 void ScreenCalibrationActivity::render(RenderLock&&) {
@@ -370,9 +344,7 @@ void ScreenCalibrationActivity::render(RenderLock&&) {
   }
   renderer.drawCenteredText(UI_10_FONT_ID, previewReserve(renderer), tr(STR_SCREEN_CALIBRATION), true,
                             EpdFontFamily::BOLD);
-  uiReady = false;
   app.render();
-  uiReady = true;
   const auto labels =
       mappedInput.mapLabels(mappedInput.withBackArrow(editing ? tr(STR_BACK) : tr(STR_CANCEL)),
                             editing ? tr(STR_CONFIRM) : (selected < CONTROL_COUNT ? tr(STR_EDIT) : tr(STR_SELECT)),

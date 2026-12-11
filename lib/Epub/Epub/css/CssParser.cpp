@@ -1026,43 +1026,6 @@ bool contextMatches(std::string_view prefix, const std::vector<CssAncestorEntry>
 
 // Rule processing
 
-CssParser::ParsedRule* CssParser::findPsramParsedRule(const std::string_view selector) const {
-  if (!parsedRuleBuckets_) return nullptr;
-  const size_t bucket = SvHash{}(selector) % PARSED_RULE_BUCKETS;
-  for (auto* rule = parsedRuleBuckets_[bucket]; rule; rule = rule->bucketNext) {
-    if (SvEqual{}(rule->selector, selector)) return rule;
-  }
-  return nullptr;
-}
-
-bool CssParser::addPsramParsedRule(const std::string_view selector, const CssStyle& style) {
-  if (!parsedRuleBuckets_) {
-    if (!parsedRuleArena_.init(4096)) return false;  // Arena logs fallible allocation failures.
-    parsedRuleBuckets_ = arenaNewArray<ParsedRule*>(parsedRuleArena_, PARSED_RULE_BUCKETS);
-    if (!parsedRuleBuckets_) {
-      LOG_ERR("CSS", "Failed to allocate PSRAM rule buckets");
-      return false;
-    }
-  }
-  const auto checkpoint = parsedRuleArena_.save();
-  auto* key = static_cast<char*>(parsedRuleArena_.alloc(selector.size(), alignof(char)));
-  auto* rule = arenaNew<ParsedRule>(parsedRuleArena_);
-  if (!key || !rule) {
-    parsedRuleArena_.restore(checkpoint);
-    LOG_ERR("CSS", "Failed to allocate PSRAM CSS rule (%u existing)", static_cast<unsigned>(psramParsedRuleCount_));
-    return false;
-  }
-  memcpy(key, selector.data(), selector.size());
-  rule->selector = {key, selector.size()};
-  rule->style = style;
-  const size_t bucket = SvHash{}(selector) % PARSED_RULE_BUCKETS;
-  rule->bucketNext = parsedRuleBuckets_[bucket];
-  rule->next = parsedRuleHead_;
-  parsedRuleBuckets_[bucket] = parsedRuleHead_ = rule;
-  ++psramParsedRuleCount_;
-  return true;
-}
-
 bool CssParser::processRuleBlockWithStyle(std::string_view selectorGroup, const CssStyle& style) {
   // Skip rules that don't define any supported properties to save RAM.
   if (!style.defined.anySet()) {
@@ -1159,17 +1122,6 @@ bool CssParser::processRuleBlockWithStyle(std::string_view selectorGroup, const 
 
         // Store or merge with existing. Hash/equal are case-insensitive, so two
         // selectors that differ only in ASCII case collide on insert and merge.
-        if (usePsramParsedRules_) {
-          if (auto* existing = findPsramParsedRule(sel)) {
-            existing->style.applyOver(style);
-          } else if (!hasHeapForRuleGrowth()) {
-            logHeapStop();
-            limitReached = true;
-          } else if (!addPsramParsedRule(sel, style)) {
-            limitReached = true;
-          }
-          return;
-        }
         if (ruleSpool_) {
           limitReached = !storeSpooledRule(sel, style);
           return;
@@ -1219,21 +1171,39 @@ bool CssParser::loadFromStream(FsFile& source, const std::string_view baseDir) {
   size_t atKeywordLen = 0;
   bool atKeywordDone = false, inFontFace = false, faceTruncated = false;
 
+  char quote = 0;
+  bool escaped = false;
+
   int bodyDepth = 0;
   bool skippingRule = false;
   bool stopParsing = false;
   CssStyle currentStyle;
 
   auto handleChar = [&](const char c) {
+    // Inside "..." or '...' the characters { } ; are text (content:"{"), not structure.
+    // A newline ends an unterminated string, as in CSS, so one stray quote cannot swallow the file.
+    const bool quoted = quote != 0;
+    if (quoted) {
+      if (escaped) {
+        escaped = false;
+      } else if (c == '\\') {
+        escaped = true;
+      } else if (c == quote || c == '\n') {
+        quote = 0;
+      }
+    } else if (c == '"' || c == '\'') {
+      quote = c;
+    }
+    const char op = quoted ? '\0' : c;
     if (inAtRule) {
-      if (c == '{') {
+      if (op == '{') {
         ++atDepth;
         if (atDepth == 1 && std::string_view(atKeyword, atKeywordLen) == "font-face") {
           inFontFace = true;
           declBuffer.clear();
           faceTruncated = false;
         }
-      } else if (c == '}') {
+      } else if (op == '}') {
         if (atDepth > 0) --atDepth;
         if (atDepth == 0) {
           if (inFontFace && !faceTruncated) stopParsing = !parseFontFace(declBuffer, baseDir);
@@ -1241,7 +1211,7 @@ bool CssParser::loadFromStream(FsFile& source, const std::string_view baseDir) {
           declBuffer.clear();
           inAtRule = false;
         }
-      } else if (c == ';' && atDepth == 0) {
+      } else if (op == ';' && atDepth == 0) {
         inAtRule = false;
       } else if (atDepth == 0 && !atKeywordDone) {
         if (!isCssWhitespace(c) && atKeywordLen < sizeof(atKeyword))
@@ -1266,7 +1236,7 @@ bool CssParser::loadFromStream(FsFile& source, const std::string_view baseDir) {
         atKeywordDone = false;
         return;
       }
-      if (c == '{') {
+      if (op == '{') {
         bodyDepth = 1;
         currentStyle = CssStyle{};
         declBuffer.clear();
@@ -1280,11 +1250,11 @@ bool CssParser::loadFromStream(FsFile& source, const std::string_view baseDir) {
     }
 
     // bodyDepth > 0
-    if (c == '{') {
+    if (op == '{') {
       ++bodyDepth;
       return;
     }
-    if (c == '}') {
+    if (op == '}') {
       --bodyDepth;
       if (bodyDepth == 0) {
         if (!skippingRule && !declBuffer.empty()) {
@@ -1304,7 +1274,7 @@ bool CssParser::loadFromStream(FsFile& source, const std::string_view baseDir) {
       return;
     }
     if (!skippingRule) {
-      if (c == ';') {
+      if (op == ';') {
         if (!declBuffer.empty()) {
           parseDeclarationIntoStyle(declBuffer, currentStyle);
           declBuffer.clear();
@@ -1350,7 +1320,7 @@ bool CssParser::loadFromStream(FsFile& source, const std::string_view baseDir) {
         // fall through to process current char
       }
 
-      if (c == '/') {
+      if (c == '/' && quote == 0) {
         maybeSlash = true;
         continue;
       }
@@ -1682,7 +1652,7 @@ bool CssParser::appendSpooledRule(RuleSpool& spool, const std::string_view selec
 
 bool CssParser::spillParsedRulesForHeap() {
   constexpr size_t bytes = sizeof(SelectorEntry) * MAX_RULES;
-  if (!allowDiskCompilation_ || usePsramParsedRules_ || ruleSpool_ || cachePath.empty() || rulesBySelector_.empty() ||
+  if (!allowDiskCompilation_ || ruleSpool_ || cachePath.empty() || rulesBySelector_.empty() ||
       !MemoryBudget::canAllocateInternal(bytes, 32 * 1024, bytes)) {
     return false;
   }
@@ -1812,10 +1782,6 @@ void CssParser::clearDiskRuleMemo() const {
 bool CssParser::lookupRule(std::string_view selector, CssStyle& outStyle) const {
   if (cacheLookupFailed_) {
     return false;
-  }
-  if (const auto* rule = findPsramParsedRule(selector)) {
-    outStyle = rule->style;
-    return true;
   }
   if (auto it = rulesBySelector_.find(selector); it != rulesBySelector_.end()) {
     outStyle = it->second;
@@ -2177,9 +2143,6 @@ bool CssParser::saveToCache(const bool complete, const bool terminal) const {
     writeRule(pair.first, pair.second);
     if (!writeOk) break;
   }
-  for (const auto* rule = parsedRuleHead_; rule && writeOk; rule = rule->next) {
-    writeRule(rule->selector, rule->style);
-  }
 
   // Write descendant rules: count, then (ancestorSelector, subjectSelector, CssStyle) per entry
   const auto descendantCount = static_cast<uint16_t>(descendantRules_.size());
@@ -2347,16 +2310,11 @@ bool CssParser::loadFromCache(const CacheLoadMode mode) {
   uint32_t hydratedIndexCrc = 0;
   const size_t freeHeapBeforeHydrate = ESP.getFreeHeap();
   const size_t arenaBytes = (static_cast<size_t>(ruleCount) * sizeof(CachedRule)) + CSS_RULE_ARENA_EXTRA_BYTES;
-  const bool external = psramHeapAvailable();
-  // The index and descendant/STL containers remain internal. Only remove the
-  // arena payload from their budget, never their existing 80 KiB reserve.
-  const bool admitted = external ? MemoryBudget::canAllocateInternal(0, CSS_RULE_ARENA_MIN_FREE_AFTER_ALLOC,
-                                                                     MIN_LARGEST_BLOCK_FOR_RULE_GROWTH)
-                                 : freeHeapBeforeHydrate >= MIN_FREE_HEAP_FOR_CSS_RULE_ARENA &&
-                                       freeHeapBeforeHydrate >= arenaBytes + CSS_RULE_ARENA_MIN_FREE_AFTER_ALLOC;
+  const bool admitted = freeHeapBeforeHydrate >= MIN_FREE_HEAP_FOR_CSS_RULE_ARENA &&
+                        freeHeapBeforeHydrate >= arenaBytes + CSS_RULE_ARENA_MIN_FREE_AFTER_ALLOC;
   const size_t diskIndexBytes = static_cast<size_t>(ruleCount) * sizeof(SelectorEntry);
-  const bool preferDisk = !external && mode == CacheLoadMode::PrioritizeLayoutHeap &&
-                          arenaBytes >= diskIndexBytes + CSS_INCREMENTAL_HEAP_SAVING;
+  const bool preferDisk =
+      mode == CacheLoadMode::PrioritizeLayoutHeap && arenaBytes >= diskIndexBytes + CSS_INCREMENTAL_HEAP_SAVING;
   if (ruleCount > 0 && admitted && !preferDisk) {
     if (cachedRuleArena_.init(arenaBytes)) {
       cachedRules_ = arenaNewArray<CachedRule>(cachedRuleArena_, ruleCount);
@@ -2368,9 +2326,7 @@ bool CssParser::loadFromCache(const CacheLoadMode mode) {
     }
   }
   if (ruleCount > 0) {
-    LOG_DBG("CSS", "Rule arena: bytes=%u pool=%s psramReserve=%u; %s", unsigned(arenaBytes),
-            memoryPoolName(cachedRuleArena_.head ? cachedRuleArena_.head->pool : MemoryPool::None),
-            unsigned(MemoryBudget::EPUB_PSRAM_RESERVE), hydrateSimpleRules ? "hydrated" : "disk index");
+    LOG_DBG("CSS", "Rule arena: bytes=%u; %s", unsigned(arenaBytes), hydrateSimpleRules ? "hydrated" : "disk index");
   }
 
   // C3 may need the disk index as its only lookup path, so size it with a
@@ -2427,11 +2383,8 @@ bool CssParser::loadFromCache(const CacheLoadMode mode) {
       const std::string_view selectorView(selectorBuf, selectorLen);
       const uint32_t hash = selectorHash(selectorView);
       const uint32_t secondaryHash = selectorSecondaryHash(selectorView);
-      if (!external) {
-        const SelectorEntry entry{hash, recordStart};
-        hydratedIndexCrc =
-            updateRuleIndexCrc(hydratedIndexCrc, reinterpret_cast<const uint8_t*>(&entry), sizeof(entry));
-      }
+      const SelectorEntry entry{hash, recordStart};
+      hydratedIndexCrc = updateRuleIndexCrc(hydratedIndexCrc, reinterpret_cast<const uint8_t*>(&entry), sizeof(entry));
       cachedRules_[hydratedRuleCount++] = {hash, secondaryHash, selectorLen, style};
     } else {
       if (!file.seek(nextRecord)) {
@@ -2527,7 +2480,7 @@ bool CssParser::loadFromCache(const CacheLoadMode mode) {
     LOG_DBG("CSS", "Truncated or invalid CSS font-face cache section");
     return failLoad();
   }
-  if (!external && hydrateSimpleRules && cachedRuleTableCount_ == cachedRuleCount_) {
+  if (hydrateSimpleRules && cachedRuleTableCount_ == cachedRuleCount_) {
     hydratedRuleIndexCrc_ = hydratedIndexCrc;
     hydratedRuleIndexCrcValid_ = true;
   }
@@ -2547,10 +2500,8 @@ bool CssParser::loadFromCache(const CacheLoadMode mode) {
 }
 
 bool CssParser::demoteHydratedRulesForLowMemory() {
-  // Releasing S3's PSRAM arena does not help the internal heap and would make
-  // its much faster resident lookup fall back to SD without a memory benefit.
-  if (psramHeapAvailable() || !cacheIndexLoaded_ || !hydratedRuleIndexCrcValid_ || cacheLookupFailed_ ||
-      !cachedRules_ || cachedRuleCount_ == 0 || cachedRuleTableCount_ != cachedRuleCount_ || cacheRuleOffsets_) {
+  if (!cacheIndexLoaded_ || !hydratedRuleIndexCrcValid_ || cacheLookupFailed_ || !cachedRules_ ||
+      cachedRuleCount_ == 0 || cachedRuleTableCount_ != cachedRuleCount_ || cacheRuleOffsets_) {
     return false;
   }
 

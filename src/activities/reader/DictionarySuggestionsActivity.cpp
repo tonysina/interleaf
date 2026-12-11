@@ -24,9 +24,7 @@ void DictionarySuggestionsActivity::onEnter() {
   selectedIndex = 0;
   topIndex = 0;
   visibleRows = 1;
-  uiReady = false;
   applySharedUiTheme(app, uiTarget);
-  app.on(ACTION_ROW, &DictionarySuggestionsActivity::onRowEvent, this);
   app.setScreen(&DictionarySuggestionsActivity::suggestionsScreen, this);
   uiItems.clear();
   uiItems.reserve(suggestions.size());
@@ -37,15 +35,6 @@ void DictionarySuggestionsActivity::onEnter() {
     uiItems.push_back(item);
   }
   requestUpdate();
-}
-
-void DictionarySuggestionsActivity::onRowEvent(const fui::ActionEvent& event, void* user) {
-  auto* self = static_cast<DictionarySuggestionsActivity*>(user);
-  if (event.value < 0 || event.value >= static_cast<int16_t>(self->suggestions.size())) return;
-  self->selectedIndex = event.value;
-  self->app.clearTapFlash();
-  self->setResult(WordResult{self->suggestions[self->selectedIndex]});
-  self->finish();
 }
 
 void DictionarySuggestionsActivity::suggestionsScreen(UiApp::ScreenType& screen, void* user) {
@@ -77,31 +66,6 @@ void DictionarySuggestionsActivity::buildSuggestionsScreen(UiApp::ScreenType& sc
 }
 
 void DictionarySuggestionsActivity::loop() {
-  if (TouchHeaderBackButton::wasTapped(mappedInput, renderer)) {
-    DictUtils::cancelAndFinish(*this);
-    return;
-  }
-
-  if (uiReady) {
-    const fui::InputSnapshot snap = touchSnapshotFrom(mappedInput);
-    if (snap.touchPressed || snap.touchReleased) {
-      const auto event = app.route(snap);
-      if (app.invalidated()) requestUpdate();
-      if (event) return;
-    }
-  }
-
-  const auto swipe = mappedInput.wasSwipe();
-  if (swipe == MappedInputManager::SwipeDir::Up || swipe == MappedInputManager::SwipeDir::Down) {
-    const int delta = swipe == MappedInputManager::SwipeDir::Up ? visibleRows : -visibleRows;
-    const int next = scrollListBy(topIndex, delta, visibleRows, static_cast<int>(suggestions.size()));
-    if (next != topIndex) {
-      topIndex = next;
-      requestUpdate();
-    }
-    return;
-  }
-
   if (mappedInput.wasReleased(MappedInputManager::Button::Confirm)) {
     setResult(WordResult{suggestions[selectedIndex]});
     finish();
@@ -128,14 +92,8 @@ void DictionarySuggestionsActivity::loop() {
 void DictionarySuggestionsActivity::render(RenderLock&&) {
   renderer.clearScreen();
   const Rect header = TouchHeaderBackButton::headerRect(renderer, mappedInput);
-  if (mappedInput.hasTouchHardware()) {
-    TouchHeaderBackButton::draw(renderer, uiTarget, header, tr(STR_DICT_DID_YOU_MEAN), true);
-  } else {
-    GUI.drawHeader(renderer, header, tr(STR_DICT_DID_YOU_MEAN));
-  }
-  uiReady = false;
+  GUI.drawHeader(renderer, header, tr(STR_DICT_DID_YOU_MEAN));
   renderUiApp(app, uiTarget);
-  uiReady = true;
   const auto labels = mappedInput.mapLabels(mappedInput.withBackArrow(tr(STR_BACK)), tr(STR_SELECT), nullptr, nullptr);
   GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
   renderer.displayBuffer(HalDisplay::FAST_REFRESH);

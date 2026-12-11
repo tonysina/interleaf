@@ -105,8 +105,6 @@ class LibraryBuilderTest : public ::testing::Test {
 
   void SetUp() override {
     fake::reset();
-    fake::psram = false;
-    fake::psramAllocations = 0;
     setSortRunCapacityForTesting(0);
     invalidateLibraryIndex();
     bookMetadata.clear();
@@ -1518,20 +1516,19 @@ TEST_F(LibraryBuilderTest, SpilledAndInRamSortsBuildIdenticalIndexes) {
     }
   };
   populate();
-  fake::psram = true;
+  setSortRunCapacityForTesting(1024);  // larger than the library: one in-RAM run
   ASSERT_TRUE(buildLibraryIndex("/", stats, true));
-  EXPECT_GT(fake::psramAllocations, 0u);
+  EXPECT_FALSE(Storage.exists("/.crosspoint/library.runs"));
   const auto inRam = fake::files[INDEX]->bytes;
 
   // Twenty-entry runs: 15 runs merged one entry per slice is the worst case.
   populate();
-  fake::psram = false;
   setSortRunCapacityForTesting(20);
   ASSERT_TRUE(buildLibraryIndex("/", stats, true));
   EXPECT_EQ(fake::files[INDEX]->bytes, inRam);
   EXPECT_FALSE(Storage.exists("/.crosspoint/library.runs"));
 
-  // A device without PSRAM now indexes past the old 4,096-book limit too.
+  // The X3 indexes past the old 4,096-book limit too.
   EXPECT_EQ(libraryBookLimit(), CLIX_MAX_RECORDS);
 }
 

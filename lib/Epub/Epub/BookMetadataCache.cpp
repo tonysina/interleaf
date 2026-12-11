@@ -464,9 +464,8 @@ bool BookMetadataCache::buildBookBin(const std::string& epubPath, const BookMeta
     closeBuildFiles();
     return false;
   }
-  // NOTE: We intentionally skip calling loadAllFileStatSlims() here.
-  // For large EPUBs (2000+ chapters), pre-loading all ZIP central directory entries
-  // into memory causes OOM crashes on ESP32-C3's limited ~380KB RAM.
+  // NOTE: We never pre-load all ZIP central directory entries into memory: for large
+  // EPUBs (2000+ chapters) that causes OOM crashes on ESP32-C3's limited ~380KB RAM.
   // Instead, for large books we use a bounded batch lookup that scans the ZIP
   // central directory once per chunk and matches spine targets by hash.
   // Extra scans for huge books trade I/O for bounded target scratch memory.
@@ -735,10 +734,12 @@ void BookMetadataCache::createSpineEntry(const std::string& href) {
     LOG_DBG("BMC", "createSpineEntry called but not in build mode");
     return;
   }
+  // spineCount is uint16 in book.bin: a wrap would make the book unopenable, so drop the extra entries.
+  if (spineCount == UINT16_MAX) return;
 
   const SpineEntry entry(href, 0, -1);
   writeSpineEntryTo(*passOut, entry);
-  spineCount++;
+  if (++spineCount == UINT16_MAX) LOG_ERR("BMC", "Spine has %u entries; ignoring the rest", spineCount);
 }
 
 void BookMetadataCache::createTocEntry(const std::string& title, const std::string& href, const std::string& anchor,
@@ -747,6 +748,8 @@ void BookMetadataCache::createTocEntry(const std::string& title, const std::stri
     LOG_DBG("BMC", "createTocEntry called but not in build mode");
     return;
   }
+  // tocCount is uint16 in book.bin: a wrap would make the book unopenable, so drop the extra entries.
+  if (tocCount == UINT16_MAX) return;
 
   int16_t spineIndex = -1;
 
@@ -799,7 +802,7 @@ void BookMetadataCache::createTocEntry(const std::string& title, const std::stri
   // device fonts have no combining-mark positioning, so NFD titles render broken.
   const TocEntry entry(composeTocTitle(title), href, anchor, level, spineIndex);
   writeTocEntryTo(*passOut, entry);
-  tocCount++;
+  if (++tocCount == UINT16_MAX) LOG_ERR("BMC", "TOC has %u entries; ignoring the rest", tocCount);
 }
 
 /* ============= READING / LOADING FUNCTIONS ================ */

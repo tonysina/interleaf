@@ -24,7 +24,6 @@ class UiListActivity : public Activity, protected UiAppHost<24, 6> {
  protected:
   using Host = UiAppHost<24, 6>;
   using UiScreen = Host::Screen;
-  bool routeTouch(const MappedInputManager& input);
   // Base-owned row action; subclass-registered actions start at ACTION_USER.
   static constexpr freeink::ui::ActionId ACTION_ROW = 1;
   static constexpr freeink::ui::ActionId ACTION_USER = 2;
@@ -85,8 +84,4 @@ class UiListActivity : public Activity, protected UiAppHost<24, 6> {
 
  private:
   static void screenTrampoline(UiScreen& screen, void* user);
-  static void rowActionTrampoline(const freeink::ui::ActionEvent& event, void* user);
-  // Named apart from UiAppHost::routeTouch so the host overload stays visible
-  // (not name-hidden) to subclasses with extra touch surfaces.
-  bool routeListTouch();
 };

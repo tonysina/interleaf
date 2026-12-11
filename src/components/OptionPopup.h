@@ -155,10 +155,6 @@ class OptionPopup {
     activate(currentIndex);
   }
 
-  // Dismiss on the press edge and suppress its matching release, so an
-  // activity revealed beneath a popup cannot receive the same tap.
-  void setDismissOnOutsideTouchDown(bool enabled) { dismissOnOutsideTouchDown = enabled; }
-
   // Actions that repaint synchronously can suppress the redundant update queued
   // after their selection callback returns.
   void skipPostSelectionUpdate() { skipPostSelectionUpdate_ = true; }
@@ -185,93 +181,6 @@ class OptionPopup {
     const int count = static_cast<int>(labels().size());
     if (count <= 0) {
       active = false;
-      return true;
-    }
-    int tx = 0;
-    int ty = 0;
-    if (input.wasScreenTouchDown(tx, ty)) {
-      touchDownOptionIndex = -1;
-      touchDownTarget = TouchTarget::None;
-      const auto& hitLayout = getLayout(input.getRenderer());
-      for (int i = 0; i < static_cast<int>(hitLayout.options.size()); i++) {
-        if (contains(hitLayout.options[i], tx, ty)) {
-          const int optionIndex = hitLayout.firstOptionIndex + i;
-          if (isDisabled(optionIndex) || optionIndex == inertOptionIndex) break;
-          touchDownOptionIndex = optionIndex;
-          touchDownTarget = TouchTarget::Option;
-          break;
-        }
-      }
-      if (confirmationMode && contains(hitLayout.cancel, tx, ty)) {
-        touchDownTarget = TouchTarget::Cancel;
-        return true;
-      }
-      if (confirmationMode && contains(hitLayout.save, tx, ty)) {
-        touchDownTarget = TouchTarget::Save;
-        return true;
-      }
-      if (dismissOnOutsideTouchDown && !contains(hitLayout.dialog, tx, ty)) {
-        input.suppressCurrentTouchContact();
-        cancel(input, requestUpdate, false);
-        return true;
-      }
-      if (confirmationMode && !contains(hitLayout.dialog, tx, ty)) {
-        touchDownTarget = TouchTarget::Outside;
-      }
-      return true;
-    }
-
-    if (input.wasScreenTapped(tx, ty)) {
-      const auto& hitLayout = getLayout(input.getRenderer());
-      if (touchDownTarget == TouchTarget::Cancel && contains(hitLayout.cancel, tx, ty)) {
-        cancel(input, requestUpdate, false);
-        return true;
-      }
-      if (touchDownTarget == TouchTarget::Save && contains(hitLayout.save, tx, ty)) {
-        confirm(input, requestUpdate, false);
-        return true;
-      }
-      if (touchDownTarget == TouchTarget::Outside && !contains(hitLayout.dialog, tx, ty)) {
-        cancel(input, requestUpdate, false);
-        return true;
-      }
-      if (touchDownTarget == TouchTarget::Option && touchDownOptionIndex >= 0) {
-        selectedIndex = touchDownOptionIndex;
-        touchDownOptionIndex = -1;
-        selectTouchOption(input, requestUpdate);
-        return true;
-      }
-      for (int i = 0; i < static_cast<int>(hitLayout.options.size()); i++) {
-        if (contains(hitLayout.options[i], tx, ty)) {
-          const int optionIndex = hitLayout.firstOptionIndex + i;
-          if (!isDisabled(optionIndex) && optionIndex != inertOptionIndex) {
-            selectedIndex = optionIndex;
-            selectTouchOption(input, requestUpdate);
-          }
-          return true;
-        }
-      }
-      // Taps on the dialog chrome (title, padding) keep the popup open; taps outside dismiss it
-      if (contains(hitLayout.dialog, tx, ty)) return true;
-      cancel(input, requestUpdate, false);
-      return true;
-    }
-
-    const auto swipe = input.wasSwipe();
-    if (swipe == MappedInputManager::SwipeDir::Up || swipe == MappedInputManager::SwipeDir::Down) {
-      const auto& hitLayout = getLayout(input.getRenderer());
-      const int visibleCount = static_cast<int>(hitLayout.options.size());
-      if (visibleCount < count) {
-        const int delta = swipe == MappedInputManager::SwipeDir::Up ? visibleCount : -visibleCount;
-        const int next = std::clamp(hitLayout.firstOptionIndex + delta, 0, count - visibleCount);
-        if (next != firstOptionIndex) {
-          firstOptionIndex = next;
-          layoutValid = false;
-          requestUpdate();
-        }
-      }
-      touchDownOptionIndex = -1;
-      touchDownTarget = TouchTarget::None;
       return true;
     }
 
@@ -394,10 +303,8 @@ class OptionPopup {
     int firstOptionIndex = 0;
   };
 
-  enum class TouchTarget : uint8_t { None, Option, Cancel, Save, Outside };
-
-  // Text measurement is expensive and wasScreenTouchDown() is level-triggered, so the
-  // layout is computed once per show() and cached rather than rebuilt every loop().
+  // Text measurement is expensive, so the layout is computed once per show() and
+  // cached rather than rebuilt every loop().
   const Layout& getLayout(const GfxRenderer& renderer) const {
     if (layoutValid) return layout;
 
@@ -409,12 +316,10 @@ class OptionPopup {
     // Must match BaseTheme::drawOptionPopup.
     const int popupTitleFontId = uiScaledFontId(UI_12_FONT_ID);
     const int popupNoteFontId = uiScaledFontId(UI_10_FONT_ID);
-    const bool touch = gpio.hasTouch();
     const EpdFontFamily::Style optionStyle =
         metrics.optionPopupOptionFontBold ? EpdFontFamily::BOLD : EpdFontFamily::REGULAR;
 
-    const bool touchActionStyle = touch && primaryOptionIndex >= 0 && labels().size() == 2;
-    const int itemSpacing = touchActionStyle ? TouchActionButtons::kDefaultGap : metrics.optionPopupItemSpacing;
+    const int itemSpacing = metrics.optionPopupItemSpacing;
     const int innerPadding = metrics.optionPopupInnerPadding;
     const int selectionHPadding = metrics.optionPopupSelectionHPadding;
     const int selectionVPadding = metrics.optionPopupSelectionVPadding;
@@ -424,8 +329,7 @@ class OptionPopup {
     const int noteLineHeight = renderer.getLineHeight(popupNoteFontId);
     const auto& note = selectedNote();
     const int noteHeight = note.visible() ? noteLineHeight * 2 + metrics.optionPopupTitleGap : 0;
-    const int rowHeight =
-        touchActionStyle ? TouchActionButtons::kDefaultHeight : optionLineHeight + selectionVPadding * 2;
+    const int rowHeight = optionLineHeight + selectionVPadding * 2;
 
     int maxTextWidth = renderer.getTextWidth(popupTitleFontId, title.c_str(), EpdFontFamily::BOLD);
     const auto options = labels();
@@ -491,39 +395,22 @@ class OptionPopup {
     layout.footer = TouchActionButtons::Layout();
     if (confirmationMode) {
       const int footerY = dialogY + dialogH - footerSpace;
-      const bool showCancelButton = gpio.hasTouch();
-      layout.cancel = showCancelButton ? Rect{dialogX, footerY, dialogW / 2, footerHeight} : Rect();
-      layout.save = showCancelButton ? Rect{dialogX + dialogW / 2, footerY, dialogW - dialogW / 2, footerHeight}
-                                     : Rect{dialogX, footerY, dialogW, footerHeight};
+      layout.cancel = Rect();
+      layout.save = Rect{dialogX, footerY, dialogW, footerHeight};
     } else {
       layout.cancel = Rect();
       layout.save = Rect();
     }
     layout.options.clear();
     layout.options.reserve(visibleCount);
-    if (touchActionStyle && visibleCount == 2) {
-      const auto actions =
-          TouchActionButtons::vertical(Rect{itemRectX, firstItemY, itemRectW, listHeight}, 2, rowHeight, itemSpacing);
-      const int primaryOffset = primaryOptionIndex - visibleStart;
-      const int secondaryOffset = primaryOffset == 0 ? 1 : 0;
-      layout.options.resize(2);
-      layout.options[primaryOffset] = actions.buttons[0];
-      layout.options[secondaryOffset] = actions.buttons[1];
-    } else {
-      for (int i = 0; i < visibleCount; i++) {
-        layout.options.push_back(Rect{itemRectX, firstItemY + i * (rowHeight + itemSpacing), itemRectW, rowHeight});
-      }
+    for (int i = 0; i < visibleCount; i++) {
+      layout.options.push_back(Rect{itemRectX, firstItemY + i * (rowHeight + itemSpacing), itemRectW, rowHeight});
     }
     layoutValid = true;
     return layout;
   }
 
-  static bool contains(const Rect& rect, const int x, const int y) {
-    return x >= rect.x && x < rect.x + rect.width && y >= rect.y && y < rect.y + rect.height;
-  }
-
   bool active = false;
-  bool dismissOnOutsideTouchDown = false;
   bool confirmationMode = false;
   bool footerFocused = false;
   std::string title;
@@ -535,8 +422,6 @@ class OptionPopup {
   std::vector<bool> disabledOptions;
   int selectedIndex = 0;
   mutable int firstOptionIndex = -1;
-  int touchDownOptionIndex = -1;
-  TouchTarget touchDownTarget = TouchTarget::None;
   std::function<void(int)> onSelectCallback;
   std::function<void()> onSaveCallback;
   std::function<void()> onCancelCallback;
@@ -561,8 +446,6 @@ class OptionPopup {
     optionNotes.clear();
     layoutValid = false;
     firstOptionIndex = -1;
-    touchDownOptionIndex = -1;
-    touchDownTarget = TouchTarget::None;
     if (!borrowedLabels.read) disabledOptions.assign(ownedStrings.size(), false);
     footerFocused = false;
     skipPostSelectionUpdate_ = false;
@@ -619,14 +502,6 @@ class OptionPopup {
     const bool skipUpdate = skipPostSelectionUpdate_;
     skipPostSelectionUpdate_ = false;
     if (!skipUpdate) requestUpdate();
-  }
-
-  void selectTouchOption(MappedInputManager& input, const std::function<void()>& requestUpdate) {
-    if (confirmationMode) {
-      activateSelection(input, requestUpdate, false);
-    } else {
-      save(input, requestUpdate, false);
-    }
   }
 
   static void suppressSelectionRelease(MappedInputManager& input, const bool suppressRelease) {

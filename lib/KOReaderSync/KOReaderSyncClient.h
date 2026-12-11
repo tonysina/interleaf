@@ -186,6 +186,10 @@ class KOReaderSyncClient {
   // CrossInk reader's progress.
   static bool readerId(char* out, size_t capacity);
 
+  // True (and logged) when the sync server URL is https. SecureNet has no CA
+  // bundle, so TLS is unverified there: credentials go only to http servers.
+  static bool refusesUnverifiedTls();
+
   /** HTTP status code from the last request (for diagnostics). */
   static int lastHttpCode;
 

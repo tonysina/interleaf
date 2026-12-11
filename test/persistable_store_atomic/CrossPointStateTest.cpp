@@ -113,3 +113,14 @@ TEST_F(CrossPointStateTest, RestoresCompleteLegacyTemporaryStateOnBoot) {
   EXPECT_TRUE(Storage.exists(STATE_PATH));
   EXPECT_FALSE(Storage.exists((std::string(STATE_PATH) + ".tmp").c_str()));
 }
+
+TEST_F(CrossPointStateTest, RetiredFrontlightDrawerOverlayLoadsAsNone) {
+  // 2 was the touch-only FrontlightDrawer overlay; 1 (ReaderDrawer) still resumes.
+  Storage.put(STATE_PATH, R"({"pendingOverlayOrigin":1,"pendingOverlayType":2,"pendingOverlayBookPath":"/a.epub"})");
+  ASSERT_TRUE(APP_STATE.loadFromFile());
+  EXPECT_EQ(APP_STATE.pendingOverlayResume.overlay, PendingOverlayType::None);
+  EXPECT_FALSE(APP_STATE.pendingOverlayResume.valid());
+  Storage.put(STATE_PATH, R"({"pendingOverlayOrigin":1,"pendingOverlayType":1,"pendingOverlayBookPath":"/a.epub"})");
+  ASSERT_TRUE(APP_STATE.loadFromFile());
+  EXPECT_EQ(APP_STATE.pendingOverlayResume.overlay, PendingOverlayType::ReaderDrawer);
+}

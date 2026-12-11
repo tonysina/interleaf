@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cstring>
+
 #include "activities/Activity.h"
 
 class BackupStatsActivity final : public Activity {
@@ -21,8 +23,13 @@ class BackupStatsActivity final : public Activity {
 
   State state = WARNING;
   bool confirmSelected = true;
-  char backupFileName[64] = {};
+  char backupFileName[64] = {};  // Recovery holds the full SD path; a new backup holds only the file name.
   bool recovering = false;
+
+  const char* displayName() const {
+    const char* slash = strrchr(backupFileName, '/');
+    return slash ? slash + 1 : backupFileName;
+  }
 
   void goBack() { finish(); }
   void runBackup();

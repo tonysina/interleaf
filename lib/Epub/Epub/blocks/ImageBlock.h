@@ -21,7 +21,6 @@ class ImageBlock final : public Block {
   bool needsDecode(bool grayscale) const;
   void renderPlaceholder(GfxRenderer& renderer, int x, int y, bool foregroundBlack) const;
   static void clearSessionRenderFailures();
-  static void releaseSessionPixelCache();
 
   // The section builder only reads image headers. The reader supplies this
   // allocation-free callback pair to seed a bundled pixel cache or extract the

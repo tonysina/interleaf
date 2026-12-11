@@ -1,6 +1,7 @@
 #include "HyphenationPack.h"
 
 #include <Memory.h>
+#include <uzlib.h>
 
 #include <algorithm>
 #include <cstring>
@@ -301,14 +302,9 @@ Result validateStructure(SourceReader& reader, const Entry& entry, ValidationWor
 }
 }  // namespace
 
+// Same CRC-32 (zlib/PNG) as the stored packs: reflected 0xEDB88320, ~init, ~final.
 uint32_t crc32(const void* bytes, size_t length, uint32_t previous) {
-  auto crc = ~previous;
-  const auto* data = static_cast<const uint8_t*>(bytes);
-  for (size_t i = 0; i < length; ++i) {
-    crc ^= data[i];
-    for (size_t bit = 0; bit < 8; ++bit) crc = (crc >> 1) ^ (0xedb88320u & (0u - (crc & 1u)));
-  }
-  return ~crc;
+  return uzlib_crc32(bytes, static_cast<unsigned int>(length), previous);
 }
 uint32_t identity(const Entry& entry) {
   uint8_t bytes[ENTRY_SIZE];

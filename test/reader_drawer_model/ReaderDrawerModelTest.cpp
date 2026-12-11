@@ -1,7 +1,6 @@
 #include <gtest/gtest.h>
 
 #include "EpubReaderMenuModel.h"
-#include "FrontlightPanelModel.h"
 #include "PendingOverlayResume.h"
 #include "components/SliderValue.h"
 
@@ -234,38 +233,6 @@ TEST(ReaderDrawerModel, ChangeMaskSeparatesPreviewRelayoutAndOrientation) {
   EXPECT_FALSE(hasReaderSettingsChange(mask, ReaderSettingsChangeMask::NonLayout));
 }
 
-TEST(FrontlightPanelModel, ChoosesCurrentThenLastThenDeviceStats) {
-  EXPECT_EQ(chooseFrontlightBookSource(true, true, true), FrontlightBookSource::CurrentBook);
-  EXPECT_EQ(chooseFrontlightBookSource(false, false, true), FrontlightBookSource::LastBook);
-  EXPECT_EQ(chooseFrontlightBookSource(true, false, true), FrontlightBookSource::LastBook);
-  EXPECT_EQ(chooseFrontlightBookSource(false, false, false), FrontlightBookSource::DeviceOnly);
-}
-
-TEST(FrontlightPanelModel, ActiveReaderBookRequiresReaderAndExistingBook) {
-  EXPECT_TRUE(hasFrontlightActiveReaderBook(true, true));
-  EXPECT_FALSE(hasFrontlightActiveReaderBook(false, true));
-  EXPECT_FALSE(hasFrontlightActiveReaderBook(true, false));
-}
-
-TEST(FrontlightPanelModel, ReaderDetailsRequireAnOpenReaderWithoutFrontlight) {
-  EXPECT_TRUE(shouldShowReaderDetails(false, true));
-  EXPECT_FALSE(shouldShowReaderDetails(true, true));
-  EXPECT_FALSE(shouldShowReaderDetails(false, false));
-  EXPECT_FALSE(shouldShowReaderDetails(true, false));
-}
-
-TEST(FrontlightPanelModel, ReaderTopDrawerRequiresTouchAndUsefulContent) {
-  EXPECT_FALSE(supportsReaderTopDrawer(false, true, true));
-  EXPECT_FALSE(supportsReaderTopDrawer(false, true, false));
-  EXPECT_FALSE(supportsReaderTopDrawer(false, false, true));
-  EXPECT_TRUE(supportsReaderTopDrawer(true, true, false));
-  EXPECT_TRUE(supportsReaderTopDrawer(true, true, true));
-  // A touch device with a Home key but no light must not expose brightness
-  // controls from Home/Settings. The Home key does not decide drawer content.
-  EXPECT_FALSE(supportsReaderTopDrawer(true, false, false));
-  EXPECT_TRUE(supportsReaderTopDrawer(true, false, true));
-}
-
 TEST(ReaderDrawerModel, PercentStepsDoNotBecomeSettingsChanges) {
   EXPECT_TRUE(readerDrawerStepChangesSettings(ReaderDrawerPane::Spacing));
   EXPECT_TRUE(readerDrawerStepChangesSettings(ReaderDrawerPane::Margins));
@@ -319,21 +286,17 @@ TEST(ReaderDrawerModel, DirtyPreviewCanReplaceAStaleExternalBackdrop) {
 TEST(PendingOverlayResume, ConsumptionIsOneShot) {
   PendingOverlayResume stored;
   stored.origin = PendingOverlayOrigin::Reader;
-  stored.overlay = PendingOverlayType::FrontlightDrawer;
+  stored.overlay = PendingOverlayType::ReaderDrawer;
   stored.selectedIndex = 3;
   stored.bookPath = "/books/test.epub";
-  stored.readerOrientation = 0;
-  stored.preserveReaderOrientation = true;
 
   PendingOverlayResume consumed;
   EXPECT_TRUE(consumePendingOverlayResumeOnce(stored, consumed));
   EXPECT_FALSE(stored.valid());
   EXPECT_EQ(consumed.origin, PendingOverlayOrigin::Reader);
-  EXPECT_EQ(consumed.overlay, PendingOverlayType::FrontlightDrawer);
+  EXPECT_EQ(consumed.overlay, PendingOverlayType::ReaderDrawer);
   EXPECT_EQ(consumed.selectedIndex, 3);
   EXPECT_EQ(consumed.bookPath, "/books/test.epub");
-  EXPECT_EQ(consumed.readerOrientation, 0);
-  EXPECT_TRUE(consumed.preserveReaderOrientation);
 
   PendingOverlayResume second;
   EXPECT_FALSE(consumePendingOverlayResumeOnce(stored, second));

@@ -47,11 +47,6 @@ std::vector<QuickActions::Trigger> availableTriggers() {
     triggers.push_back(QuickActions::Trigger::FrontLeftLong);
     triggers.push_back(QuickActions::Trigger::FrontRightLong);
   }
-  if (gpio.hasHomeKey()) {
-    triggers.push_back(QuickActions::Trigger::TapHome);
-    triggers.push_back(QuickActions::Trigger::LongPressHome);
-    triggers.push_back(QuickActions::Trigger::DoubleTapHome);
-  }
   triggers.push_back(QuickActions::Trigger::LongBack);
   triggers.push_back(QuickActions::Trigger::LongMenu);
   return triggers;
@@ -79,7 +74,6 @@ bool isTriggerAvailable(const QuickActions::Trigger trigger) {
 
 void QuickActionsActivity::onEnter() {
   Activity::onEnter();
-  popup.setDismissOnOutsideTouchDown(true);
   QuickActions::synchronize(SETTINGS);
   draftTrigger = static_cast<QuickActions::Trigger>(SETTINGS.quickActionsTrigger);
   std::copy_n(SETTINGS.quickActionSlots, draftSlots.size(), draftSlots.begin());

@@ -18,7 +18,7 @@
 
 namespace {
 constexpr char LOG_TAG[] = "SBACK";
-constexpr char BACKUP_DIR[] = "/.crossink-stats-backup";
+constexpr const char* BACKUP_DIR = STATS_BACKUP_DIR;
 constexpr int DEFAULT_BACKUP_KEEP_COUNT = 7;
 
 struct BackupName {
@@ -146,12 +146,10 @@ bool backupFileMatches(const char* path, const uint8_t* expected, const size_t e
   }
   return file.close();
 }
-}  // namespace
 
-bool findLatestStatsBackup(char* outFileName, const size_t capacity) {
-  if (!outFileName || !capacity) return false;
+bool findLatestStatsBackupIn(const char* backupDir, char* outFileName, const size_t capacity) {
   outFileName[0] = '\0';
-  FsFile dir = Storage.open(BACKUP_DIR);
+  FsFile dir = Storage.open(backupDir);
   if (!dir || !dir.isDirectory()) {
     dir.close();
     return false;
@@ -170,7 +168,7 @@ bool findLatestStatsBackup(char* outFileName, const size_t capacity) {
     if (length > 4 && strcmp(name + length - 4, ".bak") == 0) name[length - 4] = '\0';
     if (directory || !length || !isStatsBackupFileName(name)) continue;
     GlobalReadingStats snapshot;
-    const std::string path = std::string(BACKUP_DIR) + "/" + name;
+    const std::string path = std::string(backupDir) + "/" + name;
     if (!GlobalReadingStats::readBackup(path.c_str(), snapshot)) continue;
     uint32_t candidateIndex = 0, selectedIndex = 0;
     const bool candidateNumbered = parseIncrementingIndex(name, candidateIndex);
@@ -190,6 +188,20 @@ bool findLatestStatsBackup(char* outFileName, const size_t capacity) {
   const bool scanned = !FsHelpers::directoryIterationFailed(dir);
   const bool closed = dir.close();
   return scanned && closed && outFileName[0];
+}
+}  // namespace
+
+bool findLatestStatsBackup(char* outPath, const size_t capacity) {
+  if (!outPath || !capacity) return false;
+  outPath[0] = '\0';
+  char name[64];
+  // Backups made before the InterLeaf rename stay restorable; new ones always go to STATS_BACKUP_DIR.
+  for (const char* backupDir : {STATS_BACKUP_DIR, LEGACY_STATS_BACKUP_DIR}) {
+    if (!findLatestStatsBackupIn(backupDir, name, sizeof(name))) continue;
+    const int written = snprintf(outPath, capacity, "%s/%s", backupDir, name);
+    return written > 0 && static_cast<size_t>(written) < capacity;
+  }
+  return false;
 }
 
 bool backupGlobalStats(const bool manual, char* outFileName, const size_t outFileNameLen) {

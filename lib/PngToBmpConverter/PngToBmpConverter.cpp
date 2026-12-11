@@ -533,6 +533,15 @@ bool PngToBmpConverter::pngFileToBmpStreamInternal(FsFile& pngFile, Print& bmpOu
     return false;
   }
 
+  // Only the depths the PNG spec allows per colour type; others divide by zero when unpacking rows.
+  const bool subByteDepth = bitDepth == 1 || bitDepth == 2 || bitDepth == 4;
+  const bool depthAllowed = bitDepth == 8 || (bitDepth == 16 && colorType != PNG_COLOR_PALETTE) ||
+                            (subByteDepth && (colorType == PNG_COLOR_GRAYSCALE || colorType == PNG_COLOR_PALETTE));
+  if (!depthAllowed) {
+    LOG_ERR("PNG", "Invalid bit depth %u for color type %u", bitDepth, colorType);
+    return false;
+  }
+
   // Safety limits
   constexpr int MAX_IMAGE_WIDTH = 2048;
   constexpr int MAX_IMAGE_HEIGHT = 3072;

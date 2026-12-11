@@ -99,14 +99,7 @@ void ClockSyncActivity::loop() {
     return;
   }
 
-  if (TouchHeaderBackButton::wasTapped(mappedInput, renderer)) {
-    finish();
-    return;
-  }
-
-  int x = 0;
-  int y = 0;
-  if (mappedInput.wasPressed(MappedInputManager::Button::Back) || mappedInput.wasScreenTapped(x, y)) {
+  if (mappedInput.wasPressed(MappedInputManager::Button::Back)) {
     finish();
   }
 }
@@ -119,11 +112,7 @@ void ClockSyncActivity::render(RenderLock&&) {
   renderer.clearScreen();
 
   const Rect header = TouchHeaderBackButton::headerRect(renderer, mappedInput);
-  if (mappedInput.hasTouchHardware()) {
-    TouchHeaderBackButton::draw(renderer, header, tr(STR_CLOCK_SYNC_NOW), false);
-  } else {
-    GUI.drawHeader(renderer, header, tr(STR_CLOCK_SYNC_NOW));
-  }
+  GUI.drawHeader(renderer, header, tr(STR_CLOCK_SYNC_NOW));
 
   const int midY = pageHeight / 2;
 

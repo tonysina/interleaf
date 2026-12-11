@@ -158,9 +158,8 @@ TEST_F(ZipCentralDirectory, ReusedZipWrapsFromItsCursorAndReadsData) {
   zip.close();
 }
 
-TEST_F(ZipCentralDirectory, LoadAllStatsMatchesIndividualLookups) {
+TEST_F(ZipCentralDirectory, IndividualLookupsCoverEveryAddressableEntry) {
   ZipFile zip(path);
-  ASSERT_TRUE(zip.loadAllFileStatSlims());
   for (const auto& entry : entries) {
     size_t size = 0;
     if (entry.name.size() > 255) {
@@ -288,56 +287,6 @@ TEST_F(ZipCentralDirectory, IdentityLookupDistinguishesAbsentFromUnreadable) {
   EXPECT_EQ(identity.crc32, 123u);
 }
 
-TEST_F(ZipCentralDirectory, RetainedDirectoryAvoidsFurtherSdReadsAndChecksExactNames) {
-  ZipDirectoryCache cache;
-  size_t size = 0;
-  ASSERT_TRUE(ZipFile(path, &cache).getInflatedFileSize(entries[0].name.c_str(), &size));
-  ASSERT_NE(cache.bytes.get(), nullptr);
-  const auto reads = Storage.readCalls(path);
-  for (const auto& entry : entries) {
-    ASSERT_TRUE(ZipFile(path, &cache).getInflatedFileSize(entry.name.c_str(), &size));
-    EXPECT_EQ(size, entry.data.size());
-  }
-  EXPECT_FALSE(ZipFile(path, &cache).getInflatedFileSize("OEBPS/Text/chapter-600.xhtml", &size));
-  EXPECT_EQ(Storage.readCalls(path), reads);
-}
-
-TEST_F(ZipCentralDirectory, ReplacementInvalidatesEvenWhenFileSizeIsUnchanged) {
-  ZipDirectoryCache cache;
-  size_t size = 0;
-  ASSERT_TRUE(ZipFile(path, &cache).getInflatedFileSize(entries[0].name.c_str(), &size));
-  const auto oldName = entries[0].name;
-  entries[0].name[0] = 'X';
-  const auto originalSize = Storage.bytes(path).size();
-  Storage.put(path, buildZip(entries));
-  ASSERT_EQ(Storage.bytes(path).size(), originalSize);
-  EXPECT_FALSE(ZipFile(path, &cache).getInflatedFileSize(oldName.c_str(), &size));
-  EXPECT_TRUE(ZipFile(path, &cache).getInflatedFileSize(entries[0].name.c_str(), &size));
-}
-
-TEST_F(ZipCentralDirectory, AllocationFailureAndC3FallBackToBufferedScan) {
-  for (const bool psram : {true, false}) {
-    fakeheap::reset(psram);
-    fakeheap::external.failOnAttempt = 1;
-    ZipDirectoryCache cache;
-    size_t size = 0;
-    ASSERT_TRUE(ZipFile(path, &cache).getInflatedFileSize(entries[0].name.c_str(), &size));
-    EXPECT_EQ(cache.bytes.get(), nullptr);
-    EXPECT_EQ(size, entries[0].data.size());
-  }
-}
-
-TEST_F(ZipCentralDirectory, InvalidLastEntryNeverInstallsPartialCache) {
-  auto zip = buildZip(entries);
-  const size_t end = zip.size() - 22;
-  zip[end + 10]++;  // EOCD claims one more entry than the complete directory.
-  Storage.put(path, std::move(zip));
-  ZipDirectoryCache cache;
-  size_t size = 0;
-  ZipFile(path, &cache).getInflatedFileSize(entries[0].name.c_str(), &size);
-  EXPECT_EQ(cache.bytes.get(), nullptr);
-}
-
 TEST_F(ZipCentralDirectory, ColdIndexReusesArchiveAndFirstMemberOnC3AndPsram) {
   // Metadata and NAV are far apart in the archive, with a duplicate OPF
   // after NAV that must not be returned by a cursor-relative search.
@@ -357,16 +306,14 @@ TEST_F(ZipCentralDirectory, ColdIndexReusesArchiveAndFirstMemberOnC3AndPsram) {
     const std::string sharedPath = "shared.epub";
     Storage.put(legacyPath, archive);
     Storage.put(sharedPath, archive);
-    ZipDirectoryCache legacyCache;
-    ZipDirectoryCache sharedCache;
-    ZipFile shared(sharedPath, &sharedCache);
+    ZipFile shared(sharedPath);
     ASSERT_TRUE(shared.open());
 
     for (const TestEntry* expected : {&container, &nav, &opf}) {
       size_t legacySize = 0;
       CountingOutput legacy;
-      ASSERT_TRUE(ZipFile(legacyPath, &legacyCache).getInflatedFileSize(expected->name.c_str(), &legacySize));
-      ASSERT_TRUE(ZipFile(legacyPath, &legacyCache).readFileToStream(expected->name.c_str(), legacy, 8));
+      ASSERT_TRUE(ZipFile(legacyPath).getInflatedFileSize(expected->name.c_str(), &legacySize));
+      ASSERT_TRUE(ZipFile(legacyPath).readFileToStream(expected->name.c_str(), legacy, 8));
       ASSERT_EQ(legacy.bytes, expected->data);
 
       ZipFile::FileStatSlim member{};
@@ -380,14 +327,7 @@ TEST_F(ZipCentralDirectory, ColdIndexReusesArchiveAndFirstMemberOnC3AndPsram) {
 
     EXPECT_EQ(Storage.openCalls(legacyPath), 6u);
     EXPECT_EQ(Storage.openCalls(sharedPath), 1u);
-    if (psram) {
-      // The old path already serves the directory from PSRAM; here the win
-      // measured at this seam is avoiding physical archive opens.
-      EXPECT_EQ(Storage.readCalls(sharedPath), Storage.readCalls(legacyPath));
-    } else {
-      EXPECT_LT(Storage.readCalls(sharedPath), Storage.readCalls(legacyPath));
-    }
-    EXPECT_EQ(!!sharedCache.bytes, psram);
+    EXPECT_LT(Storage.readCalls(sharedPath), Storage.readCalls(legacyPath));
     ZipFile::FileStatSlim missing{};
     EXPECT_FALSE(shared.findFirstOpenMember("absent", missing));
     EXPECT_TRUE(shared.close());

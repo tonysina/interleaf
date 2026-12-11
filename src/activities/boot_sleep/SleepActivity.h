@@ -30,8 +30,6 @@ class SleepActivity final : public Activity {
   void render(RenderLock&&) override {
     if (preparation) preparation->render(renderer, preserveSleepFrame ? nullptr : this);
   }
-  // Whether this screen is independent of the outgoing activity's saves.
-  bool rendersBeforeExit() const;
   bool hasMonochromeFrame() const { return monochromeFrame; }
 
  private:

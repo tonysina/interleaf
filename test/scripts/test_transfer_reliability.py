@@ -235,7 +235,7 @@ int main() {
 }
 ''', {"HalStorage.h": "#pragma once\n", "Stream.h": "#pragma once\nclass Stream {};\n"})
 
-    def test_retry_uses_same_path_for_touch_and_button(self):
+    def test_retry_uses_same_path_for_button(self):
         source = (ROOT / "src/activities/settings/FontDownloadActivity.cpp").read_text()
         start = source.index("  } else if (state_ == ERROR) {", source.index("void FontDownloadActivity::loop()"))
         error = source[start:source.index("// --- Rendering ---",start)]
@@ -245,9 +245,8 @@ int main() {
 #include <string>
 struct MappedInputManager {
   enum class Button { Back, Confirm };
-  bool back=false, confirm=false, tap=false;
+  bool back=false, confirm=false;
   bool wasReleased(Button b) { return b==Button::Back ? back : confirm; }
-  bool wasScreenTapped(int&,int&) { return tap; }
 };
 struct ManifestFamily { int fileCount=3; };
 struct FontDownloadActivity {
@@ -268,14 +267,12 @@ struct FontDownloadActivity {
 ''' + error + r'''
 };
 int main() {
-  for (bool touch : {false,true}) {
-    FontDownloadActivity a; a.mappedInput.tap=touch; a.mappedInput.confirm=!touch;
-    a.loop(); assert(a.fetches==1 && a.downloads==0);
-    FontDownloadActivity b; b.hasRetryFamily_=true; b.mappedInput=a.mappedInput;
-    b.loop(); assert(b.downloads==1 && b.fetches==0 && b.hasRetryFamily_);
-    FontDownloadActivity c; c.downloadingFamilyIndex_=0; c.manifestFamilyCount_=1; c.mappedInput=a.mappedInput;
-    c.loop(); assert(c.downloads==1 && c.fetches==0);
-  }
+  FontDownloadActivity a; a.mappedInput.confirm=true;
+  a.loop(); assert(a.fetches==1 && a.downloads==0);
+  FontDownloadActivity b; b.hasRetryFamily_=true; b.mappedInput=a.mappedInput;
+  b.loop(); assert(b.downloads==1 && b.fetches==0 && b.hasRetryFamily_);
+  FontDownloadActivity c; c.downloadingFamilyIndex_=0; c.manifestFamilyCount_=1; c.mappedInput=a.mappedInput;
+  c.loop(); assert(c.downloads==1 && c.fetches==0);
   FontDownloadActivity idle; idle.loop(); assert(idle.fetches==0 && idle.downloads==0);
   FontDownloadActivity back; back.mappedInput.back=true; back.loop(); assert(back.exits==1 && back.fetches==0);
 }

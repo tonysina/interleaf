@@ -64,18 +64,6 @@ void forEachBaseSetting(SettingVisitor visitor, void* context) {
                           "libraryUseMetadata", StrId::STR_CAT_DISPLAY));
   add(SettingInfo::Toggle(StrId::STR_SUNLIGHT_FADING_FIX, &CrossPointSettings::fadingFix, "fadingFix",
                           StrId::STR_CAT_DISPLAY));
-  add(SettingInfo::Toggle(StrId::STR_RESTORE_LIGHT_ON_WAKE, &CrossPointSettings::frontlightRestoreOnWake,
-                          "frontlightRestoreOnWake", StrId::STR_CAT_DISPLAY));
-  // Kept in the shared catalog for persistence and the web API. On-device,
-  // these values are presented only by Display > Frontlight.
-  add(SettingInfo::Toggle(StrId::STR_FRONTLIGHT_SCHEDULE, &CrossPointSettings::frontlightScheduleEnabled,
-                          "frontlightScheduleEnabled", StrId::STR_CAT_DISPLAY));
-  add(SettingInfo::Value16(StrId::STR_START, &CrossPointSettings::frontlightScheduleStart,
-                           {0, FrontlightSchedule::kUnsetTimeOfDay, 1}, "frontlightScheduleStart",
-                           StrId::STR_CAT_DISPLAY));
-  add(SettingInfo::Value16(StrId::STR_END, &CrossPointSettings::frontlightScheduleEnd,
-                           {0, FrontlightSchedule::kUnsetTimeOfDay, 1}, "frontlightScheduleEnd",
-                           StrId::STR_CAT_DISPLAY));
 
   // --- Reader ---
   // Built-in font-family entry. Replaced per-call with a registry-aware
@@ -152,52 +140,6 @@ void forEachBaseSetting(SettingVisitor visitor, void* context) {
                         StrId::STR_CAT_READER));
 
   // --- Controls ---
-  add(SettingInfo::Toggle(StrId::STR_PINCH_FONT_RESIZE, &CrossPointSettings::pinchFontResizeEnabled,
-                          "pinchFontResizeEnabled", StrId::STR_CAT_CONTROLS));
-  add(SettingInfo::Toggle(StrId::STR_TWO_FINGER_ROTATION, &CrossPointSettings::twoFingerRotationEnabled,
-                          "twoFingerRotationEnabled", StrId::STR_CAT_CONTROLS));
-  const std::vector<StrId> twoFingerSwipeActions = {
-      StrId::STR_NOT_SET,
-      StrId::STR_INCREASE_BRIGHTNESS,
-      StrId::STR_DECREASE_BRIGHTNESS,
-      StrId::STR_INCREASE_WARMTH,
-      StrId::STR_DECREASE_WARMTH,
-      StrId::STR_NEXT_CHAPTER,
-      StrId::STR_PREVIOUS_CHAPTER,
-      StrId::STR_INCREASE_FONT_SIZE,
-      StrId::STR_DECREASE_FONT_SIZE,
-      StrId::STR_BACK_HOME,
-      StrId::STR_HOME_READER,
-      StrId::STR_SELECT_CHAPTER,
-      StrId::STR_DISABLE_PAGE_TURN_GESTURES,
-  };
-  const std::vector<uint8_t> twoFingerSwipeActionValues = {
-      CrossPointSettings::TWO_FINGER_SWIPE_NOT_SET,
-      CrossPointSettings::TWO_FINGER_SWIPE_INCREASE_BRIGHTNESS,
-      CrossPointSettings::TWO_FINGER_SWIPE_DECREASE_BRIGHTNESS,
-      CrossPointSettings::TWO_FINGER_SWIPE_INCREASE_WARMTH,
-      CrossPointSettings::TWO_FINGER_SWIPE_DECREASE_WARMTH,
-      CrossPointSettings::TWO_FINGER_SWIPE_NEXT_CHAPTER,
-      CrossPointSettings::TWO_FINGER_SWIPE_PREVIOUS_CHAPTER,
-      CrossPointSettings::TWO_FINGER_SWIPE_INCREASE_FONT_SIZE,
-      CrossPointSettings::TWO_FINGER_SWIPE_DECREASE_FONT_SIZE,
-      CrossPointSettings::TWO_FINGER_SWIPE_BACK_HOME,
-      CrossPointSettings::TWO_FINGER_SWIPE_HOME_READER,
-      CrossPointSettings::TWO_FINGER_SWIPE_SELECT_CHAPTER,
-      CrossPointSettings::TWO_FINGER_SWIPE_TOGGLE_PAGE_TURN_GESTURES,
-  };
-  add(SettingInfo::Enum(StrId::STR_TWO_FINGER_SWIPE_UP, &CrossPointSettings::twoFingerSwipeUp, twoFingerSwipeActions,
-                        "twoFingerSwipeUp", StrId::STR_CAT_CONTROLS)
-          .withEnumRawValues(twoFingerSwipeActionValues));
-  add(SettingInfo::Enum(StrId::STR_TWO_FINGER_SWIPE_DOWN, &CrossPointSettings::twoFingerSwipeDown,
-                        twoFingerSwipeActions, "twoFingerSwipeDown", StrId::STR_CAT_CONTROLS)
-          .withEnumRawValues(twoFingerSwipeActionValues));
-  add(SettingInfo::Enum(StrId::STR_TWO_FINGER_SWIPE_LEFT, &CrossPointSettings::twoFingerSwipeLeft,
-                        twoFingerSwipeActions, "twoFingerSwipeLeft", StrId::STR_CAT_CONTROLS)
-          .withEnumRawValues(twoFingerSwipeActionValues));
-  add(SettingInfo::Enum(StrId::STR_TWO_FINGER_SWIPE_RIGHT, &CrossPointSettings::twoFingerSwipeRight,
-                        twoFingerSwipeActions, "twoFingerSwipeRight", StrId::STR_CAT_CONTROLS)
-          .withEnumRawValues(twoFingerSwipeActionValues));
   add(SettingInfo::Toggle(StrId::STR_ORIENTATION_AWARE, &CrossPointSettings::sideButtonOrientationAware,
                           "sideButtonOrientationAware", StrId::STR_CAT_CONTROLS));
   add(buildSideButtonActionSetting(StrId::STR_SHORT_PWR_BTN, &CrossPointSettings::sideButtonUpShort,
@@ -232,15 +174,6 @@ void forEachBaseSetting(SettingVisitor visitor, void* context) {
                            ShortcutOptionCatalog::ButtonChord));
   add(buildShortcutSetting(StrId::STR_SIDE_BUTTON_CHORD, &CrossPointSettings::sideButtonChordAction,
                            "sideButtonChordAction", ShortcutOptionCatalog::ButtonChord));
-  add(SettingInfo::Enum(StrId::STR_IN_READER, &CrossPointSettings::homeButtonInReaderEnabled,
-                        {StrId::STR_ENABLED, StrId::STR_DISABLED}, "homeButtonInReaderEnabled", StrId::STR_CAT_CONTROLS)
-          .withEnumRawValues({1, 0}));
-  add(buildHomeButtonActionSetting(StrId::STR_HOME_BUTTON_TAP, &CrossPointSettings::homeButtonTapAction,
-                                   "homeButtonTapAction"));
-  add(buildHomeButtonActionSetting(StrId::STR_HOME_BUTTON_DOUBLE_TAP, &CrossPointSettings::homeButtonDoubleTapAction,
-                                   "homeButtonDoubleTapAction"));
-  add(buildHomeButtonActionSetting(StrId::STR_LONG_PRESS_ACTION, &CrossPointSettings::homeButtonLongPressAction,
-                                   "homeButtonLongPressAction"));
   add(buildSideButtonActionSetting(StrId::STR_LONG_PRESS_LEFT_ACTION, &CrossPointSettings::frontButtonLeftLong,
                                    "frontButtonLeftLong"));
   add(buildSideButtonActionSetting(StrId::STR_LONG_PRESS_RIGHT_ACTION, &CrossPointSettings::frontButtonRightLong,
@@ -307,13 +240,6 @@ void forEachBaseSetting(SettingVisitor visitor, void* context) {
                          "readingIdleTimeThresholdUnits", StrId::STR_CAT_SYSTEM));
   add(SettingInfo::Toggle(StrId::STR_TRACK_READING_STATS, &CrossPointSettings::trackReadingStats, "trackReadingStats",
                           StrId::STR_CAT_SYSTEM));
-
-  // Frontlight quick-panel state: persisted + web-exposed, category-less so
-  // it stays off the Settings screen (edited from the swipe-down panel).
-  add(SettingInfo::Value(StrId::STR_BRIGHTNESS, &CrossPointSettings::frontlightBrightness, {0, 100, 5},
-                         "frontlightBrightness"));
-  add(SettingInfo::Value(StrId::STR_WARMTH, &CrossPointSettings::frontlightWarmth, {0, 100, 5}, "frontlightWarmth"));
-  add(SettingInfo::Toggle(StrId::STR_FRONTLIGHT, &CrossPointSettings::frontlightOn, "frontlightOn"));
 
   // --- KOReader Sync (web-only, uses KOReaderCredentialStore) ---
   add(SettingInfo::DynamicEnum(

@@ -216,6 +216,8 @@ bool publish(const char* staged, const char* destination, bool replace = true, b
 namespace webtransfer {
 bool active = false;
 bool isWebSocketUploadInProgress() { return active; }
+bool foreign = false;  // a browser page from another site sent the request
+bool isForeignOrigin(WebServer&) { return foreign; }
 }  // namespace webtransfer
 bool HalFile::isDirectory() const { return Storage.files.at(path).directory; }
 size_t HalFile::getName(char* buffer, size_t length) const {
@@ -476,6 +478,18 @@ int main() {
   handler.raw(rejectedPut, rejectedPut.path, rejectedRaw);
   assert(Storage.mutations == 0);
   webtransfer::active = false;
+  // CSRF: a cross-site request is refused before it changes anything, and a PUT
+  // body (published in RAW_END, before handle()) is never written.
+  webtransfer::foreign = true;
+  for (HTTPMethod method : {HTTP_PUT, HTTP_DELETE, HTTP_MKCOL, HTTP_MOVE, HTTP_COPY})
+    assert(request(handler, method, "/books/book.epub", "/books/out.epub").status == 403);
+  for (int status : {RAW_START, RAW_WRITE, RAW_END}) {
+    HTTPRaw raw{status};
+    handler.raw(rejectedPut, rejectedPut.path, raw);
+  }
+  assert(Storage.mutations == 0 && FilePublication::publishCalls == 0);
+  assert(request(handler, HTTP_GET, "/books/book.epub").status == 200);
+  webtransfer::foreign = false;
   reset();
   Storage.files["/books/kept.txt"] = {false, "original"};
   WebDAVHandler incompletePut;

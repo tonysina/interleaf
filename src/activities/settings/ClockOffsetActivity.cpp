@@ -42,7 +42,7 @@ struct PickerLayout {
   int textY;
 };
 
-PickerLayout getPickerLayout(const GfxRenderer& renderer, const bool showTouchControls) {
+PickerLayout getPickerLayout(const GfxRenderer& renderer) {
   auto widthOf = [&](const char* text) { return renderer.getTextWidth(UI_12_FONT_ID, text, EpdFontFamily::BOLD); };
 
   const int labelWidth = widthOf("UTC");
@@ -53,8 +53,7 @@ PickerLayout getPickerLayout(const GfxRenderer& renderer, const bool showTouchCo
       std::max(VALUE_FIELD_MIN_WIDTH, std::max({widthOf("00"), widthOf("15"), widthOf("30"), widthOf("45")}) + 24);
   const int pickerWidth =
       labelWidth + LABEL_GAP + signWidth + FIELD_GAP + hoursWidth + COLON_GAP + colonWidth + COLON_GAP + minutesWidth;
-  const int arrowsWidth = showTouchControls ? TOUCH_BUTTON_GAP + TOUCH_BUTTON_SIZE : 0;
-  const int contentWidth = pickerWidth + arrowsWidth;
+  const int contentWidth = pickerWidth;
   const int contentX = (renderer.getScreenWidth() - contentWidth) / 2;
   const int stackHeight = TOUCH_BUTTON_SIZE * 2 + TOUCH_BUTTON_STACK_GAP;
   const int stackY = renderer.getScreenHeight() / 2 - 25 - stackHeight / 2;
@@ -105,9 +104,6 @@ void decodeOffset(uint8_t biased, uint8_t& sign, uint8_t& hours, uint8_t& quarte
   quarter = static_cast<uint8_t>(signedQuarter % 4);
 }
 
-bool contains(const Rect& rect, const int x, const int y) {
-  return x >= rect.x && x < rect.x + rect.width && y >= rect.y && y < rect.y + rect.height;
-}
 }  // namespace
 
 void ClockOffsetActivity::onEnter() {
@@ -173,34 +169,7 @@ void ClockOffsetActivity::adjustActiveField(int delta) {
   }
 }
 
-bool ClockOffsetActivity::fieldFromPoint(const int x, const int y, Field& field) const {
-  const PickerLayout layout = getPickerLayout(renderer, mappedInput.hasTouch());
-  if (contains(layout.signRect, x, y)) {
-    field = FIELD_SIGN;
-    return true;
-  }
-  if (contains(layout.hoursRect, x, y)) {
-    field = FIELD_HOURS;
-    return true;
-  }
-  if (contains(layout.minutesRect, x, y)) {
-    field = FIELD_MINUTES;
-    return true;
-  }
-  return false;
-}
-
-void ClockOffsetActivity::getTouchControlRects(Rect& upRect, Rect& downRect) const {
-  const PickerLayout layout = getPickerLayout(renderer, true);
-  upRect = layout.upRect;
-  downRect = layout.downRect;
-}
-
 void ClockOffsetActivity::loop() {
-  if (TouchHeaderBackButton::wasTapped(mappedInput, renderer)) {
-    finish();
-    return;
-  }
   if (mappedInput.wasPressed(MappedInputManager::Button::Back)) {
     finish();
     return;
@@ -210,48 +179,6 @@ void ClockOffsetActivity::loop() {
     activeField = static_cast<Field>((activeField + 1) % FIELD_COUNT);
     requestUpdate();
     return;
-  }
-
-  if (mappedInput.hasTouch()) {
-    int tx = 0;
-    int ty = 0;
-    Rect upRect;
-    Rect downRect;
-    getTouchControlRects(upRect, downRect);
-
-    if (mappedInput.wasScreenTouchDown(tx, ty)) {
-      if (contains(downRect, tx, ty) || contains(upRect, tx, ty)) {
-        return;
-      }
-      Field touchedField = FIELD_HOURS;
-      if (fieldFromPoint(tx, ty, touchedField)) {
-        if (activeField != touchedField) {
-          activeField = touchedField;
-          requestUpdate();
-        }
-        return;
-      }
-    }
-
-    if (mappedInput.wasScreenTapped(tx, ty)) {
-      if (contains(downRect, tx, ty)) {
-        adjustActiveField(-1);
-        requestUpdate();
-        return;
-      }
-      if (contains(upRect, tx, ty)) {
-        adjustActiveField(+1);
-        requestUpdate();
-        return;
-      }
-
-      Field touchedField = FIELD_HOURS;
-      if (fieldFromPoint(tx, ty, touchedField)) {
-        activeField = touchedField;
-        requestUpdate();
-        return;
-      }
-    }
   }
 
   // The side buttons and front buttons 3/4 both change the value (3/4 are labelled for it).
@@ -273,13 +200,9 @@ void ClockOffsetActivity::render(RenderLock&&) {
   const auto pageWidth = renderer.getScreenWidth();
 
   const Rect header = TouchHeaderBackButton::headerRect(renderer, mappedInput);
-  if (mappedInput.hasTouchHardware()) {
-    TouchHeaderBackButton::draw(renderer, header, tr(STR_CLOCK_UTC_OFFSET), false);
-  } else {
-    GUI.drawHeader(renderer, header, tr(STR_CLOCK_UTC_OFFSET));
-  }
+  GUI.drawHeader(renderer, header, tr(STR_CLOCK_UTC_OFFSET));
 
-  const PickerLayout layout = getPickerLayout(renderer, mappedInput.hasTouch());
+  const PickerLayout layout = getPickerLayout(renderer);
   auto widthOf = [&](const char* s) { return renderer.getTextWidth(UI_12_FONT_ID, s, EpdFontFamily::BOLD); };
 
   char signStr[2] = {sign == 1 ? '-' : '+', '\0'};
@@ -305,24 +228,6 @@ void ClockOffsetActivity::render(RenderLock&&) {
   drawField(hoursStr, layout.hoursRect, FIELD_HOURS);
   renderer.drawText(UI_12_FONT_ID, layout.colonX, layout.textY, ":", true, EpdFontFamily::BOLD);
   drawField(minutesStr, layout.minutesRect, FIELD_MINUTES);
-
-  if (mappedInput.hasTouch()) {
-    Rect upRect;
-    Rect downRect;
-    getTouchControlRects(upRect, downRect);
-    auto drawTouchButton = [&](const Rect& rect, const freeink::Icon& icon) {
-      renderer.fillRectDither(rect.x, rect.y, rect.width, rect.height, Color::White);
-      renderer.drawRect(rect.x, rect.y, rect.width, rect.height, true);
-      const freeink::ui::BitmapRef bitmap{icon.bits, icon.w, icon.h, freeink::ui::BitmapFormat::Mask1, true};
-      freeink::ui::forEachBitmapPixel(
-          freeink::ui::Rect{static_cast<int16_t>(rect.x), static_cast<int16_t>(rect.y),
-                            static_cast<int16_t>(rect.width), static_cast<int16_t>(rect.height)},
-          bitmap, freeink::ui::BitmapMode::Center,
-          [this](const int16_t px, const int16_t py) { renderer.drawPixel(px, py, true); });
-    };
-    drawTouchButton(upRect, icon_chevron_up_32);
-    drawTouchButton(downRect, icon_chevron_down_32);
-  }
 
   // Live preview of the resulting wall-clock time, so users can verify against a watch.
   if (halClock.isAvailable()) {

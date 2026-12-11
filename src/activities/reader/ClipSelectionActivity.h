@@ -86,8 +86,6 @@ class ClipSelectionActivity final : public Activity {
   ClippingHighlightGeometry::WordRect wordHighlightRect(const WordRef& word) const;
   void applyHighlightStyle(const ClippingHighlightGeometry::WordRect& rect, const ClipWordStyle& style) const;
   void useFallbackFont(const char* reason);
-  bool selectWordAtPoint(int x, int y);
-  bool isWithinCurrentPageEndDwellSlop(int x, int y) const;
   uint16_t tableSelectionForRange(int from, int to) const;
   bool hasTextBuildMemory(int from, int to, uint16_t tableSelection = UINT16_MAX) const;
   void confirmSelection();

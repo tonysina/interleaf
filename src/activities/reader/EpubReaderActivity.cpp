@@ -25,6 +25,7 @@
 #include <Logging.h>
 #include <Memory.h>
 #include <MemoryBudget.h>
+#include <OwnedFileSwap.h>
 #include <Utf8.h>
 
 #include <algorithm>
@@ -88,7 +89,6 @@
 #include "clippings/ClippingMatchTracker.h"
 #include "clippings/ClippingTextMatcher.h"
 #include "clippings/ClippingsManager.h"
-#include "components/TouchRegistry.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
 #include "network/SleepProgressPolicy.h"
@@ -104,7 +104,6 @@ namespace {
 // parser/build steps, after their storage locks have been released.
 void idleReaderDisplayDuringBuild() {}
 
-constexpr unsigned long TOUCH_DICTIONARY_LOOKUP_HOLD_MS = 1000;
 // pagesPerRefresh now comes from SETTINGS.getRefreshFrequency()
 constexpr unsigned long longPressMenuMs = 600;
 constexpr uint16_t DEFAULT_AUTO_PAGE_TURN_INTERVAL_S = 30;
@@ -142,7 +141,6 @@ constexpr unsigned long SYNC_JUMP_FEEDBACK_MS = 3000UL;
 constexpr unsigned long IDLE_SD_FONT_PREWARM_DELAY_MS = 400UL;
 constexpr unsigned long IDLE_CHAPTER_START_MS = 800UL;
 constexpr unsigned long IDLE_CHAPTER_SLICE_GAP_MS = 150UL;
-constexpr uint16_t NEXT_CHAPTER_PREFETCH_PAGES = 3;
 
 bool readerInputWakePending() {
 #ifndef SIMULATOR
@@ -1191,11 +1189,23 @@ uint16_t clampAutoPageTurnIntervalSeconds(const uint16_t seconds) {
 
 bool readExact(FsFile& file, void* data, const size_t size) { return file.read(data, size) == static_cast<int>(size); }
 
-bool writeExact(FsFile& file, const void* data, const size_t size) { return file.write(data, size) == size; }
+// Per-book settings are serialized into a stack buffer, then saved with OwnedFileSwap.
+struct SettingsWriter {
+  uint8_t* data;
+  size_t capacity;
+  size_t length = 0;
+};
+
+bool writeExact(SettingsWriter& file, const void* data, const size_t size) {
+  if (size > file.capacity - file.length) return false;
+  memcpy(file.data + file.length, data, size);
+  file.length += size;
+  return true;
+}
 
 bool readU8(FsFile& file, uint8_t& value) { return readExact(file, &value, sizeof(value)); }
 
-bool writeU8(FsFile& file, const uint8_t value) { return writeExact(file, &value, sizeof(value)); }
+bool writeU8(SettingsWriter& file, const uint8_t value) { return writeExact(file, &value, sizeof(value)); }
 
 bool readU16(FsFile& file, uint16_t& value) {
   uint8_t data[2] = {};
@@ -1204,7 +1214,7 @@ bool readU16(FsFile& file, uint16_t& value) {
   return true;
 }
 
-bool writeU16(FsFile& file, const uint16_t value) {
+bool writeU16(SettingsWriter& file, const uint16_t value) {
   const uint8_t data[2] = {static_cast<uint8_t>(value & 0xFF), static_cast<uint8_t>((value >> 8) & 0xFF)};
   return writeExact(file, data, sizeof(data));
 }
@@ -1217,7 +1227,7 @@ bool readU32(FsFile& file, uint32_t& value) {
   return true;
 }
 
-bool writeU32(FsFile& file, const uint32_t value) {
+bool writeU32(SettingsWriter& file, const uint32_t value) {
   const uint8_t data[4] = {static_cast<uint8_t>(value), static_cast<uint8_t>(value >> 8),
                            static_cast<uint8_t>(value >> 16), static_cast<uint8_t>(value >> 24)};
   return writeExact(file, data, sizeof(data));
@@ -1406,7 +1416,7 @@ bool readReaderSettingsSnapshot(FsFile& file, EpubReaderActivity::ReaderSettings
   return readExact(file, out.sdFontFamilyName, sizeof(out.sdFontFamilyName));
 }
 
-bool writeReaderSettingsSnapshot(FsFile& file, const EpubReaderActivity::ReaderSettingsSnapshot& in) {
+bool writeReaderSettingsSnapshot(SettingsWriter& file, const EpubReaderActivity::ReaderSettingsSnapshot& in) {
   return writeU8(file, in.fontFamily) && writeU8(file, in.readerFontPointSize) && writeU8(file, in.lineHeightPercent) &&
          writeU8(file, std::min<uint8_t>(in.wordSpacing, CrossPointSettings::MAX_WORD_SPACING)) &&
          writeU8(file, in.orientation) && writeU8(file, in.screenMarginVertical) &&
@@ -1433,9 +1443,15 @@ BookReaderSettingsData loadBookReaderSettingsFile(const std::string& cachePath,
   data.dictionarySdFontFamilyName[sizeof(data.dictionarySdFontFamilyName) - 1] = '\0';
   data.dictionaryFontPointSize = SETTINGS.dictionaryFontPointSize;
 
+  const std::string path = cachePath + READER_SETTINGS_FILE_NAME;
+  // A power cut inside OwnedFileSwap::save can leave only the .bak copy.
+  if (!OwnedFileSwap::recover(path)) {
+    LOG_ERR("ERS", "Could not recover %s from its .bak", path.c_str());
+    return data;
+  }
   FsFile file;
-  if (!Storage.openFileForRead("ERS", cachePath + READER_SETTINGS_FILE_NAME, file)) {
-    if (status && !Storage.exists((cachePath + READER_SETTINGS_FILE_NAME).c_str())) *status = ReadStatus::Missing;
+  if (!Storage.openFileForRead("ERS", path, file)) {
+    if (status && !Storage.exists(path.c_str())) *status = ReadStatus::Missing;
     return data;
   }
 
@@ -1584,12 +1600,8 @@ BookReaderSettingsData loadBookReaderSettingsFile(const std::string& cachePath,
 }
 
 bool saveBookReaderSettingsFile(const std::string& cachePath, const BookReaderSettingsData& data) {
-  FsFile file;
-  if (!Storage.openFileForWrite("ERS", cachePath + READER_SETTINGS_FILE_NAME, file)) {
-    LOG_ERR("ERS", "Could not open reader settings file for write");
-    return false;
-  }
-
+  uint8_t buffer[192];  // 164 bytes at version 17
+  SettingsWriter file{buffer, sizeof(buffer)};
   uint8_t flags = 0;
   if (data.readerSettingsOverrideMask != 0) flags |= READER_SETTINGS_FLAG_CUSTOM;
   if (data.hasSafeModeOverride) flags |= READER_SETTINGS_FLAG_SAFE_MODE;
@@ -1620,11 +1632,11 @@ bool saveBookReaderSettingsFile(const std::string& cachePath, const BookReaderSe
       writeU8(file, normalizedReaderSettings.twoToneTextAA != 0) &&
       writeU8(file, normalizedReaderSettings.ruledLines <= 3 ? normalizedReaderSettings.ruledLines : 0) &&
       (!hasWordHoldOverride || writeU8(file, data.wordHoldAction));
-  file.close();
   if (!ok) {
-    LOG_ERR("ERS", "Short write saving reader settings");
+    LOG_ERR("ERS", "Reader settings exceed %u-byte buffer", static_cast<unsigned>(sizeof(buffer)));
+    return false;
   }
-  return ok;
+  return OwnedFileSwap::save("ERS", cachePath + READER_SETTINGS_FILE_NAME, buffer, file.length);
 }
 
 bool saveBookRenderModeForCache(const std::string& cachePath, const uint8_t renderMode) {
@@ -1822,10 +1834,6 @@ void EpubReaderActivity::onInputLockChanged(const bool locked) {
 void EpubReaderActivity::onUserInput() {
   idleChapterWork.store(IdleChapterWork::None, std::memory_order_relaxed);
   cancelSilentPrefetchForInput();
-  if (hasIndexingPsram) {
-    RenderLock lock(*this, RenderLock::Mode::Try);
-    if (lock.ownsLock()) suspendNextChapterBuild();
-  }
 }
 
 bool EpubReaderActivity::handleQuickLockUnlock(const QuickLockTrigger trigger) {
@@ -2576,15 +2584,11 @@ void EpubReaderActivity::onEnter() {
 #ifdef SIMULATOR
   if (!readerCalibrationMargin)
     readerCalibrationMargin = heap_caps_malloc(kReaderCalibrationMarginBytes, MALLOC_CAP_INTERNAL);
-  // Exercise the indexing schedule when the simulator is given a PSRAM pool.
-  hasIndexingPsram = ESP.getPsramSize() > 0;
-#else
-  hasIndexingPsram = psramHeapAvailable();
 #endif
   ComplexShaper::setDocumentLanguage(epub->getLanguage().c_str());
   pageLoadRetryCount = 0;
   sectionCacheRepair.reset();
-  touchReaderDrawerState = initialReaderDrawerState(mappedInput.hasTouchHardware());
+  touchReaderDrawerState = initialReaderDrawerState();
 
   MemoryBudget::logEpubHeapPools("reader enter");
   // Sync marks and the stats journal read this store lazily, mid-build; loaded now, its strings sit below
@@ -2612,9 +2616,6 @@ void EpubReaderActivity::onEnter() {
       },
       [](void* context, const char* source, const int width, const int height, const char* destination) {
         return static_cast<Epub*>(context)->seedOptimizerImageCache(source, width, height, destination);
-      },
-      [](void* context, const char* source, size_t& size) {
-        return static_cast<Epub*>(context)->readItemToPsram(source, size);
       });
 
   // Activate reader-specific front button mapping (if configured).
@@ -2759,7 +2760,6 @@ void EpubReaderActivity::onExit() {
   heap_caps_free(readerCalibrationMargin);
   readerCalibrationMargin = nullptr;
 #endif
-  nextChapterBuild.reset();
   suspendBookCountBuild();
   saveBookPageCounts();
   bookPageCounts.release();
@@ -2769,12 +2769,10 @@ void EpubReaderActivity::onExit() {
   // and its PSRAM face lifetime remain managed by SdCardFontSystem.
   sdFontSystem.releaseRegistry();
   clearPendingManualPageTurns(/*requestRecoveryRedraw=*/false);
-  mappedInput.setReaderTouchscreenOverride(false);
 
   // The image callbacks hold the Epub as a raw context pointer.
   ImageBlock::setExtractor(nullptr, nullptr, nullptr);
-  releaseGrayscaleStripScratch(true);
-  ImageBlock::releaseSessionPixelCache();
+  releaseGrayscaleStripScratch();
 
   // SD-font caches live in the renderer singleton and can fragment the Home heap.
   // Release every rebuildable cache, including fonts used before the current one.
@@ -2853,7 +2851,6 @@ void EpubReaderActivity::openReaderMenu() {
   bool isBookCompleted;
   bool previewActive = false;
   // Only the button menu has a book header to show it in.
-  const bool showChapterTitle = !mappedInput.hasTouchHardware();
   std::string chapterTitle;
   ReaderTimeLeftLabels timeLeft;
   {
@@ -2881,13 +2878,12 @@ void EpubReaderActivity::openReaderMenu() {
     }
     isBookCompleted = stats.isCompleted;
     bookProgress = getCurrentBookProgressPercent();
-    if (showChapterTitle && !previewActive) chapterTitle = currentChapterTitle();
+    if (!previewActive) chapterTitle = currentChapterTitle();
     timeLeft = getSummaryTimeLeft();
   }
   pauseReadingPaceTimer("reader_menu");
   const BookReaderSettingsData bookSettings = loadBookReaderSettingsFile(epub->getCachePath());
   std::unique_ptr<EpubReaderPreviewModel> buttonPreviewModel;
-#if CROSSINK_APP_READER_SAMPLE_PREVIEW
   // Owned for the menu lifetime: too large for the task stack, but under 3 KiB
   // instead of a captured book page plus its larger preview model.
   buttonPreviewModel = makeUniqueNoThrow<EpubReaderPreviewModel>();
@@ -2895,7 +2891,6 @@ void EpubReaderActivity::openReaderMenu() {
     LOG_ERR("ERDM", "Could not prepare sample reader preview");
     buttonPreviewModel.reset();
   }
-#endif
   auto menuActivity = makeUniqueNoThrow<EpubReaderDrawerActivity>(
       renderer, mappedInput, epub, nullptr, bookProgress, static_cast<uint32_t>(chapterPage),
       static_cast<uint32_t>(chapterPageCount), chapterPageCountEstimated,
@@ -2974,8 +2969,7 @@ void EpubReaderActivity::openReaderMenu() {
       requestUpdate();
       return;
     }
-    touchReaderDrawerState =
-        menu->reopenDrawer ? menu->drawerState : initialReaderDrawerState(mappedInput.hasTouchHardware());
+    touchReaderDrawerState = menu->reopenDrawer ? menu->drawerState : initialReaderDrawerState();
     applyOrientation(menu->orientation);
     if (menu->settingsChanged && hasReaderSettingsChange(menu->changeMask, ReaderSettingsChangeMask::Relayout)) {
       ensureReaderSdFontLoaded(renderer, epub.get());
@@ -3086,7 +3080,6 @@ bool EpubReaderActivity::backgroundSectionBuildHasHeap(const uint32_t minMaxAllo
     // pixel/decompression caches and inactive SD fonts, never the active font's
     // advance tables, section/parser state, page buffer, or durable SD caches.
     const auto before = heap;
-    ImageBlock::releaseSessionPixelCache();
     if (auto* fontCache = renderer.getFontCacheManager()) {
       fontCache->releaseInactiveSdFontCaches(activeSectionFontId != 0 ? activeSectionFontId
                                                                       : SETTINGS.getReaderFontId());
@@ -3135,8 +3128,6 @@ void EpubReaderActivity::advanceBackgroundSectionBuild() {
                                                 : section->isPartial() && !partialRebuildAbortedForLowMemory &&
                                                       !readerBuildSuspendedForCount && nearPartialEnd;
   const bool yieldForInput = backgroundBuildYieldForInput.load(std::memory_order_relaxed);
-  const bool backgroundIndexing =
-      hasIndexingPsram && SETTINGS.indexingMethod == CrossPointSettings::INDEXING_INCREMENTAL;
   // If a relayout still needs more pages to restore the reading position,
   // advance it even with a turn waiting for that position.
   const bool turnQueued = pendingManualPageTurns.hasPending();
@@ -3145,98 +3136,20 @@ void EpubReaderActivity::advanceBackgroundSectionBuild() {
   const bool idleSlice = !restoringPosition && (!needsPages || yieldForInput);
   if (idleSlice) {
     const unsigned long now = millis();
-    if ((!backgroundIndexing && !bookCountPassReady()) || activeFootnotePreview || lastRenderCompleteMs == 0 ||
+    if (!bookCountPassReady() || activeFootnotePreview || lastRenderCompleteMs == 0 ||
         now - lastRenderCompleteMs < IDLE_CHAPTER_START_MS || now - lastIdleIndexMs < IDLE_CHAPTER_SLICE_GAP_MS)
       return;
     // An ignored input edge may never request a render. After the quiet period it
     // is safe to resume paced work; urgent work still yields to a requested render.
-    if (!backgroundIndexing) {
-      // X3: idle time goes only to the book page count pass.
-      requestBookCountSlice();
-      return;
-    }
+    // X3: idle time goes only to the book page count pass.
+    requestBookCountSlice();
+    return;
   }
   if (!currentChapterComplete && !section->isBuilding() &&
       (buildViewportWidth == 0 || partialRebuildStartFailed || partialRebuildAbortedForLowMemory))
     return;
-  if (!backgroundIndexing) {
-    runBackgroundSectionBuildStep();
-    return;
-  }
-  if (!activityManager.canUpdateBackdropInPlace()) return;
-
-  if (!currentChapterComplete) {
-    // Keep the parser and its final SD writes off the input loop.
-    requestIdleChapterWork(idleSlice ? IdleChapterWork::ContinueIndexing : IdleChapterWork::BuildAhead);
-    return;
-  }
-  if (!epub || section->pageCount == 0 || automaticPageTurnActive || completionPromptQueued ||
-      readerInputWakePending() || lastPresentedSpine != currentSpineIndex ||
-      lastPresentedPage != section->currentPage || currentSpineIndex + 1 >= epub->getSpineItemsCount() ||
-      (nextChapterBuildAttempted && !nextChapterBuild))
-    return;
-  requestIdleChapterWork(IdleChapterWork::PrepareNextChapter);
-}
-
-void EpubReaderActivity::advanceNextChapterBuild() {
-  const int nextSpine = currentSpineIndex + 1;
-  releaseGrayscaleStripScratch();
-  const uint32_t loansBefore = renderer.frameBufferLoanCount();
-  if (!nextChapterBuild) {
-    if (!MemoryBudget::hasHeap(MemoryBudget::snapshot(), MemoryBudget::OPTIONAL_EPUB_REBUILD_MIN_FREE,
-                               MemoryBudget::OPTIONAL_EPUB_REBUILD_MIN_MAX_ALLOC))
-      return;
-    nextChapterBuildAttempted = true;
-    const auto profile = buildProfileForRenderMode(normalizeRenderMode(SETTINGS.epubRenderMode));
-    auto next =
-        makeUniqueNoThrow<Section>(epub, nextSpine, renderer, sectionCacheSuffixForRenderMode(profile.renderMode));
-    if (!next) {
-      LOG_ERR("ERS", "Failed to allocate incremental next-chapter builder: spine=%d", nextSpine);
-      return;
-    }
-    const auto spec =
-        readerRenderSpecForProfile(SETTINGS.getReaderFontId(), buildViewportWidth, buildViewportHeight, profile);
-    bool layoutMismatch = false;
-    if (next->loadSectionFile(spec, &layoutMismatch)) {
-      if (!next->isPartial() || next->pageCount >= NEXT_CHAPTER_PREFETCH_PAGES) return;
-    } else if (!layoutMismatch && next->hasLayoutCache()) {
-      // Preserve a cache when a read error leaves its compatibility uncertain.
-      return;
-    }
-    SectionBuildOptions options{};
-    options.deferAdvancePrewarm = true;
-    bool cancelled = false;
-    options.shouldCancel = [](void*) { return readerInputWakePending(); };
-    options.cancellationObserved = &cancelled;
-    if (next->startBuild(spec, options)) {
-      nextChapterBuild = std::move(next);
-      nextChapterBuildReplacesLayout = layoutMismatch;
-    } else if (cancelled) {
-      nextChapterBuildAttempted = false;
-    } else {
-      LOG_ERR("ERS", "Failed to start incremental next-chapter build: spine=%d", nextSpine);
-    }
-  } else if (!BackgroundBuildMemoryGuard::hasHeap(MemoryBudget::snapshot())) {
-    LOG_DBG("ERS", "Suspending incremental next-chapter build under memory pressure: spine=%d", nextSpine);
-    nextChapterBuild.reset();
-  } else if (!nextChapterBuild->buildSomeMore(BACKGROUND_BUILD_PAGES_PER_TICK, /*singleParseStep=*/true)) {
-    LOG_ERR("ERS", "Incremental next-chapter build failed: spine=%d", nextSpine);
-    nextChapterBuild.reset();
-  } else if (nextChapterBuild->isBuildComplete() || nextChapterBuild->pageCount >= NEXT_CHAPTER_PREFETCH_PAGES) {
-    nextChapterBuild->suspendBuild(nextChapterBuildReplacesLayout);
-    if (nextChapterBuild->isBuildComplete() || nextChapterBuild->isPartial()) {
-      chapterGroupEstimate.valid = false;
-      LOG_DBG("ERS", "Incremental next chapter ready: spine=%d pages=%u", nextSpine, nextChapterBuild->pageCount);
-    }
-    nextChapterBuild.reset();
-  }
-  invalidatePageBufferAfterBuild(loansBefore);
-}
-
-void EpubReaderActivity::suspendNextChapterBuild() {
-  if (!nextChapterBuild) return;
-  nextChapterBuild.reset();  // Persist readable pages and close the parser's files before foreground work.
-  nextChapterBuildAttempted = false;
+  runBackgroundSectionBuildStep();
+  return;
 }
 
 bool EpubReaderActivity::bookPageCountShown() const {
@@ -3484,7 +3397,6 @@ void EpubReaderActivity::runBackgroundSectionBuildStep() {
     const int fontId = activeSectionFontId != 0 ? activeSectionFontId : SETTINGS.getReaderFontId();
     const auto profile = buildProfileForRenderMode(normalizeRenderMode(SETTINGS.epubRenderMode));
     SectionBuildOptions options{};
-    options.deferAdvancePrewarm = hasIndexingPsram;
     partialRebuildStartFailed = !section->startBuild(
         readerRenderSpecForProfile(fontId, buildViewportWidth, buildViewportHeight, profile), options);
     invalidatePageBufferAfterBuild(loansBefore);
@@ -3528,7 +3440,7 @@ void EpubReaderActivity::runBackgroundSectionBuildStep() {
 
 void EpubReaderActivity::idlePrewarmNextPage() {
   RenderLock lock(*this, RenderLock::Mode::Try);
-  if (!lock.ownsLock() || nextChapterBuild || bookCountBuild) return;
+  if (!lock.ownsLock() || bookCountBuild) return;
 
   if (!section || section->isBuilding() || activeFootnotePreview || automaticPageTurnActive ||
       !renderer.hasFrameBuffer() || lastRenderCompleteMs == 0 ||
@@ -3601,7 +3513,7 @@ bool EpubReaderActivity::checkHyphenationPack() {
     if (!language || language->hyphenator || HyphenationPackStore::isInstalled(code)) return false;
   }
   auto confirmation = makeUniqueNoThrow<ConfirmationActivity>(renderer, mappedInput, tr(STR_HYPHENATION_PACKS),
-                                                              tr(STR_HYPHENATION_MISSING), false, true);
+                                                              tr(STR_HYPHENATION_MISSING), false);
   if (!confirmation) {
     LOG_ERR("HYPH", "OOM: missing pack prompt");
     return false;
@@ -3671,7 +3583,7 @@ bool EpubReaderActivity::offerKeptPosition() {
   char body[128];
   snprintf(body, sizeof(body), tr(STR_KEPT_POSITION_FORMAT), remotePercent, device);
   auto confirmation =
-      makeUniqueNoThrow<ConfirmationActivity>(renderer, mappedInput, tr(STR_PROGRESS_FOUND), body, false, true);
+      makeUniqueNoThrow<ConfirmationActivity>(renderer, mappedInput, tr(STR_PROGRESS_FOUND), body, false);
   if (!confirmation) {
     // Kept for the next open or sync.
     LOG_ERR("ERS", "OOM: kept position prompt");
@@ -3766,8 +3678,7 @@ void EpubReaderActivity::loop() {
   if (keptOffer && !keptOfferShown && offerKeptPosition()) return;
   if (!hyphenationPackChecked && checkHyphenationPack()) return;
   syncStatsTrackingState();
-  bool rawTouchInput = false;
-  const bool rawReaderInput = mappedInput.wasAnyPressed() || mappedInput.wasAnyReleased() || rawTouchInput;
+  const bool rawReaderInput = mappedInput.wasAnyPressed() || mappedInput.wasAnyReleased();
   if (rawReaderInput) {
     // This only cancels Full Section's optional next-chapter work. The input
     // itself remains available to the normal reader routing below.
@@ -3781,8 +3692,6 @@ void EpubReaderActivity::loop() {
     return;
   }
 
-  const auto touch = ReaderUtils::detectTouchPageTurn(renderer, mappedInput,
-                                                      epub && ReaderUtils::isRtlBookLanguage(epub->getLanguage()));
   // A popup selection suppresses the Confirm release that follows its press.
   // Read it once: wasReleased() consumes that suppression, and a second read
   // in this loop would otherwise turn the same release into a reader-menu open.
@@ -3795,7 +3704,7 @@ void EpubReaderActivity::loop() {
     if (!backRelease) backRelease = mappedInput.wasReleased(MappedInputManager::Button::Back);
     return *backRelease;
   };
-  const bool userInputPending = rawReaderInput || touch.tapped || touch.prev || touch.next;
+  const bool userInputPending = rawReaderInput;
   if (userInputPending) {
     lastIdleIndexMs = millis();
     idleChapterWork.store(IdleChapterWork::None, std::memory_order_relaxed);
@@ -3822,8 +3731,7 @@ void EpubReaderActivity::loop() {
     }
   }
 
-  if (RenderLock::peek() && !touch.prev && !touch.next && wasBackReleased() &&
-      mappedInput.getHeldTime() < ReaderUtils::GO_HOME_MS) {
+  if (RenderLock::peek() && wasBackReleased() && mappedInput.getHeldTime() < ReaderUtils::GO_HOME_MS) {
     const int depth = footnoteDepth.load(std::memory_order_relaxed);
     if (depth > 0 && !longPressBackHandled) {
       // The lock can be held by a redraw (e.g. after closing the drawer), not
@@ -3879,7 +3787,6 @@ void EpubReaderActivity::loop() {
   }
   if (pendingTiltPageTurnFeedback && transientFeedbackDismissed(tiltPageTurnFeedbackShowTime)) {
     pendingTiltPageTurnFeedback = false;
-    homeButtonInReaderFeedback = false;
     requestUpdate();
     return;
   }
@@ -3985,8 +3892,7 @@ void EpubReaderActivity::loop() {
   }
 
   if (automaticPageTurnActive && !endOfBookMenuOpen) {
-    if (confirmReleased || (!touch.prev && !touch.next && wasBackReleased()) ||
-        ReaderUtils::isTouchMenuGesture(mappedInput)) {
+    if (confirmReleased || (wasBackReleased())) {
       automaticPageTurnActive = false;
       // updates chapter title space to indicate page turn disabled
       requestUpdate();
@@ -4043,12 +3949,8 @@ void EpubReaderActivity::loop() {
   }
 
   // Enter reader menu activity.
-  if (!endOfBookMenuOpen && (confirmReleased || ReaderUtils::isTouchMenuGesture(mappedInput))) {
+  if (!endOfBookMenuOpen && confirmReleased) {
     openReaderMenu();
-  }
-
-  if (!endOfBookMenuOpen && handleTouchDictionaryLookup()) {
-    return;
   }
 
   if (longPressBackHandled) {
@@ -4072,7 +3974,7 @@ void EpubReaderActivity::loop() {
   }
 
   // Short press BACK goes directly to home (or restores position if viewing footnote)
-  if (!touch.prev && !touch.next && wasBackReleased() && mappedInput.getHeldTime() < ReaderUtils::GO_HOME_MS) {
+  if (wasBackReleased() && mappedInput.getHeldTime() < ReaderUtils::GO_HOME_MS) {
     const int depth = footnoteDepth.load(std::memory_order_relaxed);
     if (depth > 0) {
       if (!restoreSavedPosition(depth)) deferredFootnoteBackDepth = depth;
@@ -4160,8 +4062,8 @@ void EpubReaderActivity::loop() {
   }
 
   auto [prevTriggered, nextTriggered, fromSideBtn, fromTilt] = ReaderUtils::detectPageTurn(mappedInput);
-  prevTriggered = prevTriggered || touch.prev;
-  nextTriggered = nextTriggered || touch.next;
+  prevTriggered = prevTriggered;
+  nextTriggered = nextTriggered;
   const bool powerReleased = mappedInput.wasReleased(MappedInputManager::Button::Power);
   const bool shortPowerTurn = SETTINGS.shortPwrBtn == CrossPointSettings::SHORT_PWRBTN::PAGE_TURN && powerReleased &&
                               mappedInput.getHeldTime() < SETTINGS.getPowerButtonLongPressDuration();
@@ -4205,58 +4107,11 @@ void EpubReaderActivity::loop() {
 
   if (handleEndOfBookPageTurn(nextTriggered)) return;
 
-  const bool fromTouch = touch.prev || touch.next;
-
-  const char* pageTurnSource = fromTouch ? "touch" : (fromTilt ? "tilt" : (fromSideBtn ? "side" : "front"));
+  const char* pageTurnSource = (fromTilt ? "tilt" : (fromSideBtn ? "side" : "front"));
   if (shortPowerTurn || shortPowerPrevious || releasedLongPowerTurn || releasedLongPowerPrevious || heldLongPowerTurn) {
     pageTurnSource = "power";
   }
   requestManualPageTurn(!prevTriggered, pageTurnSource);
-}
-
-bool EpubReaderActivity::handleTwoFingerSwipeAction(const CrossPointSettings::TWO_FINGER_SWIPE_ACTION action) {
-  if (!epub) return false;
-
-  switch (action) {
-    case CrossPointSettings::TWO_FINGER_SWIPE_SELECT_CHAPTER:
-      executeReaderQuickAction(CrossPointSettings::LONG_MENU_SELECT_CHAPTER);
-      return true;
-    case CrossPointSettings::TWO_FINGER_SWIPE_INCREASE_FONT_SIZE:
-      if (ReaderUtils::changeReaderFontSizeWithFeedback(renderer, /*larger=*/true, FontSizeStepMode::Clamp))
-        reindexCurrentSection();
-      return true;
-    case CrossPointSettings::TWO_FINGER_SWIPE_DECREASE_FONT_SIZE:
-      if (ReaderUtils::changeReaderFontSizeWithFeedback(renderer, /*larger=*/false, FontSizeStepMode::Clamp))
-        reindexCurrentSection();
-      return true;
-    case CrossPointSettings::TWO_FINGER_SWIPE_NEXT_CHAPTER:
-    case CrossPointSettings::TWO_FINGER_SWIPE_PREVIOUS_CHAPTER: {
-      const int direction = action == CrossPointSettings::TWO_FINGER_SWIPE_NEXT_CHAPTER ? 1 : -1;
-      int firstSpineIndex = currentSpineIndex;
-      int lastSpineIndex = currentSpineIndex;
-      epub->resolveChapterGroupRange(currentSpineIndex, firstSpineIndex, lastSpineIndex);
-      int targetSpine = direction > 0 ? lastSpineIndex + 1 : firstSpineIndex - 1;
-      if (direction < 0 && targetSpine >= 0) {
-        int previousChapterFirstSpineIndex = targetSpine;
-        int previousChapterLastSpineIndex = targetSpine;
-        epub->resolveChapterGroupRange(targetSpine, previousChapterFirstSpineIndex, previousChapterLastSpineIndex);
-        targetSpine = previousChapterFirstSpineIndex;
-      }
-      if (activeFootnotePreview || targetSpine < 0 || targetSpine >= epub->getSpineItemsCount()) return true;
-      clearPendingManualPageTurns();
-      {
-        RenderLock lock(*this);
-        nextPageNumber = 0;
-        currentSpineIndex = targetSpine;
-        section.reset();
-      }
-      armReadingPaceWarmup("two_finger_chapter");
-      requestUpdate();
-      return true;
-    }
-    default:
-      return false;
-  }
 }
 
 // Translate an absolute percent into a spine index plus a normalized position
@@ -4377,33 +4232,6 @@ void EpubReaderActivity::handleClippingJump(const ClippingJumpResult& clipping) 
   pauseReadingPaceTimer("clipping_jump");
 }
 
-bool EpubReaderActivity::handleTwoFingerRotation(const bool clockwise) {
-  applyOrientation(ReaderUtils::rotatedOrientation(SETTINGS.orientation, clockwise));
-  requestUpdate();
-  return true;
-}
-
-bool EpubReaderActivity::handleTouchDictionaryLookup() {
-  if (!mappedInput.hasTouch() || RenderLock::peek() || activeFootnotePreview || !epub) {
-    return false;
-  }
-
-  int touchX = 0;
-  int touchY = 0;
-  unsigned long heldMs = 0;
-  if (!mappedInput.isScreenTouchTapCandidate(touchX, touchY, heldMs)) {
-    touchDictionaryLookupHandled = false;
-    return false;
-  }
-  if (touchDictionaryLookupHandled || heldMs < TOUCH_DICTIONARY_LOOKUP_HOLD_MS) {
-    return false;
-  }
-
-  touchDictionaryLookupHandled = true;
-  openWordSelect(/*framebufferContainsPage=*/true, touchX, touchY, /*autoLookupInitialWord=*/true);
-  return true;
-}
-
 std::unique_ptr<Page> EpubReaderActivity::reloadDictionaryLookupPage(const int pageOffset) {
   if (!section || pageOffset < 0 || section->currentPage + pageOffset >= section->pageCount) return nullptr;
   // A Page is variable-sized and can reach tens of KB, so it must remain a
@@ -4420,8 +4248,7 @@ std::unique_ptr<Page> EpubReaderActivity::reloadDictionaryLookupPageCallback(voi
   return static_cast<EpubReaderActivity*>(context)->reloadDictionaryLookupPage(pageOffset);
 }
 
-void EpubReaderActivity::openWordSelect(bool framebufferContainsPage, int initialTouchX, int initialTouchY,
-                                        bool autoLookupInitialWord) {
+void EpubReaderActivity::openWordSelect(bool framebufferContainsPage) {
   std::unique_ptr<Page> pageForLookup;
   ReaderViewportLayout layout{};
   std::string bookCachePath;
@@ -4472,9 +4299,9 @@ void EpubReaderActivity::openWordSelect(bool framebufferContainsPage, int initia
   // object allocation fallible instead of aborting the firmware when memory is tight.
   auto wordSelect = makeUniqueNoThrow<DictionaryWordSelectActivity>(
       renderer, mappedInput, std::move(pageForLookup), layout.marginLeft, layout.marginTop, std::move(bookCachePath),
-      std::move(nextPageFirstWord), hasNextPageForLookup, framebufferContainsPage, layout.marginBottom, initialTouchX,
-      initialTouchY, autoLookupInitialWord, bookSettings.dictionarySdFontFamilyName,
-      bookSettings.dictionaryFontPointSize, this, &EpubReaderActivity::reloadDictionaryLookupPageCallback,
+      std::move(nextPageFirstWord), hasNextPageForLookup, framebufferContainsPage, layout.marginBottom,
+      bookSettings.dictionarySdFontFamilyName, bookSettings.dictionaryFontPointSize, this,
+      &EpubReaderActivity::reloadDictionaryLookupPageCallback,
       bookSettings.wordHoldAction == CrossPointSettings::WORD_HOLD_USE_GLOBAL ? SETTINGS.wordHoldAction
                                                                               : bookSettings.wordHoldAction);
   if (!wordSelect) {
@@ -4749,7 +4576,7 @@ void EpubReaderActivity::onReaderMenuConfirm(EpubReaderMenuAction action, const 
       pauseReadingPaceTimer("delete_cache_confirm");
       startActivityForResult(
           std::make_unique<ConfirmationActivity>(renderer, mappedInput, confirmationHeading(StrId::STR_DELETE_CACHE),
-                                                 epub ? epub->getTitle() : std::string{}, false, true),
+                                                 epub ? epub->getTitle() : std::string{}, false),
           [this, returnToReaderMenu](const ActivityResult& result) {
             if (result.isCancelled) {
               resumeReadingPaceTimer("delete_cache_cancel");
@@ -4799,7 +4626,7 @@ void EpubReaderActivity::onReaderMenuConfirm(EpubReaderMenuAction action, const 
       pauseReadingPaceTimer("reset_reader_settings_confirm");
       auto confirmation = makeUniqueNoThrow<ConfirmationActivity>(
           renderer, mappedInput, confirmationHeading(StrId::STR_RESET_BOOK_READER_SETTINGS),
-          epub ? epub->getTitle() : std::string{}, false, true);
+          epub ? epub->getTitle() : std::string{}, false);
       if (!confirmation) {
         LOG_ERR("ERS", "Could not allocate reader settings reset confirmation");
         resumeReadingPaceTimer("reset_reader_settings_alloc_failed");
@@ -5182,63 +5009,6 @@ void EpubReaderActivity::onReaderMenuConfirm(EpubReaderMenuAction action, const 
   }
 }
 
-std::unique_ptr<Activity> EpubReaderActivity::createFrontlightReadingStatsActivity() {
-  if (!statsTrackingActive) return {};
-  if (!epub) return {};
-
-  BookReadingStats displayStats = stats;
-  if (statsTrackingActive) {
-    displayStats.totalReadingSeconds = displayStats.totalReadingSeconds > UINT32_MAX - sessionReadingSeconds
-                                           ? UINT32_MAX
-                                           : displayStats.totalReadingSeconds + sessionReadingSeconds;
-    uint32_t currentPageSeconds = 0;
-    if (currentPageReadingSecondsForStats(currentPageSeconds, "frontlight_stats_preview")) {
-      displayStats.totalReadingSeconds = displayStats.totalReadingSeconds > UINT32_MAX - currentPageSeconds
-                                             ? UINT32_MAX
-                                             : displayStats.totalReadingSeconds + currentPageSeconds;
-    }
-  }
-
-  uint32_t estimatedTimeLeftSeconds = 0;
-  const bool hasEstimatedTimeLeft = estimateTimeLeftSeconds(true, estimatedTimeLeftSeconds);
-  displayStats.estimatedTimeLeftSeconds = hasEstimatedTimeLeft ? estimatedTimeLeftSeconds : 0;
-  const bool hasSyncedStats = GlobalReadingStats::hasSyncedStats();
-  auto statsActivity =
-      hasSyncedStats
-          ? makeUniqueNoThrow<BookStatsActivity>(renderer, mappedInput, epub->getTitle(), epub->getCachePath(),
-                                                 displayStats, getCurrentBookProgressPercent(), hasEstimatedTimeLeft,
-                                                 estimatedTimeLeftSeconds, globalStats,
-                                                 GlobalReadingStats::loadAggregated(globalStats))
-          : makeUniqueNoThrow<BookStatsActivity>(renderer, mappedInput, epub->getTitle(), epub->getCachePath(),
-                                                 displayStats, getCurrentBookProgressPercent(), hasEstimatedTimeLeft,
-                                                 estimatedTimeLeftSeconds, globalStats);
-  if (statsActivity) statsActivity->setSyncBookPath(epub->getPath());
-  return statsActivity;
-}
-
-bool EpubReaderActivity::getFrontlightPanelBookDetails(FrontlightPanelBookDetails& details) {
-  RenderLock lock(*this);
-  if (!epub) return false;
-
-  details.title = epub->getTitle();
-  details.author = epub->getAuthor();
-  // A footnote preview moves the spine to the notes file; don't title it as a chapter.
-  details.chapter = activeFootnotePreview ? std::string{} : currentChapterTitle();
-  details.progressPercent = clampPercent(static_cast<int>(getCurrentBookProgressPercent() + 0.5f));
-  int chapterPage = section ? section->currentPage + 1 : 0;
-  int chapterPageCount = section ? section->estimatedTotalPages() : 0;
-  bool chapterPageCountEstimated = section && (section->isBuilding() || section->isPartial());
-  if (section && !activeFootnotePreview) {
-    float chapterProgress = 0.0f;
-    resolveChapterGroupPageProgress(chapterPage, chapterPageCount, chapterProgress, chapterPageCountEstimated);
-  }
-  details.chapterPage = static_cast<uint32_t>(chapterPage);
-  details.chapterPageCount = static_cast<uint32_t>(chapterPageCount);
-  details.chapterPageCountEstimated = chapterPageCountEstimated;
-  details.timeLeft = getSummaryTimeLeft();
-  return true;
-}
-
 std::string EpubReaderActivity::currentChapterTitle() const {
   if (!epub) return {};
   int titleSpineIndex = currentSpineIndex;
@@ -5247,53 +5017,6 @@ std::string EpubReaderActivity::currentChapterTitle() const {
   const int tocIndex = epub->getTocIndexForSpineIndex(titleSpineIndex);
   if (tocIndex < 0 || tocIndex >= epub->getTocItemsCount()) return {};
   return epub->getTocItem(tocIndex).title;
-}
-
-void EpubReaderActivity::onFrontlightPanelOpened() {
-  clearPendingManualPageTurns();
-  pauseReadingPaceTimer("frontlight_panel");
-  saveProgressBeforeRestart();
-  globalStatsResetRevisionAtPanelOpen = GlobalReadingStats::localResetRevision();
-}
-
-void EpubReaderActivity::onFrontlightPanelClosed() {
-  // Keep live counters: the drawer stats screen may have saved a preview that
-  // already includes the pending session.
-  if (epub) importBookStatsEdits(stats, BookReadingStats::load(epub->getCachePath()));
-  refreshGlobalStatsAfterOverlay(globalStats, globalStatsResetRevisionAtPanelOpen);
-  resumeReadingPaceTimer("frontlight_panel_return");
-  requestUpdate();
-}
-
-bool EpubReaderActivity::handleFrontlightPanelResult(const FrontlightPanelResult& result) {
-  if (!epub) return false;
-  if (result.action == FrontlightPanelAction::None) return false;
-  if (result.action != FrontlightPanelAction::SyncProgress &&
-      result.action != FrontlightPanelAction::NearbyPositionSync &&
-      result.action != FrontlightPanelAction::SendNearbyBook) {
-    return false;
-  }
-
-  PendingOverlayResume resume;
-  resume.origin = PendingOverlayOrigin::Reader;
-  resume.overlay = PendingOverlayType::FrontlightDrawer;
-  resume.selectedIndex = result.state.selectedAction;
-  resume.bookPath = epub->getPath();
-  if (result.action == FrontlightPanelAction::SyncProgress) {
-    if (!KOREADER_STORE.hasCredentials()) return startGlobalSyncProgress();
-    resume.readerOrientation = SETTINGS.orientation;
-    resume.preserveReaderOrientation = true;
-    // Use the reader's save-and-handoff path; a direct network restart skips onExit().
-    onReaderMenuConfirm(EpubReaderMenuAction::SYNC, false, &resume);
-    return true;
-  }
-  if (result.action == FrontlightPanelAction::NearbyPositionSync) {
-    onReaderMenuConfirm(EpubReaderMenuAction::NEARBY_POSITION_SYNC, false, &resume);
-    return true;
-  }
-  if (!activityManager.goToNearbyBookSend(epub->getPath(), true)) return false;
-  APP_STATE.setPendingOverlayResume(std::move(resume));
-  return true;
 }
 
 bool EpubReaderActivity::handleExternalReaderMenuAction(const uint8_t action) {
@@ -5362,7 +5085,6 @@ void EpubReaderActivity::openAutoPageTurnIntervalPicker(const bool ignoreInitial
           StrId::STR_NONE_OPT, /*readerActivity=*/true,
           /*allowPowerAsConfirm=*/true, ignoreInitialConfirmRelease,
           /*showPercentValue=*/false, StrId::STR_NONE_OPT,
-          /*overrideDisabledReaderTouchscreen=*/true,
           /*showTouchHeaderBackButton=*/false, /*valueFormatter=*/nullptr, /*tapStep=*/5),
       [this, returnToReaderMenu](const ActivityResult& result) {
         if (!result.isCancelled) {
@@ -6026,9 +5748,6 @@ bool EpubReaderActivity::handleShortcutAction(const uint8_t rawAction) {
     case CrossPointSettings::SHORT_PWRBTN::LOOKUP_WORD:
       executeReaderQuickAction(CrossPointSettings::LONG_MENU_LOOKUP_WORD);
       return true;
-    case CrossPointSettings::SHORT_PWRBTN::TOGGLE_HOME_BUTTON_IN_READER:
-      toggleHomeButtonInReader();
-      return true;
     case CrossPointSettings::SHORT_PWRBTN::QUICK_ACTIONS:
       openQuickActionsPopup();
       return true;
@@ -6038,7 +5757,6 @@ bool EpubReaderActivity::handleShortcutAction(const uint8_t rawAction) {
     case CrossPointSettings::SHORT_PWRBTN::LIBRARY:
       return handleGlobalPowerButtonAction(action);
     case CrossPointSettings::SHORT_PWRBTN::QUICK_LOCK:
-    case CrossPointSettings::SHORT_PWRBTN::TOGGLE_FRONTLIGHT:
     case CrossPointSettings::SHORT_PWRBTN::TOGGLE_PAGE_TURN_GESTURES:
     case CrossPointSettings::SHORT_PWRBTN::TOGGLE_TOUCHSCREEN:
       return handleGlobalPowerButtonAction(action);
@@ -6128,15 +5846,11 @@ bool EpubReaderActivity::handleShortcutAction(const CrossPointSettings::SHORT_PW
     case CrossPointSettings::SHORT_PWRBTN::FOOTNOTES:
       executeFootnoteQuickAction();
       return true;
-    case CrossPointSettings::SHORT_PWRBTN::TOGGLE_HOME_BUTTON_IN_READER:
-      toggleHomeButtonInReader();
-      return true;
     case CrossPointSettings::SHORT_PWRBTN::QUICK_ACTIONS:
       openQuickActionsPopup();
       return true;
     case CrossPointSettings::SHORT_PWRBTN::LIBRARY:
       return handleGlobalPowerButtonAction(action);
-    case CrossPointSettings::SHORT_PWRBTN::TOGGLE_FRONTLIGHT:
     case CrossPointSettings::SHORT_PWRBTN::TOGGLE_PAGE_TURN_GESTURES:
     case CrossPointSettings::SHORT_PWRBTN::TOGGLE_TOUCHSCREEN:
       return handleGlobalPowerButtonAction(action);
@@ -6150,7 +5864,6 @@ void EpubReaderActivity::openQuickActionsPopup() {
   QuickActions::showConfiguredPopup(
       quickActionsPopup, [this] { requestUpdate(); },
       [this](const auto action) {
-        mappedInput.setReaderTouchscreenOverride(false);
         if (action == CrossPointSettings::SHORT_PWRBTN::LOOKUP_WORD) {
           // The popup was the most recent render, so word selection must redraw
           // the reader page instead of reusing the popup framebuffer.
@@ -6167,10 +5880,6 @@ void EpubReaderActivity::openQuickActionsPopup() {
       [this](const auto action) {
         return action != CrossPointSettings::SHORT_PWRBTN::READING_STATS || statsTrackingActive;
       });
-  if (quickActionsPopup.isActive()) {
-    mappedInput.setReaderTouchscreenOverride(true);
-    quickActionsPopup.setCancelCallback([this] { mappedInput.setReaderTouchscreenOverride(false); });
-  }
 }
 
 void EpubReaderActivity::openFootnoteSelect(const bool returnToReaderMenu) {
@@ -6338,15 +6047,11 @@ bool EpubReaderActivity::executeShortPowerButtonAction() {
       mappedInput.suppressNextPowerConfirmRelease();
       executeReaderQuickAction(CrossPointSettings::LONG_MENU_LOOKUP_WORD);
       return true;
-    case CrossPointSettings::SHORT_PWRBTN::TOGGLE_HOME_BUTTON_IN_READER:
-      toggleHomeButtonInReader();
-      return true;
     case CrossPointSettings::SHORT_PWRBTN::QUICK_ACTIONS:
       openQuickActionsPopup();
       return true;
     case CrossPointSettings::SHORT_PWRBTN::LIBRARY:
       return handleGlobalPowerButtonAction(static_cast<CrossPointSettings::SHORT_PWRBTN>(SETTINGS.shortPwrBtn));
-    case CrossPointSettings::SHORT_PWRBTN::TOGGLE_FRONTLIGHT:
     case CrossPointSettings::SHORT_PWRBTN::TOGGLE_PAGE_TURN_GESTURES:
     case CrossPointSettings::SHORT_PWRBTN::TOGGLE_TOUCHSCREEN:
       // The global dispatcher pauses briefly after wake, so retain the reader
@@ -6461,9 +6166,6 @@ bool EpubReaderActivity::executeLongPowerButtonAction() {
       mappedInput.suppressNextPowerConfirmRelease();
       executeReaderQuickAction(CrossPointSettings::LONG_MENU_LOOKUP_WORD);
       return true;
-    case CrossPointSettings::SHORT_PWRBTN::TOGGLE_HOME_BUTTON_IN_READER:
-      toggleHomeButtonInReader();
-      return true;
     case CrossPointSettings::SHORT_PWRBTN::QUICK_ACTIONS:
       openQuickActionsPopup();
       return true;
@@ -6528,23 +6230,8 @@ void EpubReaderActivity::showCompletedFeedback(bool isCompleted) {
 
 void EpubReaderActivity::showTiltPageTurnFeedback(bool enabled) {
   tiltPageTurnFeedbackEnabled = enabled;
-  homeButtonInReaderFeedback = false;
   pendingTiltPageTurnFeedback = true;
   tiltPageTurnFeedbackShowTime = millis();
-}
-
-void EpubReaderActivity::toggleHomeButtonInReader() {
-  if (!gpio.hasHomeKey()) return;
-  SETTINGS.homeButtonInReaderEnabled = SETTINGS.homeButtonInReaderEnabled ? 0 : 1;
-  if (!saveGlobalSettingsPreservingBookOverrides()) {
-    LOG_ERR("ERS", "Failed to save Home button reader setting");
-  }
-  mappedInput.clearDeferredHomeGesture();
-  tiltPageTurnFeedbackEnabled = SETTINGS.homeButtonInReaderEnabled;
-  homeButtonInReaderFeedback = true;
-  pendingTiltPageTurnFeedback = true;
-  tiltPageTurnFeedbackShowTime = millis();
-  requestUpdate();
 }
 
 void EpubReaderActivity::showRenderModeToast(const uint8_t renderMode) {
@@ -6897,7 +6584,6 @@ void EpubReaderActivity::pageTurn(RenderLock& lock, bool isForwardTurn, const ch
 
 // TODO: Failure handling
 void EpubReaderActivity::render(RenderLock&& lock) {
-  suspendNextChapterBuild();
   // A page turn inside a laid-out chapter keeps the count build alive; any section load or build wins.
   if (!section || section->isBuilding() || section->isPartial() || bookCountBuildSpine == currentSpineIndex) {
     suspendBookCountBuild();
@@ -7074,7 +6760,6 @@ void EpubReaderActivity::render(RenderLock&& lock) {
     if (!activeFootnotePreview && pendingFootnotePreviewAnchor.empty())
       syncPageReadingPaceLayout(viewportWidth, viewportHeight);
     preparedNextSpineIndex = -1;
-    nextChapterBuildAttempted = false;
     // Section loading/indexing can need a large contiguous block. Return the
     // render-only strip before starting that work.
     releaseGrayscaleStripScratch();
@@ -7559,7 +7244,7 @@ void EpubReaderActivity::render(RenderLock&& lock) {
       // Apply the pending percent jump now that we know the new section's page count.
       int newPage = pendingResolvedReferencePage
                         ? static_cast<int>(*pendingResolvedReferencePage)
-                        : static_cast<int>(pendingSpineProgress * static_cast<float>(section->pageCount));
+                        : pageFromStoredProgress(pendingSpineProgress, section->estimatedTotalPages());
       if (newPage >= section->pageCount) {
         newPage = section->pageCount - 1;
       }
@@ -8235,22 +7920,18 @@ bool EpubReaderActivity::ensureGrayscaleStripScratch() {
     return true;
   }
 
-  releaseGrayscaleStripScratch(true);
+  releaseGrayscaleStripScratch();
   grayscaleStripScratch = EpubGrayscale::allocateScratch(renderer.getDisplayWidthBytes(), renderer.getDisplayHeight(),
-                                                         grayscaleStripScratchSize, grayscaleStripScratchInPsram);
+                                                         grayscaleStripScratchSize);
   if (!grayscaleStripScratch) return false;
-  LOG_INF("EPS", "Grayscale strip scratch: bytes=%u pool=%s", static_cast<unsigned>(grayscaleStripScratchSize),
-          grayscaleStripScratchInPsram ? "psram" : "default");
+  LOG_INF("EPS", "Grayscale strip scratch: bytes=%u", static_cast<unsigned>(grayscaleStripScratchSize));
   return true;
 }
 
-void EpubReaderActivity::releaseGrayscaleStripScratch(const bool force) {
-  // Indexing needs internal DRAM headroom. A PSRAM-backed strip does not consume
-  // that pool, so retain it for the activity lifetime and avoid external churn.
-  if (!force && grayscaleStripScratch && grayscaleStripScratchInPsram) return;
+void EpubReaderActivity::releaseGrayscaleStripScratch() {
+  // Indexing needs internal DRAM headroom.
   grayscaleStripScratch.reset();
   grayscaleStripScratchSize = 0;
-  grayscaleStripScratchInPsram = false;
 }
 
 void EpubReaderActivity::cacheCurrentSectionPosition() {
@@ -8504,9 +8185,7 @@ bool EpubReaderActivity::renderContents(std::unique_ptr<Page> page, const int fo
       drawToastBuffer(renderer, msg);
     }
     if (pendingTiltPageTurnFeedback) {
-      const char* msg = homeButtonInReaderFeedback
-                            ? (tiltPageTurnFeedbackEnabled ? tr(STR_HOME_BUTTON_ENABLED) : tr(STR_HOME_BUTTON_DISABLED))
-                            : (tiltPageTurnFeedbackEnabled ? tr(STR_TILT_TO_TURN_ON) : tr(STR_TILT_TO_TURN_OFF));
+      const char* msg = tiltPageTurnFeedbackEnabled ? tr(STR_TILT_TO_TURN_ON) : tr(STR_TILT_TO_TURN_OFF);
       drawToastBuffer(renderer, msg);
     }
     if (pendingFontDamagedToast) {
@@ -8542,17 +8221,6 @@ bool EpubReaderActivity::renderContents(std::unique_ptr<Page> page, const int fo
     return true;
   };
   const bool needsAnyGrayscale = needsTextGrayscale || needsImageGrayscale;
-  if (needsAnyGrayscale && !pageHasImages &&
-      ReaderUtils::displayDeferredGrayscale(
-          renderer, pagesUntilFullRefresh, deferredGrayscalePlanes,
-          [&]() {
-            composeGrayscaleBuffer();
-            return true;
-          },
-          /*pairTextPlanes=*/!activeFootnotePreview)) {
-    presentedPageUsesGrayscale = true;
-    return true;
-  }
   const bool tiledGrayscale = needsAnyGrayscale && renderer.supportsStripGrayscale();
   const bool overlapRefresh =
       tiledGrayscale && !pageHasImages && pagesUntilFullRefresh > 1 && renderer.supportsAsyncGrayscaleBase();
@@ -8832,17 +8500,11 @@ void EpubReaderActivity::drawClippingHighlights(const Page& page, const int font
 void EpubReaderActivity::renderIdle() {
   const auto work = idleChapterWork.exchange(IdleChapterWork::None, std::memory_order_relaxed);
   if (work == IdleChapterWork::None || !section || !backgroundBuildCanUsePageBuffer()) return;
-  if (pendingManualPageTurns.hasPending() && (work != IdleChapterWork::BuildAhead || !pendingRelayoutReposition)) {
-    return;
-  }
+  if (pendingManualPageTurns.hasPending()) return;
   if (work == IdleChapterWork::RefreshCount) {
     if (!chapterCountRefreshPending) return;
     chapterCountRefreshPending = false;
     refreshChapterCountStatusBars();
-  } else if (work == IdleChapterWork::PrepareNextChapter) {
-    if (readerInputWakePending()) return;
-    advanceNextChapterBuild();
-    lastIdleIndexMs = millis();
   } else if (work == IdleChapterWork::CountBookPages) {
     if (readerInputWakePending()) return;
     advanceBookCountBuild();
@@ -9640,7 +9302,6 @@ std::optional<StrId> EpubReaderActivity::checkpointBeforeRestart() {
   // Stats may need to open SD files even if the page position is already saved.
   // Release both incremental builders' handles before the first checkpoint write.
   if (section) section->releaseBuildFile();
-  if (nextChapterBuild) nextChapterBuild->releaseBuildFile();
   if (bookCountBuild) bookCountBuild->releaseBuildFile();
 
   std::optional<StrId> error;

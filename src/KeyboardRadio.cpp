@@ -343,6 +343,19 @@ class DeviceRadio final : public Radio {
     return started;
   }
   void stop() override {
+    // end() is a no-op until begin() finishes on kb-bt-start; stopping in that window would leave NimBLE up with no
+    // owner and no CPU lock, so wait for the start task first.
+    constexpr TickType_t kStartWaitStep = pdMS_TO_TICKS(20);
+    constexpr int kStartWaitSteps = 3000 / 20;
+    int waited = 0;
+    while (starting && !startTaskDone.load(std::memory_order_acquire) && waited < kStartWaitSteps) {
+      vTaskDelay(kStartWaitStep);
+      ++waited;
+    }
+    if (starting && !startTaskDone.load(std::memory_order_acquire)) {
+      LOG_ERR("BLE", "Stop: start task still running after 3 s, stopping anyway");
+    }
+    starting = false;
     stopHoldingCpuLock(cpuLock, [] { host().end(1000); });
   }
   bool isRunning() const override { return host().isRunning(); }

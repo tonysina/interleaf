@@ -52,7 +52,6 @@ class EndOfBookOptions {
   using UiApp = freeink::ui::FreeInkApp<6, 2>;
 
   static void listScreen(UiApp::ScreenType& screen, void* user);
-  static void onRowEvent(const freeink::ui::ActionEvent& event, void* user);
   void buildListScreen(UiApp::ScreenType& screen);
 
   GfxRenderer& renderer;
@@ -70,9 +69,6 @@ class EndOfBookOptions {
 
   freeink::ui::GfxRendererTarget uiTarget;  // must precede `app`: the app holds a reference to it
   UiApp app;
-  // render() rebuilds the app's interaction table; handleMenuInput() only routes touch
-  // snapshots against it while this is true (the two run on different tasks).
-  std::atomic<bool> uiReady{false};
 
   std::string fullPath(size_t index) const;
 };

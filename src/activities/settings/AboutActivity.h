@@ -14,7 +14,6 @@ class AboutActivity final : public Activity {
   void onEnter() override;
   void loop() override;
   void render(RenderLock&&) override;
-  bool allowGlobalHomeSwipeGesture() const override { return !scopePopup.isActive(); }
 #ifdef SIMULATOR
   int simulatorVisibleRows() const { return visibleRows; }
   int simulatorRowCount() const;
@@ -42,11 +41,9 @@ class AboutActivity final : public Activity {
   char valueBuffer[96]{};
   OptionPopup scopePopup;  // At most three scope choices; reuse the existing popup lifecycle.
   Rect exportButtonRect{};
-  bool uiReady = false;
   StrId exportStatus = StrId::STR_SUPPORT_EXPORT_SHORT;
   void chooseExportScope();
   void confirmExport(bool includeBook);
-  static void onExport(const freeink::ui::ActionEvent& event, void* user);
   int topIndex = 0;
   int visibleRows = 1;
 #ifdef SIMULATOR

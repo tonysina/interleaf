@@ -362,8 +362,11 @@ HttpDownloader::DownloadError runGetWolfSsl(const std::string& url, const std::s
     if (sink.diagnostics) *sink.diagnostics = {};
     HttpRedirectPolicy::Url currentOrigin;
     const bool currentParsed = HttpRedirectPolicy::parseUrl(currentUrl, currentOrigin);
+    // Unverified TLS: never send credentials or custom headers over https here.
+    // runGet() routes them to the verifying path; this catches a redirect back.
+    const bool mayCredential = currentParsed && !currentOrigin.https;
     const bool sendAuthorization =
-        currentParsed && HttpRedirectPolicy::shouldSendAuthorization(currentOrigin, credentialOrigin, hasCredentials);
+        mayCredential && HttpRedirectPolicy::shouldSendAuthorization(currentOrigin, credentialOrigin, hasCredentials);
 
     freeink::SecureHttpClient localHttp;
     auto* retained = sink.options->session ? sink.options->session->acquire(currentUrl) : nullptr;
@@ -371,8 +374,6 @@ HttpDownloader::DownloadError runGetWolfSsl(const std::string& url, const std::s
     http.setReuse(retained != nullptr);
     http.setTimeout(HTTP_TIMEOUT_MS);
     http.setReserveFullRecord(sink.options->reserveFullRecord);
-    // SecureNet does not yet expose ESP-IDF's CA bundle. This matches the
-    // existing KOSync transport; cross-origin hops omit Basic credentials.
     http.setInsecure();
     if (!http.begin(currentUrl)) {
       LOG_ERR("HTTP", "wolfSSL rejected URL: %s", UrlUtils::forLog(currentUrl).c_str());
@@ -381,7 +382,7 @@ HttpDownloader::DownloadError runGetWolfSsl(const std::string& url, const std::s
     // Replace SecureHttpClient's built-in User-Agent so strict servers receive
     // exactly one header while retaining CrossInk's device/version identity.
     http.setUserAgent(AppVersion::userAgent());
-    if (sink.headers && currentParsed &&
+    if (sink.headers && mayCredential &&
         HttpRedirectPolicy::shouldSendAuthorization(currentOrigin, credentialOrigin, true)) {
       for (const auto& h : *sink.headers) http.addHeader(h.first, h.second);
     }
@@ -763,39 +764,26 @@ HttpDownloader::DownloadError runGet(const std::string& url, const std::string& 
   const bool originValid = HttpRedirectPolicy::parseUrl(credentialUrl, credentialOrigin);
   const bool hasCredentials = !username.empty() && !password.empty() && originValid;
 #if defined(FREEINK_NET_WOLFSSL) || defined(FREEINK_NET_EXTERNAL_TLS)
-  if (transport == HttpDownloader::Transport::WOLFSSL) {
+  // SecureNet has no CA bundle, so its TLS is unverified: a request that sends
+  // credentials or custom headers to their https origin goes over the verifying
+  // esp_http_client path. A cross-origin download (e.g. a CDN) sends neither and
+  // keeps wolfSSL, which also reaches TLS-1.3-only hosts.
+  HttpRedirectPolicy::Url target;
+  const bool credentialed = (hasCredentials || (sink.headers && !sink.headers->empty())) && credentialOrigin.https &&
+                            HttpRedirectPolicy::parseUrl(url, target) &&
+                            HttpRedirectPolicy::sameOrigin(target, credentialOrigin);
+  if (transport == HttpDownloader::Transport::WOLFSSL && !credentialed) {
     return runGetWolfSsl(url, username, password, credentialOrigin, hasCredentials, sink, bufferSize);
   }
 #else
   (void)transport;
 #endif
+  // The default path cannot reuse a kept-alive wolfSSL connection: close it so
+  // both TLS stacks never hold internal RAM at once.
+  if (sink.options->session) sink.options->session->reset();
   return runGetDefault(url, username, password, credentialOrigin, hasCredentials, sink, bufferSize);
 }
 }  // namespace
-
-bool HttpDownloader::fetchUrl(const std::string& url, Stream& outContent, const std::string& username,
-                              const std::string& password) {
-  return fetchUrl(
-      url, [&outContent](const uint8_t* data, size_t len) { return outContent.write(data, len) == len; }, username,
-      password);
-}
-
-bool HttpDownloader::fetchUrl(const std::string& url, std::string& outContent, const std::string& username,
-                              const std::string& password) {
-  outContent.clear();
-  return fetchUrl(
-      url,
-      [&outContent](const uint8_t* data, size_t len) {
-        outContent.append(reinterpret_cast<const char*>(data), len);
-        return true;
-      },
-      username, password);
-}
-
-bool HttpDownloader::fetchUrl(const std::string& url, const DataCallback& onData, const std::string& username,
-                              const std::string& password) {
-  return streamUrl(url, onData, nullptr, username, password) == OK;
-}
 
 HttpDownloader::DownloadError HttpDownloader::streamUrl(const std::string& url, const DataCallback& onData,
                                                         ProgressCallback progress, const std::string& username,
@@ -804,7 +792,6 @@ HttpDownloader::DownloadError HttpDownloader::streamUrl(const std::string& url, 
   if (diagnostics) *diagnostics = {};
   if (options.finalUrl) options.finalUrl->clear();
   SessionGuard sessionGuard{options.session, options.finalUrl};
-  if (options.transport != Transport::WOLFSSL && options.session) options.session->reset();
   WifiPowerSaveGuard wifiPowerSaveGuard;
   (void)wifiPowerSaveGuard;
 
@@ -834,7 +821,6 @@ HttpDownloader::DownloadError HttpDownloader::downloadToFile(const std::string& 
                                                              DownloadOptions options) {
   if (options.finalUrl) options.finalUrl->clear();
   SessionGuard sessionGuard{options.session, options.finalUrl};
-  if (options.transport != Transport::WOLFSSL && options.session) options.session->reset();
   WifiPowerSaveGuard wifiPowerSaveGuard;
   (void)wifiPowerSaveGuard;
 

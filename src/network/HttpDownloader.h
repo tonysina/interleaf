@@ -1,6 +1,5 @@
 #pragma once
 #include <HalStorage.h>
-#include <Stream.h>
 
 #include <cstdint>
 #include <functional>
@@ -136,21 +135,6 @@ class HttpDownloader {
     // Receives the chosen path, including when FILE_EXISTS requests approval.
     std::string* resolvedPath = nullptr;
   };
-
-  /**
-   * Fetch text content from a URL with optional credentials.
-   */
-  static bool fetchUrl(const std::string& url, std::string& outContent, const std::string& username = "",
-                       const std::string& password = "");
-
-  static bool fetchUrl(const std::string& url, Stream& stream, const std::string& username = "",
-                       const std::string& password = "");
-
-  /**
-   * Stream the response body to onData as it arrives, without buffering it.
-   */
-  static bool fetchUrl(const std::string& url, const DataCallback& onData, const std::string& username = "",
-                       const std::string& password = "");
 
   /**
    * Stream a URL with cancellation/progress support and a detailed result.

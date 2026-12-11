@@ -21,28 +21,16 @@ std::unique_ptr<T> makeUniqueNoThrow(size_t count) {
   return std::make_unique<T>(count);
 }
 
-namespace fake {
-// Models a device with PSRAM: libraryBookLimit() rises and builder arrays
-// request the PSRAM pool first.
-inline bool psram = false;
-inline unsigned psramAllocations = 0;
-}  // namespace fake
-
 struct HeapByteBufferDeleter {
   void operator()(uint8_t* ptr) const { std::free(ptr); }
 };
 using HeapByteBuffer = std::unique_ptr<uint8_t[], HeapByteBufferDeleter>;
 
-enum class MemoryPool : uint8_t { None, Internal, Psram };
-
-inline bool psramHeapAvailable() { return fake::psram; }
+enum class MemoryPool : uint8_t { None, Internal };
 
 inline HeapByteBuffer makeAlignedByteBufferNoThrow(const size_t count, const MemoryPool pool = MemoryPool::None) {
+  (void)pool;
   if (count == 0 || fake::fail(fake::failAlloc)) return {};
-  if (pool == MemoryPool::Psram) {
-    if (!fake::psram) return {};
-    fake::psramAllocations++;
-  }
   return HeapByteBuffer(static_cast<uint8_t*>(std::malloc(count)));
 }
 

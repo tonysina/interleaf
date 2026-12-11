@@ -1,5 +1,6 @@
 #include <HalStorage.h>
 #include <KOReaderCredentialStore.h>
+#include <KOReaderSyncClient.h>
 #include <Memory.h>
 #include <SecureHttpClient.h>
 #include <SyncLog.h>
@@ -22,7 +23,6 @@ class ClippingDownloadTransport : public ::testing::Test {
     failBookmarkWriteOpen = failBookmarkSync = failBookmarkClose = false;
     maxBookmarkWriteBytes = -1;
     shortReadAfter = -1;
-    clippingTestPsramAvailable = false;
     maxClippingTestByteAllocation = SIZE_MAX;
   }
   void TearDown() override {
@@ -67,16 +67,6 @@ TEST_F(ClippingDownloadTransport, BufferedUploadRejectsFragmentedHeap) {
   StatsUploadClient client;
   EXPECT_EQ(client.putFile("/clippings", "/upload.tmp", 1), Result::LowMemory);
   EXPECT_EQ(testHttp.streamedRequests, 0U);
-}
-
-TEST_F(ClippingDownloadTransport, BufferedUploadUsesPsramWithoutSpendingTlsHeadroom) {
-  clippingTestPsramAvailable = true;
-  const std::string body(25000, 'x');
-  Storage.files["/upload.tmp"] = body;
-  testHttp.body = R"({"until":1,"accepted":1})";
-  StatsUploadClient client;
-  EXPECT_EQ(client.putFile("/clippings", "/upload.tmp", 1), Result::Ok);
-  EXPECT_EQ(testHttp.uploaded, body);
 }
 
 TEST_F(ClippingDownloadTransport, BufferedUploadHandlesAllocationFailure) {
@@ -172,6 +162,19 @@ TEST_F(ClippingDownloadTransport, RetainsTlsMemoryFloors) {
   ESP.largest = 19999;
   EXPECT_EQ(client.get("/clippings", PATH, LIMIT), Result::LowMemory);
   EXPECT_EQ(testHttp.streamedRequests, 0U);
+}
+
+TEST_F(ClippingDownloadTransport, SendsNoCredentialsWhenTlsCannotBeVerified) {
+  KOReaderSyncClient::refuseTls = true;
+  StatsUploadClient client;
+  Storage.files["/upload.tmp"] = "{}";
+  EXPECT_EQ(client.put("/api/v1/stats/counters/books", "{}", 1), Result::Network);
+  EXPECT_EQ(client.putFile("/clippings", "/upload.tmp", 1), Result::Network);
+  EXPECT_EQ(client.get("/clippings", PATH, LIMIT), Result::Network);
+  EXPECT_EQ(client.probe(), Result::Network);
+  EXPECT_EQ(client.downloadStreak(), Result::Network);
+  EXPECT_EQ(testHttp.streamedRequests, 0U);
+  KOReaderSyncClient::refuseTls = false;
 }
 
 TEST_F(ClippingDownloadTransport, RejectsInvalidServerUrl) {

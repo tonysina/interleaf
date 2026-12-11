@@ -23,7 +23,6 @@
 #include "activities/reader/BookStatsTracking.h"
 #include "activities/reader/GlobalReadingStats.h"
 #include "activities/reader/ReadingStatsUtils.h"
-#include "components/TouchRegistry.h"
 #include "components/UITheme.h"
 #include "components/UiAppHelpers.h"
 #include "components/icons/afternoon.h"
@@ -650,7 +649,6 @@ void DashboardTheme::drawRecentBookCover(GfxRenderer& renderer, Rect rect, const
     coverBufferStored = storeCoverBuffer();
     coverRendered = coverBufferStored;
   }
-  TouchRegistry::getInstance().add(coverRect, 0, TouchRegistry::Cover);
 
   drawDashboardStats(renderer, layout.stats, stats, progressPercent, showBookStatsForPath(recentBooks[0].path));
   drawBookText(renderer, layout.text, recentBooks[0], currentChapterTitle);

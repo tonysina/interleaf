@@ -11,7 +11,7 @@
 //     nothing proportional to the library stays resident. The previous index is
 //     matched through a sorted file with a small in-RAM fence, and every order
 //     is sorted in bounded runs (LibrarySort.h) whose buffer is the only sizable
-//     allocation after the walk: 32 KiB on the C3, the whole sort in PSRAM.
+//     allocation after the walk: 32 KiB.
 //   * Duplicate directory entries are dropped. A damaged FAT can hand the same
 //     file out twice, and without this the shelf shows phantom books that
 //     cannot be opened.

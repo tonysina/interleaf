@@ -46,7 +46,7 @@ std::string getCachePath(const std::string& imagePath, const bool grayscale) {
   return (dotPos != std::string::npos ? imagePath.substr(0, dotPos) : imagePath) + suffix;
 }
 
-// Half-open image-local bounds shared by retained and streamed PXC rendering.
+// Half-open image-local bounds for streamed PXC rendering.
 // Portrait strips restrict columns; landscape strips restrict rows.
 struct CachedImageClip {
   int x0, y0, x1, y1;
@@ -108,29 +108,6 @@ constexpr size_t MAX_SESSION_IMAGE_FAILURES = 16;
 uint64_t failedImageHashes[MAX_SESSION_IMAGE_FAILURES];
 size_t failedImageCount = 0;
 
-// Retain up to two recently rendered 2-bit PXC payloads. Their allocated
-// capacities share this 128 KB budget (a full 800x480 payload is 96 KB), so
-// alternating images avoid repeated SD reads without adding PSRAM pressure.
-// PSRAM-only ownership leaves C3 on the existing small streamed-reader path.
-constexpr size_t MAX_RETAINED_PXC_BYTES = 128 * 1024;
-constexpr size_t RETAINED_PXC_ENTRY_COUNT = 2;
-
-struct RetainedPxcEntry {
-  HeapByteBuffer pixels;
-  size_t capacity = 0;
-  size_t payloadBytes = 0;
-  uint16_t width = 0;
-  uint16_t height = 0;
-  uint32_t lastUse = 0;
-  std::string path;
-};
-
-RetainedPxcEntry retainedPxcEntries[RETAINED_PXC_ENTRY_COUNT];
-// Kept separately for aggregate-budget checks and host assertions. It counts
-// allocated capacity, never just active payload bytes.
-size_t retainedPxcCapacity = 0;
-uint32_t retainedPxcUseClock = 0;
-
 uint64_t imagePathHash(const std::string& path) {
   uint64_t hash = 14695981039346656037ull;
   for (const char c : path) {
@@ -158,158 +135,16 @@ void rememberImageFailure(const std::string& path, const bool grayscale) {
   failedImageHashes[failedImageCount++] = imageFailureHash(path, grayscale);
 }
 
-void clearRetainedPxcEntry(RetainedPxcEntry& entry) {
-  retainedPxcCapacity -= entry.capacity;
-  entry.pixels.reset();
-  entry.capacity = 0;
-  entry.payloadBytes = 0;
-  entry.width = 0;
-  entry.height = 0;
-  entry.lastUse = 0;
-  entry.path.clear();
-}
-
-void forgetRetainedPxcContent(RetainedPxcEntry& entry) {
-  entry.payloadBytes = 0;
-  entry.width = 0;
-  entry.height = 0;
-  entry.lastUse = 0;
-  entry.path.clear();
-}
-
-void invalidateRetainedPxcPath(const std::string& cachePath) {
-  for (auto& entry : retainedPxcEntries) {
-    if (entry.payloadBytes != 0 && entry.path == cachePath) clearRetainedPxcEntry(entry);
-  }
-}
-
-void touchRetainedPxcEntry(RetainedPxcEntry& entry) { entry.lastUse = ++retainedPxcUseClock; }
-
-RetainedPxcEntry* findRetainedPxcEntry(const std::string& cachePath, const int expectedWidth,
-                                       const int expectedHeight) {
-  for (auto& entry : retainedPxcEntries) {
-    if (entry.payloadBytes != 0 && entry.path == cachePath && abs(entry.width - expectedWidth) <= 1 &&
-        abs(entry.height - expectedHeight) <= 1) {
-      return &entry;
-    }
-  }
-  return nullptr;
-}
-
-RetainedPxcEntry* leastRecentlyUsedEntry(const size_t minimumCapacity = 0) {
-  RetainedPxcEntry* result = nullptr;
-  for (auto& entry : retainedPxcEntries) {
-    if (entry.capacity < minimumCapacity) continue;
-    if (!result || entry.lastUse < result->lastUse) result = &entry;
-  }
-  return result;
-}
-
-bool allocateRetainedPxcEntry(RetainedPxcEntry& entry, const size_t pixelBytes) {
-  // Keep enough PSRAM for the next JPEG decoder as well as the normal EPUB
-  // reserve; otherwise a retained PXC can starve a later chapter image.
-  const size_t requiredPsram = pixelBytes + MemoryBudget::JPEG_DECODER_APPROX_BYTES;
-  if (!MemoryBudget::canAllocatePsram(requiredPsram)) return false;
-  entry.pixels = makePsramByteBufferNoThrow(pixelBytes);
-  if (!entry.pixels) {
-    LOG_ERR("IMG", "Failed to retain PXC in PSRAM: %u bytes", static_cast<unsigned>(pixelBytes));
-    return false;
-  }
-  entry.capacity = pixelBytes;
-  retainedPxcCapacity += pixelBytes;
-  return true;
-}
-
-RetainedPxcEntry* prepareRetainedPxcEntry(const size_t pixelBytes) {
-  if (!psramHeapAvailable() || pixelBytes > MAX_RETAINED_PXC_BYTES) return nullptr;
-
-  RetainedPxcEntry* empty = nullptr;
-  for (auto& candidate : retainedPxcEntries) {
-    if (candidate.capacity == 0) {
-      empty = &candidate;
-      break;
-    }
-  }
-
-  // Fill a budget-fitting empty slot before reusing another image's backing
-  // buffer, so two alternating images remain resident.
-  if (empty && pixelBytes <= MAX_RETAINED_PXC_BYTES - retainedPxcCapacity) {
-    return allocateRetainedPxcEntry(*empty, pixelBytes) ? empty : nullptr;
-  }
-
-  // Reuse an LRU allocation when it is already large enough. This avoids heap
-  // churn while evicting only cached content, not its PSRAM backing buffer.
-  if (auto* reusable = leastRecentlyUsedEntry(pixelBytes)) {
-    forgetRetainedPxcContent(*reusable);
-    return reusable;
-  }
-
-  // Both slots are occupied by smaller buffers. Evict the LRU even when the
-  // aggregate budget has room, so the new image can use its slot.
-  if (!empty) {
-    empty = leastRecentlyUsedEntry(1);
-    if (!empty) return nullptr;
-    clearRetainedPxcEntry(*empty);
-  }
-
-  // A larger image may need to evict both entries before its own fallible
-  // PSRAM allocation fits the aggregate 128 KB budget.
-  while (pixelBytes > MAX_RETAINED_PXC_BYTES - retainedPxcCapacity) {
-    auto* victim = leastRecentlyUsedEntry(1);
-    if (!victim) return nullptr;
-    clearRetainedPxcEntry(*victim);
-  }
-  for (auto& candidate : retainedPxcEntries) {
-    if (candidate.capacity == 0) {
-      empty = &candidate;
-      break;
-    }
-  }
-  if (!empty) return nullptr;
-  return allocateRetainedPxcEntry(*empty, pixelBytes) ? empty : nullptr;
-}
-
-bool renderCachedPixels(GfxRenderer& renderer, const uint8_t* pixels, const uint16_t cachedWidth,
-                        const uint16_t cachedHeight, const int x, const int y, const bool imageGrayscale) {
-  if (!pixels) return false;
-  const auto clip = cachedImageClip(renderer, x, y, cachedWidth, cachedHeight);
-  if (clip.empty()) return true;
-
-  const int bytesPerRow = (cachedWidth + 3) / 4;
-  DirectPixelWriter pw;
-  pw.init(renderer, imageGrayscale, !imageGrayscale);
-  for (int row = clip.y0; row < clip.y1; ++row) {
-    const uint8_t* rowBuffer = pixels + static_cast<size_t>(row) * bytesPerRow;
-    pw.beginRow(y + row);
-    for (int col = clip.x0; col < clip.x1; ++col) {
-      const int byteIdx = col >> 2;
-      const int bitShift = 6 - (col & 3) * 2;
-      pw.writePixel(x + col, (rowBuffer[byteIdx] >> bitShift) & 0x03);
-    }
-  }
-  return true;
-}
-
 bool renderFromCache(GfxRenderer& renderer, const std::string& cachePath, int x, int y, int expectedWidth,
                      int expectedHeight, const bool imageGrayscale = true) {
-  // Cache generation invalidates retained entries before overwriting a PXC
-  // path, so repeated grayscale strips can avoid storage I/O entirely.
-  if (auto* retained = findRetainedPxcEntry(cachePath, expectedWidth, expectedHeight)) {
-    touchRetainedPxcEntry(*retained);
-    return renderCachedPixels(renderer, retained->pixels.get(), retained->width, retained->height, x, y,
-                              imageGrayscale);
-  }
-
   FsFile cacheFile;
   if (!Storage.openFileForRead("IMG", cachePath, cacheFile)) {
-    invalidateRetainedPxcPath(cachePath);
     return false;
   }
 
   uint16_t cachedWidth, cachedHeight;
   if (!readValidCacheHeader(cacheFile, expectedWidth, expectedHeight, cachedWidth, cachedHeight)) {
     LOG_ERR("IMG", "Invalid image cache: %s", cachePath.c_str());
-    invalidateRetainedPxcPath(cachePath);
     cacheFile.close();
     return false;
   }
@@ -318,33 +153,6 @@ bool renderFromCache(GfxRenderer& renderer, const std::string& cachePath, int x,
   if (clip.empty()) {
     cacheFile.close();
     return true;
-  }
-
-  const size_t bytesPerRow = (cachedWidth + 3U) / 4U;
-  const size_t pixelBytes = bytesPerRow * cachedHeight;
-
-  if (psramHeapAvailable() && pixelBytes <= MAX_RETAINED_PXC_BYTES) {
-    RetainedPxcEntry* retained = prepareRetainedPxcEntry(pixelBytes);
-    if (retained && cacheFile.seek(4) &&
-        cacheFile.read(retained->pixels.get(), pixelBytes) == static_cast<int>(pixelBytes)) {
-      retained->payloadBytes = pixelBytes;
-      retained->width = cachedWidth;
-      retained->height = cachedHeight;
-      retained->path = cachePath;
-      touchRetainedPxcEntry(*retained);
-      cacheFile.close();
-      LOG_INF("EPS", "Retained PXC in PSRAM: bytes=%u total=%u entries=2 dimensions=%ux%u",
-              static_cast<unsigned>(pixelBytes), static_cast<unsigned>(retainedPxcCapacity), cachedWidth, cachedHeight);
-      MemoryBudget::logEpubHeapPools("pxc retained");
-      return renderCachedPixels(renderer, retained->pixels.get(), cachedWidth, cachedHeight, x, y, imageGrayscale);
-    }
-    // A short read must never leave an entry that could be mistaken for a
-    // complete cache payload. Keep its allocation for a later retry.
-    if (retained) forgetRetainedPxcContent(*retained);
-    if (!cacheFile.seek(4)) {
-      cacheFile.close();
-      return false;
-    }
   }
 
   // Read several rows per SD access. A full-page image is re-rendered on every
@@ -439,16 +247,11 @@ void ImageBlock::prepareCache(const bool grayscale) const {
   }
   if (sourcePath.empty()) return;
   const std::string cache = getCachePath(imagePath, grayscale);
-  // Seed/extract replaces this path's PXC payload. Invalidate before it is
-  // regenerated so a retained previous payload cannot outlive that write.
-  invalidateRetainedPxcPath(cache);
   // Bundled optimizer pixels are already four-level output, not luminance.
   if (grayscale && seedCacheFn) {
     Storage.remove((cache + ".optimizer.tmp").c_str());
     if (seedCacheFn(extractContext, sourcePath.c_str(), width, height, cache.c_str())) return;
   }
-  // JPEG/PNG may decode straight from PSRAM in render(); GIF keeps its file path.
-  if (loadFn && psramHeapAvailable() && ImageDecoderFactory::supportsMemorySource(imagePath)) return;
   if (extractFn && !Storage.exists(imagePath.c_str()) &&
       !extractFn(extractContext, sourcePath.c_str(), imagePath.c_str())) {
     LOG_ERR("IMG", "Image preflight extraction failed: %s", sourcePath.c_str());
@@ -459,24 +262,7 @@ bool ImageBlock::needsDecode(const bool grayscale) const {
   return !imageFailedThisSession(imagePath, grayscale) && !hasValidCache(grayscale);
 }
 
-void ImageBlock::clearSessionRenderFailures() {
-  failedImageCount = 0;
-  releaseSessionPixelCache();
-}
-
-void ImageBlock::releaseSessionPixelCache() {
-  retainedPxcCapacity = 0;
-  retainedPxcUseClock = 0;
-  for (auto& entry : retainedPxcEntries) {
-    entry.pixels.reset();
-    entry.capacity = 0;
-    entry.payloadBytes = 0;
-    entry.width = 0;
-    entry.height = 0;
-    entry.lastUse = 0;
-    entry.path.clear();
-  }
-}
+void ImageBlock::clearSessionRenderFailures() { failedImageCount = 0; }
 
 void ImageBlock::renderPlaceholder(GfxRenderer& renderer, const int x, const int y, const bool foregroundBlack) const {
   renderer.fillRect(x, y, width, height, foregroundBlack);
@@ -582,9 +368,6 @@ bool ImageBlock::render(GfxRenderer& renderer, const int x, const int y, const b
   config.performanceMode = false;
   config.useExactDimensions = true;  // Use pre-calculated dimensions to avoid rounding mismatches
   if (fullyOnScreen) {
-    // The decoder will replace this PXC path. Drop any retained payload first
-    // so the next grayscale pass cannot draw its previous generation.
-    invalidateRetainedPxcPath(cachePath);
     config.cachePath = cachePath;  // Enable caching during decode
   }
 

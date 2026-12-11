@@ -6,7 +6,6 @@
 #include <atomic>
 #include <cstddef>
 
-#include "util/EdgeSlide.h"
 #include "util/ReleaseSuppression.h"
 
 class GfxRenderer;
@@ -15,32 +14,6 @@ class MappedInputManager {
  public:
   enum class Button { Back, Confirm, Left, Right, Up, Down, Power, PageBack, PageForward };
   static constexpr size_t BUTTON_COUNT = static_cast<size_t>(Button::PageForward) + 1;
-  enum class SwipeDir { None, Left, Right, Up, Down };
-  using EdgeSlide = ::EdgeSlide::Direction;
-  struct EdgeSlideProgress {
-    EdgeSlide direction = EdgeSlide::None;
-    int distance = 0;
-    bool finished = false;
-    bool leftEdgeBand = false;
-  };
-
-  struct CompletedSwipe {
-    uint8_t contactCount = 0;
-    int startX = 0;
-    int startY = 0;
-    int endX = 0;
-    int endY = 0;
-    SwipeDir direction = SwipeDir::None;
-    unsigned long durationMs = 0;
-  };
-
-  struct CompletedRotation {
-    float degrees = 0.0f;
-    int centerX = 0;
-    int centerY = 0;
-    unsigned long durationMs = 0;
-  };
-
   struct Labels {
     const char* btn1;
     const char* btn2;
@@ -81,9 +54,6 @@ class MappedInputManager {
   void setMenuMode(bool enabled);
   bool isMenuMode() const { return navigationContext.load(std::memory_order_relaxed) & MENU_MODE; }
   void setPowerAsConfirmInReaderMode(bool enabled) { powerAsConfirmInReaderMode = enabled; }
-  constexpr void setReaderTouchscreenOverride(bool) {}
-  constexpr void setTouchscreenRecoveryOverride(bool) {}
-  constexpr bool isTouchscreenRecoveryOverrideEnabled() const { return false; }
 
   void update() const;
   void suppressNextBackRelease() { releaseSuppression.suppressBack(); }
@@ -108,55 +78,6 @@ class MappedInputManager {
   // opened it.
   bool isPhysicalPressed(Button button) const;
   const GfxRenderer& getRenderer() const { return renderer; }
-  enum class RowTouch : uint8_t { None, Down, Tap };
-  constexpr bool hasTouch() const { return false; }
-  constexpr bool hasTouchHardware() const { return false; }
-  constexpr bool supportsMultiTouch() const { return false; }
-  constexpr bool getTwoFingerTouch(int&, int&, int&, int&) const { return false; }
-  constexpr bool wasCompletedMultiTouchSwipe(CompletedSwipe&) const { return false; }
-  constexpr bool wasCompletedMultiTouchRotation(CompletedRotation&) const { return false; }
-  constexpr bool getEdgeSlideProgress(EdgeSlideProgress&) { return false; }
-  constexpr void resetEdgeSlide() {}
-  constexpr bool hasHomeKey() const { return false; }
-  constexpr bool isHomeButtonLockedInReader() const { return false; }
-  constexpr bool wasScreenTapped(int&, int&) const { return false; }
-  constexpr bool wasScreenTapped(int&, int&, unsigned long&) const { return false; }
-  constexpr bool isScreenTouchLongPress(int&, int&, unsigned long) const { return false; }
-  constexpr bool wasScreenLongPress(int&, int&) const { return false; }
-  constexpr bool wasScreenTouchDown(int&, int&) const { return false; }
-  constexpr bool isScreenTouchTapCandidate(int&, int&, unsigned long&) const { return false; }
-  constexpr bool isScreenTouchHeld(int&, int&) const { return false; }
-  constexpr void suppressCurrentTouchContact() {}
-  constexpr bool wasItemTapped(int&) const { return false; }
-  constexpr bool wasItemTouchedDown(int&) const { return false; }
-  constexpr bool wasTabTapped(int&) const { return false; }
-  constexpr bool wasTabTouchedDown(int&) const { return false; }
-  constexpr bool wasCoverTapped(int&) const { return false; }
-  constexpr bool wasCoverTouchedDown(int&) const { return false; }
-  constexpr bool wasScreenTouchReleased() const { return false; }
-  constexpr bool wasTapInRect(int, int, int, int) const { return false; }
-  constexpr bool wasListItemTapped(int&, int, int, int, int, bool) const { return false; }
-  constexpr bool wasListItemTouchedDown(int&, int, int, int, int, bool) const { return false; }
-  constexpr bool isListItemTouchLongPressed(int&, int, int, int, int, bool, unsigned long) const { return false; }
-  constexpr void suppressNextTouchTap() {}
-  constexpr RowTouch rowTouch(int&, int, int, int, int = 0, int = INT32_MAX, int = 0) const { return RowTouch::None; }
-  constexpr RowTouch colTouch(int&, int, int, int, int, int, int = 0) const { return RowTouch::None; }
-  constexpr SwipeDir wasSwipe() const { return SwipeDir::None; }
-  constexpr bool wasSwipeWithPoints(SwipeDir& direction, int&, int&, int&, int&) const {
-    direction = SwipeDir::None;
-    return false;
-  }
-  constexpr bool wasLeftEdgeGesture() const { return false; }
-  constexpr bool wasBottomEdgeUpSwipe() const { return false; }
-  constexpr bool wasHomeGesture() const { return false; }
-  constexpr void queueDeferredHomeGesture() {}
-  constexpr void clearDeferredHomeGesture() const {}
-  constexpr bool wasMenuGesture() const { return false; }
-  constexpr bool wasLightPanelGesture() const { return false; }
-  constexpr bool wasReaderMenuGesture() const { return false; }
-  constexpr bool wasReaderHomeGesture() const { return false; }
-  constexpr bool wasReaderLightPanelGesture() const { return false; }
-  constexpr bool wasReaderMenuHold() const { return false; }
   // Directions for tabbed menus, derived from the physical button layout.
   Button menuButton(Button direction) const;
   // Upper increases on vertical layouts; right increases on horizontal layouts.
@@ -224,7 +145,4 @@ class MappedInputManager {
   uint8_t mappedFrontButtonFor(Button button) const;
   bool shouldUsePowerAsConfirmFallback() const;
   bool shouldMirrorPowerAsConfirmHold() const;
-  constexpr bool wasBackGesture() const { return false; }
-  constexpr bool wasFrontButtonHintTapped(uint8_t) const { return false; }
-  constexpr bool wasFrontButtonHintTouchedDown(uint8_t) const { return false; }
 };

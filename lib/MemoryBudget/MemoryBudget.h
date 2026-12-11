@@ -19,12 +19,6 @@ struct HeapSnapshot {
   uint32_t maxAllocHeap;
 };
 
-struct PsramSnapshot {
-  uint32_t totalHeap;
-  uint32_t freeHeap;
-  uint32_t maxAllocHeap;
-};
-
 struct HeapShapeSnapshot {
   uint32_t freeHeap;
   uint32_t maxAllocHeap;
@@ -68,21 +62,9 @@ constexpr uint32_t EPUB_OPTIMIZER_PXC_MIN_MAX_ALLOC = 6500U;
 
 inline HeapSnapshot snapshot() { return {ESP.getFreeHeap(), ESP.getMaxAllocHeap()}; }
 
-inline PsramSnapshot psramSnapshot() {
-#if defined(ARDUINO_ARCH_ESP32) && !defined(SIMULATOR)
-  return {static_cast<uint32_t>(heap_caps_get_total_size(MALLOC_CAP_SPIRAM)),
-          static_cast<uint32_t>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM)),
-          static_cast<uint32_t>(heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM))};
-#else
-  return {0, 0, 0};
-#endif
-}
-
 inline void logEpubHeapPools(const char* stage) {
   const auto internal = snapshot();
-  const auto psram = psramSnapshot();
-  LOG_INF("EPS", "%s: internal free=%u max=%u; psram free=%u max=%u total=%u", stage, internal.freeHeap,
-          internal.maxAllocHeap, psram.freeHeap, psram.maxAllocHeap, psram.totalHeap);
+  LOG_INF("EPS", "%s: internal free=%u max=%u", stage, internal.freeHeap, internal.maxAllocHeap);
 }
 
 inline HeapShapeSnapshot shapeSnapshot() {
@@ -144,39 +126,19 @@ inline bool isJpegSource(const char* source) {
   return endsWithIgnoreCase(source, ".jpg") || endsWithIgnoreCase(source, ".jpeg");
 }
 
-// JPEGDEC is a single transient object. On PSRAM devices its decoder buffers
-// can live externally, provided 16 KB of internal heap remains for parsing and
-// callbacks and 128 KB of PSRAM remains after the object. C3 retains the
-// established 36 KB free / 20 KB contiguous internal-heap gate.
+// JPEGDEC is a single transient object. C3 keeps the established 36 KB free /
+// 20 KB contiguous internal-heap gate.
 inline bool canUseInternalHeapForJpegDecoder(const ByteHeapSnapshot& internal) {
   return admits(internal, {0, EPUB_INLINE_JPEG_MIN_MAX_ALLOC, EPUB_INLINE_JPEG_MIN_FREE});
 }
 
-inline MemoryPool jpegDecoderPoolForHeap(const size_t decoderBytes, const ByteHeapSnapshot& internal,
-                                         const ByteHeapSnapshot& psram) {
-  if (psram.total != 0 && admits(internal, {0, 0, IMAGE_DECODER_HEADROOM}) &&
-      admits(psram, {decoderBytes, decoderBytes, EPUB_PSRAM_RESERVE})) {
-    return MemoryPool::Psram;
-  }
-  return canUseInternalHeapForJpegDecoder(internal) ? MemoryPool::Internal : MemoryPool::None;
-}
-
-inline MemoryPool jpegDecoderPool(const size_t decoderBytes) {
-  return jpegDecoderPoolForHeap(decoderBytes, byteHeapSnapshot(MemoryPool::Internal),
-                                byteHeapSnapshot(MemoryPool::Psram));
-}
-
 inline bool hasHeapForJpegDecoder(const char* tag, const size_t decoderBytes, const char* source = nullptr) {
   const auto internal = byteHeapSnapshot(MemoryPool::Internal);
-  const auto psram = byteHeapSnapshot(MemoryPool::Psram);
-  if (jpegDecoderPoolForHeap(decoderBytes, internal, psram) != MemoryPool::None) return true;
+  if (canUseInternalHeapForJpegDecoder(internal)) return true;
 
-  LOG_ERR(tag,
-          "Low heap for JPEG decoder (internal free=%u max=%u, psram free=%u max=%u, need internal %u or psram "
-          "%u + reserve %u); suppressing %s",
-          static_cast<unsigned>(internal.free), static_cast<unsigned>(internal.largest),
-          static_cast<unsigned>(psram.free), static_cast<unsigned>(psram.largest), EPUB_INLINE_JPEG_MIN_FREE,
-          static_cast<unsigned>(decoderBytes), static_cast<unsigned>(EPUB_PSRAM_RESERVE), source ? source : "");
+  LOG_ERR(tag, "Low heap for JPEG decoder (internal free=%u max=%u, need %u for %u-byte decoder); suppressing %s",
+          static_cast<unsigned>(internal.free), static_cast<unsigned>(internal.largest), EPUB_INLINE_JPEG_MIN_FREE,
+          static_cast<unsigned>(decoderBytes), source ? source : "");
   return false;
 }
 

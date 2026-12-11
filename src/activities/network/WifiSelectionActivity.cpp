@@ -200,25 +200,6 @@ void WifiSelectionActivity::startForgetPrompt() {
   requestUpdate();
 }
 
-void WifiSelectionActivity::onRowEvent(const fui::ActionEvent& event, void* user) {
-  auto* self = static_cast<WifiSelectionActivity*>(user);
-  if (self->state != WifiSelectionState::NETWORK_LIST) return;
-  if (event.value < 0 || event.value >= static_cast<int16_t>(self->networks.size())) return;
-  self->selectedNetworkIndex = static_cast<size_t>(event.value);
-  // Long-press a saved network to forget it (buttons: More... > Forget).
-  if (event.longPress) {
-    if (self->networks[self->selectedNetworkIndex].hasSavedPassword) {
-      self->app.clearTapFlash();
-      self->startForgetPrompt();
-    }
-    return;
-  }
-  // Selection leaves this screen (password entry / connecting); a lingering
-  // flash would gray an unrelated row.
-  self->app.clearTapFlash();
-  self->selectNetwork(static_cast<int>(self->selectedNetworkIndex));
-}
-
 void WifiSelectionActivity::onEnter() {
   Activity::onEnter();
   LOG_INF("WIFI", "selection enter free=%u maxAlloc=%u stack=%u", ESP.getFreeHeap(), ESP.getMaxAllocHeap(),
@@ -259,12 +240,10 @@ void WifiSelectionActivity::onEnter() {
   // Cache MAC address for display
   cachedMacAddress = getDisplayMacAddress();
 
-  uiReady = false;
   visibleRows = 1;
   topIndex = 0;
   applySharedUiTheme(app, uiTarget);
   LOG_INF("WIFI", "MAC/theme initialized free=%u maxAlloc=%u", ESP.getFreeHeap(), ESP.getMaxAllocHeap());
-  app.on(ACTION_ROW, &WifiSelectionActivity::onRowEvent, this);
   app.setScreen(&WifiSelectionActivity::listScreen, this);
 
   // Trigger first update to show scanning message
@@ -703,7 +682,7 @@ void WifiSelectionActivity::attemptConnection() {
   WiFi.setScanMethod(WIFI_ALL_CHANNEL_SCAN);
   WiFi.setSortMethod(WIFI_CONNECT_AP_BY_SIGNAL);
 
-  // Set hostname so routers show "CrossPoint-Reader-AABBCCDDEEFF" instead of "esp32-XXXXXXXXXXXX"
+  // Set hostname so routers show "InterLeaf-AABBCCDDEEFF" instead of "esp32-XXXXXXXXXXXX"
   // The station is stopped after disconnect(true, true), so read the hardware
   // address directly rather than depending on an active WiFi interface.
   uint8_t mac[6] = {};
@@ -714,9 +693,9 @@ void WifiSelectionActivity::attemptConnection() {
   const bool macRead = true;
 #endif
   if (macRead) {
-    char hostname[sizeof("CrossPoint-Reader-") + 12];
-    snprintf(hostname, sizeof(hostname), "CrossPoint-Reader-%02X%02X%02X%02X%02X%02X", mac[0], mac[1], mac[2], mac[3],
-             mac[4], mac[5]);
+    char hostname[sizeof("InterLeaf-") + 12];
+    snprintf(hostname, sizeof(hostname), "InterLeaf-%02X%02X%02X%02X%02X%02X", mac[0], mac[1], mac[2], mac[3], mac[4],
+             mac[5]);
     WiFi.setHostname(hostname);
   } else {
     LOG_ERR("WIFI", "Failed to read station MAC for hostname");
@@ -855,49 +834,6 @@ void WifiSelectionActivity::checkConnectionStatus() {
 }
 
 void WifiSelectionActivity::loop() {
-  if (TouchHeaderBackButton::wasTapped(mappedInput, renderer)) {
-    switch (state) {
-      case WifiSelectionState::SCANNING:
-#ifndef SIMULATOR
-        sConnectionAttemptLoggingActive = false;
-#endif
-        WiFi.scanDelete();
-        onComplete(false);
-        return;
-      case WifiSelectionState::CONNECTING:
-      case WifiSelectionState::AUTO_CONNECTING:
-#ifndef SIMULATOR
-        sConnectionAttemptLoggingActive = false;
-#endif
-        WiFi.disconnect();
-        onComplete(false);
-        return;
-      case WifiSelectionState::SAVE_PROMPT:
-      case WifiSelectionState::CONNECTED:
-        onComplete(true);
-        return;
-      case WifiSelectionState::FORGET_PROMPT:
-        startWifiScan();
-        return;
-      case WifiSelectionState::CONNECTION_FAILED:
-        releaseWifiForNetworkList();
-        if (autoConnecting || usedSavedPassword) {
-          autoConnecting = false;
-          state = WifiSelectionState::FORGET_PROMPT;
-          forgetPromptSelection = 0;
-        } else {
-          state = WifiSelectionState::NETWORK_LIST;
-        }
-        requestUpdate();
-        return;
-      case WifiSelectionState::NETWORK_LIST:
-        onComplete(false);
-        return;
-      default:
-        break;
-    }
-  }
-
   if ((state == WifiSelectionState::SCANNING || state == WifiSelectionState::CONNECTING ||
        state == WifiSelectionState::AUTO_CONNECTING) &&
       mappedInput.wasPressed(MappedInputManager::Button::Back)) {
@@ -960,33 +896,6 @@ void WifiSelectionActivity::loop() {
 
   // Handle save prompt state
   if (state == WifiSelectionState::SAVE_PROMPT) {
-    if (mappedInput.hasTouch()) {
-      const Rect screen = UITheme::getInstance().getScreenSafeArea(renderer, true, false);
-      const auto height = renderer.getLineHeight(UI_10_FONT_ID);
-      const auto actions = promptActionLayout(screen, UITheme::getInstance().getMetrics(), height);
-      int tx = 0;
-      int ty = 0;
-      if (mappedInput.wasScreenTouchDown(tx, ty)) {
-        const int touchedOption = TouchActionButtons::indexAt(actions, tx, ty);
-        if (touchedOption >= 0 && savePromptSelection != touchedOption) {
-          savePromptSelection = touchedOption;
-          requestUpdate();
-        }
-        return;
-      }
-      if (mappedInput.wasScreenTapped(tx, ty)) {
-        const int touchedOption = TouchActionButtons::indexAt(actions, tx, ty);
-        if (touchedOption < 0) return;
-        savePromptSelection = touchedOption;
-        if (touchedOption == 0) {
-          RenderLock lock(*this);
-          WIFI_STORE.addCredential(selectedSSID, enteredPassword);
-        }
-        onComplete(true);
-        return;
-      }
-    }
-
     if (OptionPopup::confirmationMoveReleased(mappedInput)) {
       savePromptSelection = 1 - savePromptSelection;
       requestUpdate();
@@ -1008,39 +917,6 @@ void WifiSelectionActivity::loop() {
 
   // Handle forget prompt state (connection failed with saved credentials)
   if (state == WifiSelectionState::FORGET_PROMPT) {
-    if (mappedInput.hasTouch()) {
-      const Rect screen = UITheme::getInstance().getScreenSafeArea(renderer, true, false);
-      const auto height = renderer.getLineHeight(UI_10_FONT_ID);
-      const auto actions = promptActionLayout(screen, UITheme::getInstance().getMetrics(), height);
-      int tx = 0;
-      int ty = 0;
-      if (mappedInput.wasScreenTouchDown(tx, ty)) {
-        const int touchedOption = TouchActionButtons::indexAt(actions, tx, ty);
-        const int selectedOption = touchedOption == 0 ? 1 : 0;
-        if (touchedOption >= 0 && forgetPromptSelection != selectedOption) {
-          forgetPromptSelection = selectedOption;
-          requestUpdate();
-        }
-        return;
-      }
-      if (mappedInput.wasScreenTapped(tx, ty)) {
-        const int touchedOption = TouchActionButtons::indexAt(actions, tx, ty);
-        if (touchedOption < 0) return;
-        forgetPromptSelection = touchedOption == 0 ? 1 : 0;
-        if (touchedOption == 0) {
-          RenderLock lock(*this);
-          WIFI_STORE.removeCredential(selectedSSID);
-          const auto network = find_if(networks.begin(), networks.end(),
-                                       [this](const WifiNetworkInfo& net) { return net.ssid == selectedSSID; });
-          if (network != networks.end()) {
-            network->hasSavedPassword = false;
-          }
-        }
-        startWifiScan();
-        return;
-      }
-    }
-
     if (OptionPopup::confirmationMoveReleased(mappedInput)) {
       forgetPromptSelection = 1 - forgetPromptSelection;
       requestUpdate();
@@ -1138,30 +1014,7 @@ void WifiSelectionActivity::loop() {
       return;
     }
 
-    // Touch goes through the FreeInkApp: render() registered the row hit
-    // rects; route the snapshot and let onRowEvent dispatch.
-    if (uiReady) {
-      const fui::InputSnapshot snap = touchSnapshotFrom(mappedInput);
-      if (snap.touchPressed || snap.touchReleased) {
-        const auto event = app.route(snap);
-        if (app.invalidated()) requestUpdate();
-        if (event) return;  // dispatched to onRowEvent
-      }
-    }
-
     if (!networks.empty()) {
-      // Swipes scroll the viewport; the selection stays put and button
-      // navigation pulls the view back to it.
-      const auto swipe = mappedInput.wasSwipe();
-      if (swipe == MappedInputManager::SwipeDir::Up || swipe == MappedInputManager::SwipeDir::Down) {
-        const int delta = swipe == MappedInputManager::SwipeDir::Up ? visibleRows : -visibleRows;
-        const int next = scrollListBy(topIndex, delta, visibleRows, static_cast<int>(networks.size()));
-        if (next != topIndex) {
-          topIndex = next;
-          requestUpdate();
-        }
-        return;
-      }
     }
 
     const auto moveSelection = [this](const int index) {
@@ -1212,11 +1065,7 @@ void WifiSelectionActivity::render(RenderLock&&) {
   char countStr[64];
   snprintf(countStr, sizeof(countStr), tr(STR_NETWORKS_FOUND), realNetworkCount);
   const Rect header = TouchHeaderBackButton::headerRect(renderer, mappedInput, screen);
-  if (mappedInput.hasTouchHardware()) {
-    TouchHeaderBackButton::draw(renderer, uiTarget, header, tr(STR_WIFI_NETWORKS), false, 150, countStr);
-  } else {
-    GUI.drawHeader(renderer, header, tr(STR_WIFI_NETWORKS), countStr);
-  }
+  GUI.drawHeader(renderer, header, tr(STR_WIFI_NETWORKS), countStr);
   GUI.drawSubHeader(renderer,
                     Rect{screen.x, TouchHeaderBackButton::contentTop(renderer, mappedInput, screen.y), screen.width,
                          metrics.tabBarHeight},
@@ -1298,9 +1147,7 @@ void WifiSelectionActivity::buildListScreen(UiApp::ScreenType& screen) {
 }
 
 void WifiSelectionActivity::renderNetworkList(const Rect* screen, const ThemeMetrics* metrics) {
-  uiReady = false;
   renderUiApp(app, uiTarget);
-  uiReady = true;
   if (networks.empty()) {
     // Below the centered "no networks" line the app drew.
     const auto height = renderer.getLineHeight(UI_10_FONT_ID);
@@ -1383,31 +1230,25 @@ void WifiSelectionActivity::renderSavePrompt(const Rect* screen, const ThemeMetr
 
   UITheme::drawCenteredText(renderer, *screen, UI_10_FONT_ID, top + 40, tr(STR_SAVE_PASSWORD));
 
-  if (mappedInput.hasTouch()) {
-    const auto actions = promptActionLayout(*screen, *metrics, height);
-    const char* labels[] = {tr(STR_YES), tr(STR_NO)};
-    TouchActionButtons::draw(renderer, actions, labels, 0, savePromptSelection, UI_10_FONT_ID);
+  // Button-only readers still need visible choices for Left/Right selection.
+  const int buttonY = top + 80;
+  constexpr int buttonWidth = 60;
+  constexpr int buttonSpacing = 30;
+  constexpr int totalWidth = buttonWidth * 2 + buttonSpacing;
+  const int startX = screen->x + (screen->width - totalWidth) / 2;
+
+  if (savePromptSelection == 0) {
+    const std::string text = "[" + std::string(tr(STR_YES)) + "]";
+    renderer.drawText(UI_10_FONT_ID, startX, buttonY, text.c_str());
   } else {
-    // Button-only readers still need visible choices for Left/Right selection.
-    const int buttonY = top + 80;
-    constexpr int buttonWidth = 60;
-    constexpr int buttonSpacing = 30;
-    constexpr int totalWidth = buttonWidth * 2 + buttonSpacing;
-    const int startX = screen->x + (screen->width - totalWidth) / 2;
+    renderer.drawText(UI_10_FONT_ID, startX + 4, buttonY, tr(STR_YES));
+  }
 
-    if (savePromptSelection == 0) {
-      const std::string text = "[" + std::string(tr(STR_YES)) + "]";
-      renderer.drawText(UI_10_FONT_ID, startX, buttonY, text.c_str());
-    } else {
-      renderer.drawText(UI_10_FONT_ID, startX + 4, buttonY, tr(STR_YES));
-    }
-
-    if (savePromptSelection == 1) {
-      const std::string text = "[" + std::string(tr(STR_NO)) + "]";
-      renderer.drawText(UI_10_FONT_ID, startX + buttonWidth + buttonSpacing, buttonY, text.c_str());
-    } else {
-      renderer.drawText(UI_10_FONT_ID, startX + buttonWidth + buttonSpacing + 4, buttonY, tr(STR_NO));
-    }
+  if (savePromptSelection == 1) {
+    const std::string text = "[" + std::string(tr(STR_NO)) + "]";
+    renderer.drawText(UI_10_FONT_ID, startX + buttonWidth + buttonSpacing, buttonY, text.c_str());
+  } else {
+    renderer.drawText(UI_10_FONT_ID, startX + buttonWidth + buttonSpacing + 4, buttonY, tr(STR_NO));
   }
 
   const auto labels = mappedInput.mapLabels(tr(STR_CANCEL), tr(STR_SELECT), tr(STR_PREVIOUS_VALUE), tr(STR_NEXT_VALUE));

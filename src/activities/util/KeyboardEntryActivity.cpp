@@ -30,8 +30,8 @@ constexpr int SIDE_HINT_CLEARANCE = 6;
 
 int keyboardGap(const ThemeMetrics& metrics) { return std::max(metrics.keyboardKeySpacing, KEYBOARD_MIN_GAP); }
 
-int keyboardKeysHeight(const ThemeMetrics& metrics, const int rows, const bool hasTouch) {
-  const int keyHeight = hasTouch ? metrics.keyboardKeyHeight : BUTTON_KEY_HEIGHT;
+int keyboardKeysHeight(const ThemeMetrics& metrics, const int rows) {
+  const int keyHeight = BUTTON_KEY_HEIGHT;
   return rows * keyHeight + (rows > 1 ? (rows - 1) * keyboardGap(metrics) : 0) + KEYBOARD_PANEL_PADDING * 2;
 }
 
@@ -151,7 +151,6 @@ void KeyboardEntryActivity::onEnter() {
   passwordVisible = false;
   selRow = 0;
   selCol = 0;
-  buttonSelectionVisible = !mappedInput.hasTouchHardware();
   delPressCount = 0;
   hintVisible = false;
   hintShowTime = 0;
@@ -159,10 +158,6 @@ void KeyboardEntryActivity::onEnter() {
   rightLongHandled = false;
   savedCursorPos = 0;
   rightStartCursorPos = 0;
-  touchRouter.reset();
-  touchRouter.holdMs = TOUCH_LONG_PRESS_MS;
-  touchRouter.overrideHoldMs = TOUCH_DEL_LONG_PRESS_MS;
-  interactionsReady = false;
   btRadio = keyboardbridge::attachedRadio();
   if (btRadio) {
     keyboardbridge::setEditorOwnsKeys(true);  // typed keys edit the field instead of moving the selection
@@ -256,7 +251,6 @@ void KeyboardEntryActivity::clampSelection() {
 void KeyboardEntryActivity::moveSelectionRow(const int delta) {
   const fui::KeyboardLayout& layout = currentLayout();
   if (layout.rowCount == 0) return;
-  buttonSelectionVisible = true;
   const int oldCols = selRow < layout.rowCount ? layout.rows[selRow].count : 1;
   selRow = (selRow + delta + layout.rowCount) % layout.rowCount;
   const int newCols = layout.rows[selRow].count;
@@ -273,7 +267,6 @@ void KeyboardEntryActivity::moveSelectionCol(const int delta) {
   if (selRow < 0 || selRow >= layout.rowCount) return;
   const int cols = layout.rows[selRow].count;
   if (cols <= 0) return;
-  buttonSelectionVisible = true;
   selCol = (selCol + delta + cols) % cols;
 }
 
@@ -476,102 +469,6 @@ int KeyboardEntryActivity::lineBreakEnd(std::string& s, const int start, const i
   return best < firstCharEnd ? firstCharEnd : best;
 }
 
-KeyboardEntryActivity::InputFieldTouchTarget KeyboardEntryActivity::inputFieldTouchTargetFromPoint(
-    const int x, const int y, size_t& position) const {
-  // Key taps are the overwhelmingly common case; they land on the keyboard,
-  // never the text field, so skip the wrap/measure work entirely.
-  if (y >= keyboardRect().y) return InputFieldTouchTarget::None;
-
-  const int pageWidth = renderer.getScreenWidth();
-  const auto& metrics = UITheme::getInstance().getMetrics();
-
-  const int lineHeight = inputLineHeight;
-  const int inputStartY = TouchHeaderBackButton::contentTop(renderer, mappedInput) + metrics.verticalSpacing +
-                          metrics.verticalSpacing * 4 + metrics.keyboardVerticalOffset;
-
-  const int effectiveMargin = textFieldMargin();
-  const int toggleGap = inputType == InputType::Password ? 4 : 0;
-  const int toggleReserve = inputType == InputType::Password ? std::max(renderer.getTextWidth(UI_12_FONT_ID, "[abc]"),
-                                                                        renderer.getTextWidth(UI_12_FONT_ID, "[***]")) +
-                                                                   toggleGap
-                                                             : 0;
-  const int textAreaWidth = pageWidth - 2 * effectiveMargin - toggleReserve;
-  const int maxLineWidth = textAreaWidth;
-  const bool centerText = metrics.keyboardCenteredText;
-  std::string displayText = displayTextForCurrentState();
-
-  int lineStartIdx = 0;
-  int lineY = inputStartY;
-  int lastLineStartIdx = 0;
-  int lastLineEndIdx = static_cast<int>(displayText.length());
-  int lastLineStartX = effectiveMargin;
-  int lastLineWidth = 0;
-
-  while (true) {
-    const int lineEndIdx = lineBreakEnd(displayText, lineStartIdx, maxLineWidth);
-    const int textWidth = measureRange(displayText, lineStartIdx, lineEndIdx);
-    const bool isLastLine = lineEndIdx == static_cast<int>(displayText.length());
-    if (isLastLine && inputType == InputType::Password && x >= effectiveMargin + maxLineWidth &&
-        x < pageWidth - effectiveMargin && y >= lineY - metrics.verticalSpacing &&
-        y < lineY + lineHeight + metrics.verticalSpacing) {
-      return InputFieldTouchTarget::PasswordToggle;
-    }
-
-    const int lineStartX = centerText ? effectiveMargin + (maxLineWidth - textWidth) / 2 : effectiveMargin;
-    const bool isRtl = rangeIsRtl(displayText, lineStartIdx, lineEndIdx);
-    lastLineStartIdx = lineStartIdx;
-    lastLineEndIdx = lineEndIdx;
-    lastLineStartX = lineStartX;
-    lastLineWidth = textWidth;
-
-    if (y >= lineY - metrics.verticalSpacing && y < lineY + lineHeight + metrics.verticalSpacing) {
-      if (x <= lineStartX) {
-        position = static_cast<size_t>(isRtl ? lineEndIdx : lineStartIdx);
-        return InputFieldTouchTarget::Cursor;
-      }
-      if (x >= lineStartX + textWidth) {
-        position = static_cast<size_t>(isRtl ? lineStartIdx : lineEndIdx);
-        return InputFieldTouchTarget::Cursor;
-      }
-
-      int previousWidth = 0;
-      for (int i = lineStartIdx; i < lineEndIdx;) {
-        const int next = static_cast<int>(utf8Next(displayText, static_cast<size_t>(i)));
-        const int nextWidth = measureRange(displayText, lineStartIdx, next);
-        const int halfAdvance = (nextWidth - previousWidth) / 2;
-        const int midpoint =
-            isRtl ? lineStartX + textWidth - previousWidth - halfAdvance : lineStartX + previousWidth + halfAdvance;
-        if ((isRtl && x >= midpoint) || (!isRtl && x < midpoint)) {
-          position = static_cast<size_t>(i);
-          return InputFieldTouchTarget::Cursor;
-        }
-        previousWidth = nextWidth;
-        i = next;
-      }
-      position = static_cast<size_t>(lineEndIdx);
-      return InputFieldTouchTarget::Cursor;
-    }
-
-    if (lineEndIdx == static_cast<int>(displayText.length())) {
-      break;
-    }
-
-    lineY += lineHeight;
-    lineStartIdx = lineEndIdx;
-  }
-
-  const int underlineBottom = lineY + lineHeight + metrics.verticalSpacing + 8;
-  if (y >= inputStartY - metrics.verticalSpacing && y < underlineBottom && x >= effectiveMargin &&
-      x < effectiveMargin + maxLineWidth + toggleReserve) {
-    const bool isRtl = rangeIsRtl(displayText, lastLineStartIdx, lastLineEndIdx);
-    const bool insideText = x < lastLineStartX + lastLineWidth;
-    position = static_cast<size_t>(insideText == isRtl ? lastLineEndIdx : lastLineStartIdx);
-    return InputFieldTouchTarget::Cursor;
-  }
-
-  return InputFieldTouchTarget::None;
-}
-
 int KeyboardEntryActivity::textFieldMargin() const {
   const auto& metrics = UITheme::getInstance().getMetrics();
   const int width = renderer.getScreenWidth();
@@ -586,21 +483,14 @@ int KeyboardEntryActivity::textFieldMargin() const {
 fui::Rect KeyboardEntryActivity::keyboardRect() const {
   const auto& metrics = UITheme::getInstance().getMetrics();
   const int rows = currentLayout().rowCount;
-  const bool hasTouch = mappedInput.hasTouchHardware();
-  const int height = keyboardKeysHeight(metrics, rows, hasTouch);
-  const int hintGap = hasTouch ? metrics.verticalSpacing - metrics.keyboardVerticalOffset : BUTTON_KEYBOARD_HINT_GAP;
+  const int height = keyboardKeysHeight(metrics, rows);
+  const int hintGap = BUTTON_KEYBOARD_HINT_GAP;
   const auto safe = UITheme::getInstance().getScreenSafeArea(renderer, true, false);
   const int bottom = safe.y + safe.height;
   int y = bottom - height - hintGap;
-  if (hasTouch) {
-    const int inputStartY = TouchHeaderBackButton::contentTop(renderer, mappedInput) + metrics.verticalSpacing * 5 +
-                            metrics.keyboardVerticalOffset;
-    const int inputBottom = inputStartY + inputLineHeight + metrics.verticalSpacing + 8;
-    y = std::max(y, inputBottom);
-  }
   y = std::max(safe.y, std::min(y, bottom));
   return fui::Rect{static_cast<int16_t>(safe.x), static_cast<int16_t>(y), static_cast<int16_t>(safe.width),
-                   static_cast<int16_t>(std::max(0, hasTouch ? bottom - y : std::min(height, bottom - y)))};
+                   static_cast<int16_t>(std::max(0, std::min(height, bottom - y)))};
 }
 
 void KeyboardEntryActivity::loop() {
@@ -634,7 +524,6 @@ void KeyboardEntryActivity::loop() {
       togglePos = false;
       passwordVisible = false;
       cursorMode = false;
-      buttonSelectionVisible = true;
       hintVisible = false;
       downLongHandled = true;
       requestUpdate();
@@ -710,15 +599,8 @@ void KeyboardEntryActivity::loop() {
   }
 
   if (mappedInput.wasPressed(MappedInputManager::Button::Confirm)) {
-    if (mappedInput.hasTouchHardware() && !buttonSelectionVisible.load()) {
-      // Touch typing hides the button focus. Reveal it first so Confirm cannot
-      // activate a key whose selection is not visible.
-      buttonSelectionVisible = true;
-      requestUpdate();
-    } else {
-      confirmHeld = true;
-      confirmLongHandled = false;
-    }
+    confirmHeld = true;
+    confirmLongHandled = false;
   }
 
   const fui::KeyboardKey* selKey = selectedKey();
@@ -770,11 +652,7 @@ void KeyboardEntryActivity::render(RenderLock&&) {
   const auto& metrics = UITheme::getInstance().getMetrics();
 
   const Rect header = TouchHeaderBackButton::headerRect(renderer, mappedInput);
-  if (mappedInput.hasTouchHardware()) {
-    TouchHeaderBackButton::draw(renderer, header, title.c_str(), false);
-  } else {
-    GUI.drawHeader(renderer, header, title.c_str());
-  }
+  GUI.drawHeader(renderer, header, title.c_str());
 
   const int lineHeight = inputLineHeight;
   const int inputStartY = TouchHeaderBackButton::contentTop(renderer, mappedInput) + metrics.verticalSpacing +
@@ -918,7 +796,7 @@ void KeyboardEntryActivity::render(RenderLock&&) {
     }
   }
 
-  if (!mappedInput.hasTouchHardware() && hintVisible && cursorMode && !text.empty()) {
+  if (hintVisible && cursorMode && !text.empty()) {
     const int hintLh = renderer.getLineHeight(SMALL_FONT_ID);
     const int underlineY = inputStartY + inputHeight + lineHeight + metrics.verticalSpacing;
     const int hintY = underlineY + 4;
@@ -940,8 +818,8 @@ void KeyboardEntryActivity::render(RenderLock&&) {
   }
 
   const fui::Rect kbRect = keyboardRect();
-  const int keysHeight = std::min(keyboardKeysHeight(metrics, currentLayout().rowCount, mappedInput.hasTouchHardware()),
-                                  static_cast<int>(kbRect.height));
+  const int keysHeight =
+      std::min(keyboardKeysHeight(metrics, currentLayout().rowCount), static_cast<int>(kbRect.height));
   const auto orientation = renderer.getOrientation();
   const bool sideHintsOverlapKeys =
       deviceUsesSideButtonHintGutters(gpio) && (orientation == GfxRenderer::Orientation::LandscapeClockwise ||
@@ -960,7 +838,7 @@ void KeyboardEntryActivity::render(RenderLock&&) {
 
   const int tipsY = keyboardTipsY(underlineBottom, kbRect.y, tipsLh, cursorMode, isPassword, urlPanel, symbols,
                                   inputType == InputType::Url);
-  if (!mappedInput.hasTouchHardware() && tipsY >= 0) {
+  if (tipsY >= 0) {
     int y = tipsY;
     drawTip(tr(STR_KB_TIPS), y);
     y += tipsLh;
@@ -1066,17 +944,14 @@ void KeyboardEntryActivity::render(RenderLock&&) {
   props.modeLabel =
       (symbols || (inputType == InputType::Url && urlPanel)) ? tr(STR_KEY_MODE_ABC) : tr(STR_KEY_MODE_SYMBOLS);
   props.inputMask = static_cast<uint16_t>(fui::InputTouch | fui::InputLongPress);
-  props.selectedIndex =
-      (cursorMode || !buttonSelectionVisible.load()) ? -1 : static_cast<int16_t>(selectedLogicalIndex());
+  props.selectedIndex = (cursorMode) ? -1 : static_cast<int16_t>(selectedLogicalIndex());
   props.labelText.font = layoutId == fui::KeyboardLayoutId::ArabicAr && !symbols ? fui::GfxRendererTarget::FONT_SMALL
                                                                                  : fui::GfxRendererTarget::FONT_BODY;
   props.altText.font = fui::GfxRendererTarget::FONT_SMALL;
   props.gap = props.rowGap = static_cast<int16_t>(keyboardGap(metrics));
   if (urlPanel) props.uniformKeyWidth = false;
-  if (!mappedInput.hasTouchHardware()) {
-    props.background = fui::Paint::none();
-    props.altHintRightPadding = 5;
-  }
+  props.background = fui::Paint::none();
+  props.altHintRightPadding = 5;
   frame.target().fill(kbRect, props.background);
   // The SDK fills the keys rect with this paint too. The outer fill already
   // covers it and the surrounding panel, so avoid drawing that area twice.
@@ -1088,7 +963,6 @@ void KeyboardEntryActivity::render(RenderLock&&) {
   props.bottomHitOverflow = static_cast<int16_t>(std::max(0, calibratedBottom - keysRect.bottom()));
   fui::keyboard(frame, keysRect, props);
   interactions.publish();
-  interactionsReady.store(true, std::memory_order_release);
 
   const auto labels = mappedInput.mapLabels(mappedInput.withBackArrow(tr(STR_BACK)), tr(STR_SELECT), tr(STR_DIR_LEFT),
                                             tr(STR_DIR_RIGHT));

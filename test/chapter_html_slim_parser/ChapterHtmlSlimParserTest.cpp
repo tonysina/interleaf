@@ -269,6 +269,19 @@ TEST_F(ChapterHtmlSlimParserTest, KeepsIndicConjunctAcrossPendingWordLimitAndXml
   EXPECT_FALSE(parser.lowMemoryAbort);
 }
 
+TEST_F(ChapterHtmlSlimParserTest, CapsHugeRubyTextAtAppendTime) {
+  ChapterHtmlSlimParser::startElement(&parser, "p", nullptr);
+  ChapterHtmlSlimParser::startElement(&parser, "ruby", nullptr);
+  ChapterHtmlSlimParser::characterData(&parser, "Base", 4);
+  ChapterHtmlSlimParser::startElement(&parser, "rt", nullptr);
+  const std::string chunk(4096, 'r');
+  for (int i = 0; i < 5; ++i) ChapterHtmlSlimParser::characterData(&parser, chunk.data(), chunk.size());
+  EXPECT_EQ(parser.rubyTextBuffer.size(), 512u);
+  ChapterHtmlSlimParser::endElement(&parser, "rt");
+  ChapterHtmlSlimParser::endElement(&parser, "ruby");
+  EXPECT_FALSE(parser.lowMemoryAbort);
+}
+
 TEST_F(ChapterHtmlSlimParserTest, RetainsBengaliWordContextBeyondTokenLimit) {
   std::string word;
   for (int i = 0; i < 66; ++i) word += "ক";

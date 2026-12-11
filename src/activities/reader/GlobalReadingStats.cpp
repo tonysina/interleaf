@@ -13,6 +13,7 @@
 #include <string>
 
 #include "DailyReadingStats.h"
+#include "StatsBackup.h"
 #include "TwoSlotFile.h"
 #include "sync/SyncFiles.h"
 #include "util/StatsStorage.h"
@@ -374,7 +375,12 @@ bool GlobalReadingStats::readBackup(const char* path, GlobalReadingStats& stats)
 
 bool GlobalReadingStats::restoreBackup(const char* backupPath) {
   GlobalReadingStats restored;
-  if (!backupPath || strncmp(backupPath, "/.crossink-stats-backup/", 24) != 0 || !readBackup(backupPath, restored)) {
+  const auto inDir = [backupPath](const char* dir) {
+    const size_t len = strlen(dir);
+    return strncmp(backupPath, dir, len) == 0 && backupPath[len] == '/';
+  };
+  if (!backupPath || !(inDir(STATS_BACKUP_DIR) || inDir(LEGACY_STATS_BACKUP_DIR)) ||
+      !readBackup(backupPath, restored)) {
     LOG_ERR("GSTATS", "Cannot validate recovery snapshot");
     return false;
   }

@@ -38,9 +38,6 @@ constexpr MenuEntry MENU_ENTRIES[] = {
      MenuSection::None},
     {NetworkMode::CREATE_HOTSPOT, StrId::STR_CREATE_HOTSPOT, StrId::STR_HOTSPOT_DESC, UIIcon::Hotspot,
      MenuSection::None},
-#if CROSSINK_APP_CAP_USB_DRIVE
-    {NetworkMode::USB_DRIVE, StrId::STR_USB_DRIVE, StrId::STR_USB_DRIVE_DESC, UIIcon::Transfer, MenuSection::None},
-#endif
     {NetworkMode::SYNC_BOOKS, StrId::STR_SYNC_BOOKS, StrId::STR_SYNC_BOOKS_DESC, UIIcon::Transfer,
      MenuSection::SyncServer},
     {NetworkMode::SYNC_READING_STATS, StrId::STR_SYNC_READING_STATS, StrId::STR_SYNC_READING_STATS_DESC, UIIcon::Chart,
@@ -100,28 +97,16 @@ void NetworkModeSelectionActivity::selectCurrent() {
   if (selectedIndex >= 0 && selectedIndex < menuCount) onModeSelected(MENU_ENTRIES[menuEntries[selectedIndex]].mode);
 }
 
-void NetworkModeSelectionActivity::onRowEvent(const fui::ActionEvent& event, void* user) {
-  auto* self = static_cast<NetworkModeSelectionActivity*>(user);
-  if (event.value < 0 || event.value >= self->menuCount) return;
-  self->selectedIndex = event.value;
-  // Selection leaves this screen; a lingering flash would gray an unrelated
-  // element on the next render.
-  self->ui.app.clearTapFlash();
-  self->selectCurrent();
-}
-
 void NetworkModeSelectionActivity::onEnter() {
   Activity::onEnter();
 
   buildMenu();
   selectedIndex = 0;
-  buttonSelectionActive = !mappedInput.hasTouchHardware();
   ui.closeRouting();
   visibleRows = 1;
   topIndex = 0;
-  listNav.reset(buttonSelectionActive ? listIndexForMenuIndex(selectedIndex) : -1);
+  listNav.reset(listIndexForMenuIndex(selectedIndex));
   ui.reset();
-  ui.app.on(ACTION_ROW, &NetworkModeSelectionActivity::onRowEvent, this);
   ui.app.setScreen(&NetworkModeSelectionActivity::listScreen, this);
   requestUpdate();
 }
@@ -129,10 +114,6 @@ void NetworkModeSelectionActivity::onEnter() {
 void NetworkModeSelectionActivity::onExit() { Activity::onExit(); }
 
 void NetworkModeSelectionActivity::loop() {
-  if (TouchHeaderBackButton::wasTapped(mappedInput, renderer)) {
-    onCancel();
-    return;
-  }
   // Handle back button - cancel
   if (mappedInput.wasPressed(MappedInputManager::Button::Back)) {
     onCancel();
@@ -149,34 +130,6 @@ void NetworkModeSelectionActivity::loop() {
   // Touch goes through the FreeInkApp: render() registered the row hit rects;
   // route the snapshot and let onRowEvent dispatch.
   if (ui.routingReady()) {
-    fui::ActionEvent event{};
-    if (ui.routeTouch(mappedInput, event)) {
-      if (ui.app.invalidated()) requestUpdate();
-      if (event) return;  // dispatched to onRowEvent
-    }
-  }
-
-  // Swipes scroll the viewport; the selection stays put and button
-  // navigation pulls the view back to it.
-  const auto swipe = mappedInput.wasSwipe();
-  if (swipe == MappedInputManager::SwipeDir::Up || swipe == MappedInputManager::SwipeDir::Down) {
-    bool moved = false;
-    {
-      RenderLock lock(*this);
-      listNav.selected = buttonSelectionActive ? listIndexForMenuIndex(selectedIndex) : -1;
-      listNav.top = topIndex;
-      listNav.visibleRows = visibleRows;
-      // Page by the rows the last layout measured, not the fixed-height
-      // estimate: wrapped subtitles fit fewer rows, and paging by the larger
-      // estimate would skip the ones in between.
-      const int page = listNav.pageRowsFor(listCount);
-      moved = listNav.scrollBy(swipe == MappedInputManager::SwipeDir::Up ? page : -page, listCount);
-      topIndex = listNav.top;
-    }
-    if (moved) {
-      requestUpdate();
-    }
-    return;
   }
 
   // Handle navigation
@@ -184,7 +137,6 @@ void NetworkModeSelectionActivity::loop() {
     {
       RenderLock lock(*this);
       selectedIndex = ButtonNavigator::nextIndex(selectedIndex, menuCount, repeat);
-      buttonSelectionActive = true;
       listNav.selected = listIndexForMenuIndex(selectedIndex);
       listNav.top = topIndex;
       listNav.visibleRows = visibleRows;
@@ -198,7 +150,6 @@ void NetworkModeSelectionActivity::loop() {
     {
       RenderLock lock(*this);
       selectedIndex = ButtonNavigator::previousIndex(selectedIndex, menuCount, repeat);
-      buttonSelectionActive = true;
       listNav.selected = listIndexForMenuIndex(selectedIndex);
       listNav.top = topIndex;
       listNav.visibleRows = visibleRows;
@@ -237,9 +188,7 @@ void NetworkModeSelectionActivity::buildListScreen(UiApp::ScreenType& screen) {
     fui::ListItem item;
     item.label = I18N.get(entry.label);
     item.subtitle = I18N.get(entry.description);
-    if (entry.mode == NetworkMode::USB_DRIVE) {
-      item.icon = fui::bitmapFromIcon(icon_usb_32);
-    } else if (entry.mode == NetworkMode::NEARBY_BOOK_RECEIVE) {
+    if (entry.mode == NetworkMode::NEARBY_BOOK_RECEIVE) {
       item.icon = fui::bitmapFromIcon(icon_chevrons_left_right_ellipsis_32);
     } else if (entry.mode == NetworkMode::NEARBY_STATS_SYNC || entry.mode == NetworkMode::SYNC_READING_STATS) {
       item.icon = fui::bitmapFromIcon(icon_reading_stats_32);
@@ -272,7 +221,7 @@ void NetworkModeSelectionActivity::buildListScreen(UiApp::ScreenType& screen) {
   props.sectionGap = 10;
   const auto rows = configureUiList(props, screen.theme(), screen.body(), UiListRowType::WithSubtitle);
   visibleRows = rows > 0 ? rows : 1;
-  listNav.selected = buttonSelectionActive ? listIndexForMenuIndex(selectedIndex) : -1;
+  listNav.selected = listIndexForMenuIndex(selectedIndex);
   listNav.top = topIndex;
   listNav.visibleRows = visibleRows;
   listNav.syncToProps(screen.body(), props.rowHeight, props.rowGap, listCount, props);
@@ -290,11 +239,7 @@ void NetworkModeSelectionActivity::render(RenderLock&&) {
     // Wrapped rows can move the viewport after layout. Erase the previous pass
     // before drawing the corrected list, including its section headings.
     renderer.clearScreen();
-    if (mappedInput.hasTouchHardware()) {
-      TouchHeaderBackButton::draw(renderer, ui.target, header, tr(STR_FILE_TRANSFER), false);
-    } else {
-      GUI.drawHeader(renderer, header, tr(STR_FILE_TRANSFER));
-    }
+    GUI.drawHeader(renderer, header, tr(STR_FILE_TRANSFER));
     ui.render();
     if (!listNav.consumeRebuildNeeded()) break;
   }

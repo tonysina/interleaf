@@ -99,6 +99,12 @@ void WebDAVHandler::raw(WebServer& server, const String& uri, HTTPRaw& raw) {
       _putOk = false;
       return;
     }
+    // PUT publishes in RAW_END, before handle() can refuse the request.
+    if (webtransfer::isForeignOrigin(server)) {
+      _putErrorStatus = 403;
+      _putOk = false;
+      return;
+    }
     if (!FilePublication::recover()) {
       _putErrorStatus = 500;
       _putOk = false;

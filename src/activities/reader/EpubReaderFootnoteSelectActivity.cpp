@@ -54,36 +54,9 @@ void EpubReaderFootnoteSelectActivity::loop() {
     return;
   }
 
-  if (TouchHeaderBackButton::wasTapped(mappedInput, renderer) ||
-      mappedInput.wasReleased(MappedInputManager::Button::Back)) {
+  if (mappedInput.wasReleased(MappedInputManager::Button::Back)) {
     cancel();
     return;
-  }
-
-  int touchX = 0;
-  int touchY = 0;
-  if (mappedInput.hasTouch() && mappedInput.wasScreenTapped(touchX, touchY)) {
-    int bestIndex = -1;
-    int64_t bestDistance = INT64_MAX;
-    for (uint8_t i = 0; i < selectableCount; ++i) {
-      const auto& target = targets[selectable[i]];
-      if (touchX < target.x - 4 || touchX >= target.x + target.width + 4 || touchY < target.y - 4 ||
-          touchY >= target.y + target.height + 4) {
-        continue;
-      }
-      const int64_t dx = static_cast<int64_t>(touchX) - (target.x + target.width / 2);
-      const int64_t dy = static_cast<int64_t>(touchY) - (target.y + target.height / 2);
-      const int64_t distance = dx * dx + dy * dy;
-      if (distance < bestDistance) {
-        bestDistance = distance;
-        bestIndex = i;
-      }
-    }
-    if (bestIndex >= 0) {
-      selected = static_cast<uint8_t>(bestIndex);
-      performJump();
-      return;
-    }
   }
 
   if (mappedInput.wasReleased(MappedInputManager::Button::Confirm) ||
@@ -138,10 +111,6 @@ bool EpubReaderFootnoteSelectActivity::drawHighlightWithSnapshot() {
 }
 
 void EpubReaderFootnoteSelectActivity::drawChrome() const {
-  if (mappedInput.hasTouchHardware()) {
-    TouchHeaderBackButton::draw(renderer, TouchHeaderBackButton::headerRect(renderer, mappedInput), tr(STR_FOOTNOTES),
-                                true);
-  }
   const auto labels = mappedInput.mapLabels(mappedInput.withBackArrow(tr(STR_BACK)), tr(STR_SELECT), "", "");
   GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4, true);
 }

@@ -1,7 +1,6 @@
 #include "CrossPointSettings.h"
 
 #include <BoardConfig.h>
-#include <CrossInkHalFrontlight.h>
 #include <HalClock.h>
 #include <HalGPIO.h>
 #include <HalStorage.h>
@@ -23,9 +22,7 @@
 #include "QuickActions.h"
 #include "SettingsList.h"
 #include "fontIds.h"
-#include "util/FrontlightSchedule.h"
 #include "util/ReaderStatusBarJson.h"
-#include "util/TwoFingerSwipe.h"
 
 bool CrossPointSettings::fadingFixSupported() {
   const auto board = BoardConfig::ACTIVE.board;
@@ -243,12 +240,11 @@ bool isSleepScreenSetting(const SettingInfo& info) { return info.key && strcmp(i
 
 bool isValidQuickActionSlot(const uint8_t action) {
   return action < CrossPointSettings::QUICK_ACTION_SLOT_ACTION_COUNT ||
-         action == CrossPointSettings::TOGGLE_HOME_BUTTON_IN_READER ||
-         action == CrossPointSettings::TOGGLE_FRONTLIGHT || action == CrossPointSettings::TOGGLE_TOUCHSCREEN ||
-         action == CrossPointSettings::PREVIOUS_PAGE || action == CrossPointSettings::NEARBY_POSITION_SYNC ||
-         action == CrossPointSettings::LIBRARY || action == CrossPointSettings::HOME_READER ||
-         action == CrossPointSettings::BACK_HOME || action == CrossPointSettings::SELECT_CHAPTER ||
-         action == CrossPointSettings::TOGGLE_PAGE_TURN_GESTURES || action == CrossPointSettings::ROTATE_FLIP;
+         action == CrossPointSettings::TOGGLE_TOUCHSCREEN || action == CrossPointSettings::PREVIOUS_PAGE ||
+         action == CrossPointSettings::NEARBY_POSITION_SYNC || action == CrossPointSettings::LIBRARY ||
+         action == CrossPointSettings::HOME_READER || action == CrossPointSettings::BACK_HOME ||
+         action == CrossPointSettings::SELECT_CHAPTER || action == CrossPointSettings::TOGGLE_PAGE_TURN_GESTURES ||
+         action == CrossPointSettings::ROTATE_FLIP;
 }
 
 uint8_t migrateTiltDirectionValue(const uint8_t direction) {
@@ -279,62 +275,6 @@ void CrossPointSettings::validateFrontButtonMapping(CrossPointSettings& settings
       }
     }
   }
-}
-
-bool CrossPointSettings::isTwoFingerSwipeActionAvailable(const uint8_t action, const bool frontlightPresent,
-                                                         const bool hasColorTemperature) {
-  switch (static_cast<TWO_FINGER_SWIPE_ACTION>(action)) {
-    case TWO_FINGER_SWIPE_NOT_SET:
-    case TWO_FINGER_SWIPE_BACK_HOME:
-    case TWO_FINGER_SWIPE_HOME_READER:
-    case TWO_FINGER_SWIPE_SELECT_CHAPTER:
-    case TWO_FINGER_SWIPE_TOGGLE_PAGE_TURN_GESTURES:
-    case TWO_FINGER_SWIPE_NEXT_CHAPTER:
-    case TWO_FINGER_SWIPE_PREVIOUS_CHAPTER:
-    case TWO_FINGER_SWIPE_INCREASE_FONT_SIZE:
-    case TWO_FINGER_SWIPE_DECREASE_FONT_SIZE:
-      return true;
-    case TWO_FINGER_SWIPE_INCREASE_BRIGHTNESS:
-    case TWO_FINGER_SWIPE_DECREASE_BRIGHTNESS:
-      return frontlightPresent;
-    case TWO_FINGER_SWIPE_INCREASE_WARMTH:
-    case TWO_FINGER_SWIPE_DECREASE_WARMTH:
-      return frontlightPresent && hasColorTemperature;
-    case TWO_FINGER_SWIPE_ACTION_COUNT:
-      return false;
-  }
-  return false;
-}
-
-bool CrossPointSettings::normalizeTwoFingerSwipeActions(CrossPointSettings& settings,
-                                                        uint8_t CrossPointSettings::* const editedField) {
-  uint8_t CrossPointSettings::* const fields[] = {
-      &CrossPointSettings::twoFingerSwipeUp, &CrossPointSettings::twoFingerSwipeDown,
-      &CrossPointSettings::twoFingerSwipeLeft, &CrossPointSettings::twoFingerSwipeRight};
-  bool changed = false;
-  const bool frontlightPresent = Frontlight.present();
-  const bool hasColorTemperature = Frontlight.hasColorTemperature();
-
-  for (const auto field : fields) {
-    uint8_t& action = settings.*field;
-    if (!isTwoFingerSwipeActionAvailable(action, frontlightPresent, hasColorTemperature)) {
-      action = TWO_FINGER_SWIPE_NOT_SET;
-      changed = true;
-    }
-  }
-
-  uint8_t actions[] = {settings.twoFingerSwipeUp, settings.twoFingerSwipeDown, settings.twoFingerSwipeLeft,
-                       settings.twoFingerSwipeRight};
-  int editedIndex = -1;
-  for (int i = 0; i < 4; i++) {
-    if (fields[i] == editedField) editedIndex = i;
-  }
-  changed = TwoFingerSwipe::clearDuplicateActions(actions, TWO_FINGER_SWIPE_NOT_SET, editedIndex) || changed;
-  settings.twoFingerSwipeUp = actions[0];
-  settings.twoFingerSwipeDown = actions[1];
-  settings.twoFingerSwipeLeft = actions[2];
-  settings.twoFingerSwipeRight = actions[3];
-  return changed;
 }
 
 void CrossPointSettings::validateReaderFrontButtonMapping(CrossPointSettings& settings) {
@@ -788,48 +728,6 @@ bool CrossPointSettings::fromJson(JsonVariantConst doc, bool importingCrossPoint
     needsResave = true;
   }
 
-  const auto normalizeFrontlightScheduleTime = [&needsResave](uint16_t& timeOfDay) {
-    if (FrontlightSchedule::isTimeOfDayValid(timeOfDay) || timeOfDay == FrontlightSchedule::kUnsetTimeOfDay) return;
-    timeOfDay = FrontlightSchedule::kUnsetTimeOfDay;
-    needsResave = true;
-  };
-  normalizeFrontlightScheduleTime(frontlightScheduleStart);
-  normalizeFrontlightScheduleTime(frontlightScheduleEnd);
-
-  if (normalizeTwoFingerSwipeActions(*this)) needsResave = true;
-  for (const auto field : {&CrossPointSettings::leftEdgeUp, &CrossPointSettings::leftEdgeDown,
-                           &CrossPointSettings::rightEdgeUp, &CrossPointSettings::rightEdgeDown}) {
-    if (!isTwoFingerSwipeActionAvailable(this->*field, Frontlight.present(), Frontlight.hasColorTemperature())) {
-      this->*field = TWO_FINGER_SWIPE_NOT_SET;
-      needsResave = true;
-    }
-  }
-
-  // The web API shares the base catalog so it can receive raw value 26 even
-  // on boards without a Home key. Never retain that reader-only action there.
-  if (!gpio.hasHomeKey()) {
-    if (shortPwrBtn == TOGGLE_HOME_BUTTON_IN_READER) {
-      shortPwrBtn = IGNORE;
-      needsResave = true;
-    }
-    if (longPwrBtn == TOGGLE_HOME_BUTTON_IN_READER) {
-      longPwrBtn = SLEEP;
-      needsResave = true;
-    }
-    if (homeButtonTapAction == QUICK_ACTIONS) {
-      homeButtonTapAction = HOME_BUTTON_BACK_HOME;
-      needsResave = true;
-    }
-    if (homeButtonLongPressAction == QUICK_ACTIONS) {
-      homeButtonLongPressAction = HOME_BUTTON_READER_MENU;
-      needsResave = true;
-    }
-    if (homeButtonDoubleTapAction == QUICK_ACTIONS) {
-      homeButtonDoubleTapAction = HOME_BUTTON_TOGGLE_FRONTLIGHT;
-      needsResave = true;
-    }
-  }
-
   if (doc["fileBrowserDisplay"].isNull()) {
     if (!doc["fileBrowserPreview"].isNull()) {
       fileBrowserDisplay = clamp(doc["fileBrowserPreview"] | static_cast<uint8_t>(FILE_BROWSER_DISPLAY_1_LINE),
@@ -972,9 +870,10 @@ bool CrossPointSettings::fromJson(JsonVariantConst doc, bool importingCrossPoint
   }
   const uint8_t persistedQuickActionsTrigger =
       doc["quickActionsTrigger"] | static_cast<uint8_t>(QuickActions::Trigger::None);
+  // Values between PowerUp and UpDown were the removed Home-key triggers.
   const bool unavailableHomeTrigger =
-      !gpio.hasHomeKey() && persistedQuickActionsTrigger >= static_cast<uint8_t>(QuickActions::Trigger::TapHome) &&
-      persistedQuickActionsTrigger <= static_cast<uint8_t>(QuickActions::Trigger::DoubleTapHome);
+      persistedQuickActionsTrigger > static_cast<uint8_t>(QuickActions::Trigger::PowerUp) &&
+      persistedQuickActionsTrigger < static_cast<uint8_t>(QuickActions::Trigger::UpDown);
   if (persistedQuickActionsTrigger <= static_cast<uint8_t>(QuickActions::Trigger::FrontRightLong) &&
       !unavailableHomeTrigger) {
     quickActionsTrigger = persistedQuickActionsTrigger;

@@ -413,14 +413,4 @@ void drawToast(const GfxRenderer& renderer, const char* msg, const char* detail)
   renderer.displayBuffer();
 }
 
-void showTouchscreenToast(const GfxRenderer& renderer) {
-  {
-    RenderLock lock;
-    const auto message =
-        SETTINGS.disableReaderTouchscreen ? StrId::STR_TOUCHSCREEN_DISABLED : StrId::STR_TOUCHSCREEN_ENABLED;
-    drawToast(renderer, I18N.get(message));
-  }
-  delay(1000);
-}
-
 }  // namespace BookActions

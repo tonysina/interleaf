@@ -7,8 +7,7 @@
 // 4,096 books. ExternalSorter keeps a fixed buffer instead: when it fills, the
 // buffer is sorted and written to the card as a run, and finish() merges the
 // runs back in one pass, keeping a small slice of each run in the same buffer.
-// RAM use is the buffer, whatever the library size. On PSRAM devices the
-// buffer covers the whole input, so nothing spills and the sort stays in RAM.
+// RAM use is the buffer, whatever the library size.
 //
 // Keys are compared 12 bytes at a time. When the full key is longer, equal
 // prefixes are refined by loading the next 12 bytes from the caller's source
@@ -25,11 +24,8 @@
 
 namespace library {
 
-// Per-book working arrays. On PSRAM devices they are placed in PSRAM so a large
-// library neither fragments nor competes for the internal heap the reader
-// needs; elsewhere, or if PSRAM is exhausted, they come from the default heap.
-// Zero-filled. Only trivially copyable element types are stored, so raw byte
-// storage needs no construction.
+// Per-book working arrays from the default heap. Zero-filled. Only trivially copyable element types are stored, so raw
+// byte storage needs no construction.
 template <typename T>
 class BookArray {
   static_assert(std::is_trivially_copyable_v<T> && std::is_trivially_destructible_v<T>,
@@ -39,8 +35,7 @@ class BookArray {
   bool allocate(const size_t count) {
     const size_t bytes = (count == 0 ? 1 : count) * sizeof(T);
     storage.reset();
-    if (psramHeapAvailable()) storage = makeAlignedByteBufferNoThrow(bytes, MemoryPool::Psram);
-    if (!storage) storage = makeAlignedByteBufferNoThrow(bytes);
+    storage = makeAlignedByteBufferNoThrow(bytes);
     if (storage) memset(storage.get(), 0, bytes);
     return static_cast<bool>(storage);
   }

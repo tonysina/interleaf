@@ -82,10 +82,6 @@ struct HomeMenuEntries {
   const HomeMenuEntry& operator[](int index) const { return entries[index]; }
 };
 
-bool containsPoint(const Rect& rect, const int x, const int y) {
-  return x >= rect.x && x < rect.x + rect.width && y >= rect.y && y < rect.y + rect.height;
-}
-
 struct CarouselCacheHeader {
   uint32_t magic;
   uint16_t version;
@@ -303,8 +299,6 @@ bool isDashboardTheme() {
 
 bool usesMinimalHomeInteraction() { return isMinimalTheme() || isDashboardTheme(); }
 
-bool showMinimalHomeButtonHints(const MappedInputManager& mappedInput) { return !mappedInput.hasTouch(); }
-
 bool isAnyFrontButtonPressed(const MappedInputManager& mappedInput) {
   return mappedInput.isFrontButtonPressed(HalGPIO::BTN_BACK) ||
          mappedInput.isFrontButtonPressed(HalGPIO::BTN_CONFIRM) ||
@@ -446,8 +440,7 @@ int getHomeMenuSelectionOffset(const std::vector<RecentBook>& recentBooks) {
 namespace {
 class CarouselCache {
  public:
-  // One frame is 48 KB on current panels. Keep it out of the C3's constrained
-  // internal heap whenever PSRAM is available; the owning buffers are static
+  // One frame is 48 KB on current panels. The owning buffers are static
   // because this cache deliberately survives HomeActivity recreation.
   HeapByteBuffer frameStorage[HomeActivity::kCarouselFrameCount];
   uint8_t* frames[HomeActivity::kCarouselFrameCount] = {};
@@ -774,9 +767,6 @@ void HomeActivity::onEnter() {
 
   selectorIndex = 0;
   lastCarouselBookIndex = 0;
-  carouselCoverTouchDownIndex = -1;
-  carouselCoverTouchDownWasSelected = false;
-  carouselMenuTouchDownIndex = -1;
   minimalMenuOpen = false;
   minimalSuppressInitialFrontRelease = usesMinimalHomeInteraction();
   backPressSeen = false;
@@ -908,77 +898,6 @@ std::string HomeActivity::getCurrentBookTitle() const {
   return idx >= 0 ? recentBooks[idx].title : std::string{};
 }
 
-std::unique_ptr<Activity> HomeActivity::createFrontlightReadingStatsActivity() {
-  const std::string path = APP_STATE.openEpubPath;
-  const bool validEpub = FsHelpers::hasEpubExtension(path) && Storage.exists(path.c_str());
-  std::string title = tr(STR_READING_STATS);
-  float progress = -1.0f;
-  if (validEpub) {
-    const auto recent = std::find_if(recentBooks.begin(), recentBooks.end(),
-                                     [&path](const RecentBook& book) { return book.path == path; });
-    if (recent != recentBooks.end()) {
-      title = recent->title;
-      progress = RecentBookProgress::loadCachedEpubPercent(*recent);
-    } else {
-      const size_t slash = path.find_last_of('/');
-      title = slash == std::string::npos ? path : path.substr(slash + 1);
-    }
-  }
-  const std::string cachePath = validEpub ? Epub::cachePathForFilePath(path, "/.crosspoint") : std::string{};
-  const bool showBookStats = validEpub && BookStatsTracking::isEnabled(cachePath);
-  const BookReadingStats bookStats = showBookStats ? BookReadingStats::load(cachePath) : BookReadingStats{};
-  if (!SETTINGS.shouldTrackReadingStats()) return {};
-  if (!showBookStats) {
-    title = tr(STR_READING_STATS);
-    progress = -1.0f;
-  }
-  const GlobalReadingStats deviceStats = GlobalReadingStats::load();
-  auto activity = GlobalReadingStats::hasSyncedStats()
-                      ? makeUniqueNoThrow<BookStatsActivity>(
-                            renderer, mappedInput, title, showBookStats ? cachePath : std::string{}, bookStats,
-                            progress, false, 0, deviceStats, GlobalReadingStats::loadAggregated(deviceStats))
-                      : makeUniqueNoThrow<BookStatsActivity>(renderer, mappedInput, title,
-                                                             showBookStats ? cachePath : std::string{}, bookStats,
-                                                             progress, false, 0, deviceStats);
-  if (activity && showBookStats) activity->setSyncBookPath(path);
-  return activity;
-}
-
-void HomeActivity::onFrontlightPanelOpened() {
-  insetsBeforeFrontlightPanel = renderer.getViewableInsets();
-  themeBeforeFrontlightPanel = SETTINGS.uiTheme;
-  scaleBeforeFrontlightPanel = SETTINGS.uiScale;
-  filenameFontBeforeFrontlightPanel = filenameFontSystem.fingerprint();
-  statusSizeBeforeFrontlightPanel = SETTINGS.displayStatusBarTextSize;
-  // Save the selection before changed theme metrics can reinterpret its index.
-  initialBookPath = getCurrentBookPath();
-}
-
-void HomeActivity::onFrontlightPanelClosed() {
-  if (themeBeforeFrontlightPanel != SETTINGS.uiTheme || scaleBeforeFrontlightPanel != SETTINGS.uiScale ||
-      filenameFontBeforeFrontlightPanel != filenameFontSystem.fingerprint() ||
-      statusSizeBeforeFrontlightPanel != SETTINGS.displayStatusBarTextSize ||
-      insetsBeforeFrontlightPanel != renderer.getViewableInsets()) {
-    // Drawer Settings keeps Home alive. Recreate its theme-specific controls,
-    // cover snapshots and thumbnail loading state through the normal lifecycle.
-    // ActivityManager owns the replacement; its heavy caches allocate onEnter,
-    // after the outgoing Home has released its buffers in onExit.
-    auto home = makeUniqueNoThrow<HomeActivity>(renderer, mappedInput, HomeMenuItem::NONE, HalDisplay::FAST_REFRESH,
-                                                initialBookPath);
-    if (home) {
-      activityManager.replaceActivity(std::move(home));
-      return;
-    }
-    LOG_ERR("HOME", "Cannot rebuild Home after layout change");
-  }
-  globalStats = GlobalReadingStats::load();
-  showAllDevicesStats = GlobalReadingStats::hasSyncedStats();
-  allDevicesGlobalStats = showAllDevicesStats ? GlobalReadingStats::loadAggregated(globalStats) : globalStats;
-  bookStatsCached = false;
-  updateHighlightedBookContext();
-  requestUpdate();
-}
-
 void HomeActivity::updateHighlightedBookContext(const bool allowChapterTitleRead) {
   currentBookStats = BookReadingStats{};
   currentBookProgressPercent = -1.0f;
@@ -1014,7 +933,6 @@ void HomeActivity::onExit() {
   Activity::onExit();
 
   coverGridUi.reset();
-  carouselMenuTouchDownIndex = -1;
   freeCoverBuffer();
   gCarouselCache.invalidate();
   freeCarouselFrames();
@@ -1088,22 +1006,20 @@ void HomeActivity::freeCarouselFrames() {
 
 bool HomeActivity::allocateCarouselFrameSlots(int targetFrameCount) {
   const size_t bufferSize = renderer.getBufferSize();
-  const bool usePsram = psramHeapAvailable();
   int frameCount = 0;
   for (int attemptFrameCount = targetFrameCount; attemptFrameCount >= 1; --attemptFrameCount) {
     bool allocFailed = false;
     for (int i = 0; i < attemptFrameCount; ++i) {
       // This is a full framebuffer-sized cache, too large for stack/static
-      // storage. PSRAM keeps the X4 Pro reader-exit path from fragmenting its
-      // internal heap; C3 continues to use the guarded default heap path.
-      auto frame = usePsram ? makePsramByteBufferNoThrow(bufferSize) : makeHeapByteBufferNoThrow(bufferSize);
+      // storage; it uses the guarded default heap path.
+      auto frame = makeHeapByteBufferNoThrow(bufferSize);
       if (!frame) {
         LOG_ERR("HOME", "preRenderCarouselFrames: malloc failed for frame %d while allocating %d frame(s)", i,
                 attemptFrameCount);
         allocFailed = true;
         break;
       }
-      if (!usePsram && !hasHeapForCarouselFrameCache()) {
+      if (!hasHeapForCarouselFrameCache()) {
         LOG_INF("HOME", "carousel: low heap after frame cache alloc (%u free, %u maxAlloc); skipping cache",
                 ESP.getFreeHeap(), ESP.getMaxAllocHeap());
         allocFailed = true;
@@ -1132,8 +1048,7 @@ bool HomeActivity::allocateCarouselFrameSlots(int targetFrameCount) {
   }
 
   gCarouselCache.frameCount = frameCount;
-  LOG_INF("HOME", "carousel: frame cache capacity %d/%d (%s)", frameCount, targetFrameCount,
-          usePsram ? "PSRAM" : "internal heap");
+  LOG_INF("HOME", "carousel: frame cache capacity %d/%d (internal heap)", frameCount, targetFrameCount);
   return true;
 }
 
@@ -1337,13 +1252,7 @@ void HomeActivity::loop() {
   if (quickActionsPopup.handleInput(mappedInput, [this] { requestUpdate(); })) return;
 
   if (coverGridUi) {
-    const int touched = coverGridUi->selectedAction(mappedInput);
     if (coverGridUi->app.invalidated()) requestUpdate();
-    if (touched >= 0 && touched < getMenuItemCount()) {
-      selectorIndex = touched;
-      activateCoverGridSelection();
-      return;
-    }
     if (mappedInput.wasPressed(MappedInputManager::Button::Back)) backPressSeen = true;
     if (mappedInput.wasReleased(MappedInputManager::Button::Back) && backPressSeen && gridHasContinueReading) {
       onSelectBook(recentBooks.front().path);
@@ -1426,30 +1335,6 @@ void HomeActivity::loop() {
         }
       };
 
-      int touchedMenuIndex = -1;
-      if (mappedInput.wasItemTouchedDown(touchedMenuIndex) && touchedMenuIndex >= 0 && touchedMenuIndex < menuCount) {
-        if (minimalMenuIndex != touchedMenuIndex) {
-          minimalMenuIndex = touchedMenuIndex;
-          requestUpdate();
-        }
-        return;
-      }
-      if (mappedInput.wasItemTapped(touchedMenuIndex) && touchedMenuIndex >= 0 && touchedMenuIndex < menuCount) {
-        minimalMenuIndex = touchedMenuIndex;
-        activateMinimalMenuAction();
-        return;
-      }
-
-      int touchX = 0;
-      int touchY = 0;
-      if (mappedInput.wasScreenTouchDown(touchX, touchY) &&
-          !containsPoint(MinimalTheme::buttonMenuPanelRect(renderer, menuCount), touchX, touchY)) {
-        minimalMenuOpen = false;
-        minimalHomeNavIndex = -1;
-        requestUpdate();
-        return;
-      }
-
       buttonNavigator.onPrevious([this, menuCount](const bool repeat) {
         minimalMenuIndex = ButtonNavigator::previousIndex(minimalMenuIndex, menuCount, repeat);
         requestUpdate();
@@ -1470,31 +1355,6 @@ void HomeActivity::loop() {
       return;
     }
 
-    switch (mappedInput.wasSwipe()) {
-      case MappedInputManager::SwipeDir::Down:
-        minimalHomeNavIndex = 2;
-        onSettingsOpen();
-        return;
-      case MappedInputManager::SwipeDir::Right:
-        minimalHomeNavIndex = 1;
-        onMinimalBrowseOpen();
-        return;
-      case MappedInputManager::SwipeDir::Up:
-        minimalHomeNavIndex = 0;
-        minimalMenuOpen = true;
-        minimalMenuIndex = 0;
-        requestUpdate();
-        return;
-      case MappedInputManager::SwipeDir::Left:
-        if (mappedInput.hasTouch() && canSwapHomeBook()) {
-          showNextRecentBookOnHome();
-          return;
-        }
-        break;
-      case MappedInputManager::SwipeDir::None:
-        break;
-    }
-
     if (canSwapHomeBook() && mappedInput.isFrontButtonPressed(HalGPIO::BTN_BACK) &&
         mappedInput.getHeldTime() >= HOME_BOOK_SWAP_LONG_PRESS_MS) {
       homeBookSwapLongPressHandled = true;
@@ -1505,24 +1365,6 @@ void HomeActivity::loop() {
     const int homeNavCount = minimalHomeNavCount(!recentBooks.empty());
     if (minimalHomeNavIndex >= homeNavCount) {
       minimalHomeNavIndex = homeNavCount - 1;
-    }
-
-    // Touch readers do not show the front-button hints, so retain their
-    // existing side-button handling without moving the non-touch hint focus.
-    if (mappedInput.hasTouch()) {
-      if (mappedInput.wasPressed(MappedInputManager::Button::Up)) {
-        minimalHomeNavIndex = minimalHomeNavIndex < 0
-                                  ? homeNavCount - 1
-                                  : ButtonNavigator::previousIndex(minimalHomeNavIndex, homeNavCount);
-        requestUpdate();
-        return;
-      }
-      if (mappedInput.wasPressed(MappedInputManager::Button::Down)) {
-        minimalHomeNavIndex =
-            minimalHomeNavIndex < 0 ? 0 : ButtonNavigator::nextIndex(minimalHomeNavIndex, homeNavCount);
-        requestUpdate();
-        return;
-      }
     }
 
     auto activateMinimalHomeNav = [this](int index) {
@@ -1543,33 +1385,6 @@ void HomeActivity::loop() {
           break;
       }
     };
-
-    int touchedHomeNav = -1;
-    if (mappedInput.wasItemTouchedDown(touchedHomeNav) && touchedHomeNav >= 0 && touchedHomeNav < homeNavCount) {
-      if (minimalHomeNavIndex != touchedHomeNav) {
-        minimalHomeNavIndex = touchedHomeNav;
-        requestUpdate();
-      }
-      return;
-    }
-    int touchedBookIndex = -1;
-    if (mappedInput.wasCoverTouchedDown(touchedBookIndex) && touchedBookIndex >= 0 && !recentBooks.empty()) {
-      if (minimalHomeNavIndex != 3) {
-        minimalHomeNavIndex = 3;
-        requestUpdate();
-      }
-      return;
-    }
-    if (mappedInput.wasItemTapped(touchedHomeNav) && touchedHomeNav >= 0 && touchedHomeNav < homeNavCount) {
-      minimalHomeNavIndex = touchedHomeNav;
-      activateMinimalHomeNav(minimalHomeNavIndex);
-      return;
-    }
-    if (mappedInput.wasCoverTapped(touchedBookIndex) && touchedBookIndex >= 0 && !recentBooks.empty()) {
-      minimalHomeNavIndex = 3;
-      onContinueReading();
-      return;
-    }
 
     if (releasedFrontButton == HalGPIO::BTN_BACK) {
       minimalHomeNavIndex = 0;
@@ -1602,30 +1417,11 @@ void HomeActivity::loop() {
 
   const bool isCarousel =
       static_cast<CrossPointSettings::UI_THEME>(SETTINGS.uiTheme) == CrossPointSettings::UI_THEME::LYRA_CAROUSEL;
-  const bool carouselTouchOnly = isCarousel && mappedInput.hasTouchHardware();
   const int previousHighlightedBookIdx = getHighlightedBookIndex();
   const int visibleBookCount = getVisibleRecentBookCount();
   const int carouselMenuItemCount = isCarousel ? static_cast<int>(buildHomeMenuItems(hasReadingStats).size()) : 0;
 
-  MappedInputManager::SwipeDir carouselSwipe = MappedInputManager::SwipeDir::None;
-  int carouselSwipeStartX = 0;
-  int carouselSwipeStartY = 0;
-  int carouselSwipeEndX = 0;
-  int carouselSwipeEndY = 0;
-  const bool hasCarouselSwipe =
-      carouselTouchOnly && mappedInput.wasSwipeWithPoints(carouselSwipe, carouselSwipeStartX, carouselSwipeStartY,
-                                                          carouselSwipeEndX, carouselSwipeEndY);
-  const bool carouselSwipeStartsInMenu =
-      hasCarouselSwipe && containsPoint(LyraCarouselTheme::buttonMenuTouchRect(renderer, carouselMenuItemCount),
-                                        carouselSwipeStartX, carouselSwipeStartY);
-  if (hasCarouselSwipe && carouselMenuTouchDownIndex >= 0) {
-    carouselMenuTouchDownIndex = -1;
-    requestUpdate();
-  }
-
-  // A touch swipe can also satisfy the generic Back gesture. Keep it in the
-  // carousel path so a left-edge swipe cannot open the selected book instead.
-  if (!hasCarouselSwipe && mappedInput.wasPressed(MappedInputManager::Button::Back)) {
+  if (mappedInput.wasPressed(MappedInputManager::Button::Back)) {
     backPressSeen = true;
   }
 
@@ -1633,8 +1429,7 @@ void HomeActivity::loop() {
   // interaction path above. On other themes, Back opens the most recent book.
   // Requiring a press observed on Home ignores the stale release that can
   // arrive after Back closed the previous activity.
-  if (!carouselTouchOnly && !hasCarouselSwipe && mappedInput.wasReleased(MappedInputManager::Button::Back) &&
-      backPressSeen && !recentBooks.empty()) {
+  if (mappedInput.wasReleased(MappedInputManager::Button::Back) && backPressSeen && !recentBooks.empty()) {
     onContinueReading();
     return;
   }
@@ -1698,184 +1493,23 @@ void HomeActivity::loop() {
     return;
   }
 
-  if (static_cast<CrossPointSettings::UI_THEME>(SETTINGS.uiTheme) == CrossPointSettings::UI_THEME::LYRA &&
-      mappedInput.hasTouch() && canSwapHomeBook() && mappedInput.wasSwipe() == MappedInputManager::SwipeDir::Left) {
-    showNextRecentBookOnHome();
-    return;
-  }
-
   if (isCarousel) {
     const int bookCount = visibleBookCount;
     const int menuItemCount = carouselMenuItemCount;
     bool inCarouselRow = (selectorIndex < bookCount);
-    const int menuIdx = inCarouselRow ? 0 : (selectorIndex - bookCount);
 
-    auto handleTouch = [&](const bool activate) {
-      int touchedMenuIndex = -1;
-      if (!activate && mappedInput.wasItemTouchedDown(touchedMenuIndex)) {
-        if (touchedMenuIndex < 0 || touchedMenuIndex >= menuItemCount) return false;
-        carouselMenuTouchDownIndex = touchedMenuIndex;
-        requestUpdate();
-        return true;
-      }
-      if (activate && mappedInput.wasItemTapped(touchedMenuIndex)) {
-        if (touchedMenuIndex < 0 || touchedMenuIndex >= menuItemCount) return false;
-        carouselMenuTouchDownIndex = -1;
-        const auto menuItems = buildHomeMenuItems(hasReadingStats);
-        activateHomeMenuAction(menuItems[touchedMenuIndex].action);
-        return true;
-      }
-
-      int bookIndex = -1;
-      if (bookCount > 0 &&
-          (activate ? mappedInput.wasCoverTapped(bookIndex) : mappedInput.wasCoverTouchedDown(bookIndex))) {
-        bookIndex = std::clamp(bookIndex, 0, bookCount - 1);
-        const int previousSelectorIndex = selectorIndex;
-        const bool wasSelectedAtTouchStart = !activate && inCarouselRow && previousSelectorIndex == bookIndex;
-        const bool shouldActivateBook =
-            activate && ((carouselCoverTouchDownIndex == bookIndex && carouselCoverTouchDownWasSelected) ||
-                         (carouselCoverTouchDownIndex < 0 && inCarouselRow && previousSelectorIndex == bookIndex));
-        selectorIndex = bookIndex;
-        lastCarouselBookIndex = bookIndex;
-        if (!activate) {
-          carouselCoverTouchDownIndex = bookIndex;
-          carouselCoverTouchDownWasSelected = wasSelectedAtTouchStart;
-        } else {
-          carouselCoverTouchDownIndex = -1;
-          carouselCoverTouchDownWasSelected = false;
-        }
-        if (selectorIndex != previousSelectorIndex) {
-          invalidateCoverCache();
-          // Touch-down returns early so the selected cover can repaint before
-          // the finger lifts; keep the stats/context used by the next action
-          // in sync with that new selection.
-          updateHighlightedBookContext(false);
-        }
-        if (shouldActivateBook) {
-          activateSelectedHomeItem();
-        } else if (selectorIndex != previousSelectorIndex) {
-          requestUpdate();
-        }
-        return true;
-      }
-      return false;
-    };
-
-    if (!hasCarouselSwipe && handleTouch(/*activate=*/false)) {
-      return;
-    }
-    if (!hasCarouselSwipe && handleTouch(/*activate=*/true)) {
-      return;
-    }
-    // A release outside the icon strip (including a cancelled tap) must clear
-    // the transient touch highlight without changing carousel selection.
-    if (!hasCarouselSwipe && carouselMenuTouchDownIndex >= 0 && mappedInput.wasScreenTouchReleased()) {
-      carouselMenuTouchDownIndex = -1;
-      requestUpdate();
-      return;
-    }
-
-    auto moveRight = [&]() {
-      if (inCarouselRow && bookCount > 0) {
-        selectorIndex = (selectorIndex + 1) % bookCount;
-        lastCarouselBookIndex = selectorIndex;
-      } else if (!inCarouselRow) {
-        selectorIndex = bookCount + (menuIdx + 1) % menuItemCount;
-      }
+    // Side buttons step through the covers, then the menu icons, in reading order; front 3/4 do nothing.
+    const int stops = bookCount + menuItemCount;
+    const auto step = [&](const int to) {
+      if ((to < bookCount) != inCarouselRow) invalidateCoverCache();  // the focus border moves between the bands
+      selectorIndex = to;
+      if (to < bookCount) lastCarouselBookIndex = to;
       requestUpdate();
     };
-    auto moveLeft = [&]() {
-      if (inCarouselRow && bookCount > 0) {
-        selectorIndex = (selectorIndex + bookCount - 1) % bookCount;
-        lastCarouselBookIndex = selectorIndex;
-      } else if (!inCarouselRow) {
-        selectorIndex = bookCount + (menuIdx + menuItemCount - 1) % menuItemCount;
-      }
-      requestUpdate();
-    };
-
-    if (hasCarouselSwipe) {
-      // A swipe that starts in the icon strip is consumed. It must not select
-      // an icon or turn into carousel navigation as it passes through one.
-      if (carouselSwipeStartsInMenu) return;
-
-      switch (carouselSwipe) {
-        case MappedInputManager::SwipeDir::Left:
-        case MappedInputManager::SwipeDir::Right:
-          if (bookCount <= 0) return;
-          if (!inCarouselRow) {
-            selectorIndex = std::clamp(lastCarouselBookIndex, 0, bookCount - 1);
-            lastCarouselBookIndex = selectorIndex;
-            inCarouselRow = true;
-            invalidateCoverCache();
-          }
-          if (carouselSwipe == MappedInputManager::SwipeDir::Left) {
-            moveRight();
-          } else {
-            moveLeft();
-          }
-          break;
-        case MappedInputManager::SwipeDir::None:
-        case MappedInputManager::SwipeDir::Up:
-        case MappedInputManager::SwipeDir::Down:
-          break;
-      }
-    }
-
-    if (!carouselTouchOnly) {
-      // Side buttons step through the covers, then the menu icons, in reading order; front 3/4 do nothing.
-      const int stops = bookCount + menuItemCount;
-      const auto step = [&](const int to) {
-        if ((to < bookCount) != inCarouselRow) invalidateCoverCache();  // the focus border moves between the bands
-        selectorIndex = to;
-        if (to < bookCount) lastCarouselBookIndex = to;
-        requestUpdate();
-      };
-      buttonNavigator.onNext(
-          [&](const bool repeat) { step(ButtonNavigator::nextIndex(selectorIndex, stops, repeat)); });
-      buttonNavigator.onPrevious(
-          [&](const bool repeat) { step(ButtonNavigator::previousIndex(selectorIndex, stops, repeat)); });
-    }
+    buttonNavigator.onNext([&](const bool repeat) { step(ButtonNavigator::nextIndex(selectorIndex, stops, repeat)); });
+    buttonNavigator.onPrevious(
+        [&](const bool repeat) { step(ButtonNavigator::previousIndex(selectorIndex, stops, repeat)); });
   } else {
-    const auto& metrics = UITheme::getInstance().getMetrics();
-    const auto menuItems =
-        buildSelectableHomeMenuItems(hasReadingStats, metrics.homeContinueReadingInMenu && !recentBooks.empty());
-    auto handleTouch = [&](const bool activate) {
-      int touchedBookIndex = -1;
-      if (activate ? mappedInput.wasCoverTapped(touchedBookIndex) : mappedInput.wasCoverTouchedDown(touchedBookIndex)) {
-        if (touchedBookIndex < 0 || touchedBookIndex >= visibleBookCount) return false;
-        const int previousSelectorIndex = selectorIndex;
-        selectorIndex = metrics.homeContinueReadingInMenu ? 0 : touchedBookIndex;
-        if (activate) {
-          activateSelectedHomeItem();
-        } else if (selectorIndex != previousSelectorIndex) {
-          requestUpdate();
-        }
-        return true;
-      }
-
-      int touchedMenuIndex = -1;
-      if (activate ? mappedInput.wasItemTapped(touchedMenuIndex) : mappedInput.wasItemTouchedDown(touchedMenuIndex)) {
-        if (touchedMenuIndex < 0 || touchedMenuIndex >= static_cast<int>(menuItems.size())) return false;
-        const int previousSelectorIndex = selectorIndex;
-        selectorIndex = getHomeMenuSelectionOffset(recentBooks) + touchedMenuIndex;
-        if (activate) {
-          activateSelectedHomeItem();
-        } else if (selectorIndex != previousSelectorIndex) {
-          requestUpdate();
-        }
-        return true;
-      }
-      return false;
-    };
-
-    if (handleTouch(/*activate=*/false)) {
-      return;
-    }
-    if (handleTouch(/*activate=*/true)) {
-      return;
-    }
-
     const int menuCount = getMenuItemCount();
     buttonNavigator.onNext([this, menuCount](const bool repeat) {
       selectorIndex = ButtonNavigator::nextIndex(selectorIndex, menuCount, repeat);
@@ -1891,7 +1525,7 @@ void HomeActivity::loop() {
     updateHighlightedBookContext();
   }
 
-  if (mappedInput.wasReleased(MappedInputManager::Button::Confirm) && !(isCarousel && mappedInput.hasTouchHardware())) {
+  if (mappedInput.wasReleased(MappedInputManager::Button::Confirm)) {
     activateSelectedHomeItem();
   }
 }
@@ -2000,11 +1634,9 @@ void HomeActivity::render(RenderLock&&) {
           static_cast<int>(menuItems.size()), minimalMenuIndex,
           [&menuItems](int index) { return menuItems[index].label; },
           [&menuItems](int index) { return menuItems[index].icon; });
-      if (showMinimalHomeButtonHints(mappedInput)) {
-        const auto labels =
-            mappedInput.mapLabels(mappedInput.withBackArrow(tr(STR_BACK)), tr(STR_SELECT), nullptr, nullptr);
-        GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
-      }
+      const auto labels =
+          mappedInput.mapLabels(mappedInput.withBackArrow(tr(STR_BACK)), tr(STR_SELECT), nullptr, nullptr);
+      GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
       displayHomeBuffer();
       return;
     }
@@ -2027,12 +1659,10 @@ void HomeActivity::render(RenderLock&&) {
     if (minimalHomeNavIndex >= homeNavCount) {
       minimalHomeNavIndex = homeNavCount - 1;
     }
-    if (showMinimalHomeButtonHints(mappedInput)) {
-      MinimalTheme::setHomeButtonHintSelection(minimalHomeNavIndex);
-      GUI.drawButtonHints(renderer, tr(STR_MENU),
-                          SETTINGS.isLibraryFileBrowserSwapped() ? tr(STR_LIBRARY) : tr(STR_BROWSE),
-                          tr(STR_SETTINGS_SHORT), recentBooks.empty() ? "" : tr(STR_READ));
-    }
+    MinimalTheme::setHomeButtonHintSelection(minimalHomeNavIndex);
+    GUI.drawButtonHints(renderer, tr(STR_MENU),
+                        SETTINGS.isLibraryFileBrowserSwapped() ? tr(STR_LIBRARY) : tr(STR_BROWSE),
+                        tr(STR_SETTINGS_SHORT), recentBooks.empty() ? "" : tr(STR_READ));
 
     displayHomeBuffer();
 
@@ -2076,9 +1706,7 @@ void HomeActivity::render(RenderLock&&) {
                                         hasAnyBookStats(currentBookStats) ? &currentBookStats : nullptr,
                                         currentBookProgressPercent);
       const auto menuItems = buildHomeMenuItems(hasReadingStats);
-      const int menuHighlightIndex = mappedInput.hasTouchHardware()
-                                         ? carouselMenuTouchDownIndex
-                                         : (inCarouselRow ? -1 : selectorIndex - static_cast<int>(recentBooks.size()));
+      const int menuHighlightIndex = (inCarouselRow ? -1 : selectorIndex - static_cast<int>(recentBooks.size()));
       GUI.drawButtonMenu(
           renderer, Rect{}, static_cast<int>(menuItems.size()), menuHighlightIndex,
           [&menuItems](int index) { return menuItems[index].label; },
@@ -2133,11 +1761,7 @@ void HomeActivity::render(RenderLock&&) {
   const int menuEndY = safe.y + safe.height;
   const int menuHeight = std::max(0, menuEndY - menuStartY);
 
-  const bool isCarouselTheme =
-      static_cast<CrossPointSettings::UI_THEME>(SETTINGS.uiTheme) == CrossPointSettings::UI_THEME::LYRA_CAROUSEL;
-  const int menuSelectedIndex = isCarouselTheme && mappedInput.hasTouchHardware()
-                                    ? carouselMenuTouchDownIndex
-                                    : selectorIndex - getHomeMenuSelectionOffset(recentBooks);
+  const int menuSelectedIndex = selectorIndex - getHomeMenuSelectionOffset(recentBooks);
   GUI.drawButtonMenu(
       renderer, Rect{safe.x, menuStartY, safe.width, menuHeight}, static_cast<int>(menuItems.size()), menuSelectedIndex,
       [&menuItems](int index) { return menuItems[index].label; },

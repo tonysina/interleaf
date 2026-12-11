@@ -29,8 +29,6 @@ enum class UiListRowType : uint8_t {
 };
 
 inline int16_t uiListRowHeight(const freeink::ui::ThemeTokens& tokens, const UiListRowType rowType) {
-  if (gpio.hasTouch()) return tokens.rowHeight;
-
   const ThemeMetrics& metrics = UITheme::getInstance().getMetrics();
   switch (rowType) {
     case UiListRowType::SingleLine:

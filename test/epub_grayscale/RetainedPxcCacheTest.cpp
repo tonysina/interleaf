@@ -57,147 +57,7 @@ class RetainedPxcCacheTest : public testing::Test {
   }
 };
 
-TEST_F(RetainedPxcCacheTest, AlternatingImagesAvoidPayloadReadsAndKeepPixelsAcrossOrientation) {
-  constexpr int width = 200;
-  constexpr int height = 120;
-  Storage.put("a.pxc", cache(width, height, 0));
-  Storage.put("b.pxc", cache(width, height, 1));
-  GfxRenderer renderer(800, 480);
-  renderer.orientation = GfxRenderer::LandscapeCounterClockwise;
-
-  render(renderer, "a.pxc", width, height);
-  const auto firstA = renderer.bw;
-  render(renderer, "b.pxc", width, height);
-  const auto firstB = renderer.bw;
-  const size_t aBytesBeforeHit = Storage.data("a.pxc").readBytes;
-  const size_t bBytesBeforeHit = Storage.data("b.pxc").readBytes;
-
-  render(renderer, "a.pxc", width, height);
-  EXPECT_EQ(renderer.bw, firstA);
-  EXPECT_EQ(Storage.data("a.pxc").readBytes - aBytesBeforeHit, 0u);
-  renderer.orientation = GfxRenderer::Portrait;
-  render(renderer, "b.pxc", width, height);
-  EXPECT_EQ(Storage.data("b.pxc").readBytes - bBytesBeforeHit, 0u);
-  EXPECT_EQ(retainedPxcCapacity, 2u * static_cast<size_t>((width + 3) / 4) * height);
-}
-
-TEST_F(RetainedPxcCacheTest, ThirdImageEvictsLruWithoutExceedingAggregateBudget) {
-  constexpr int width = 800;
-  constexpr int height = 320;
-  constexpr size_t payloadBytes = static_cast<size_t>(width / 4) * height;
-  Storage.put("a.pxc", cache(width, height, 0));
-  Storage.put("b.pxc", cache(width, height, 1));
-  Storage.put("c.pxc", cache(width, height, 2));
-  GfxRenderer renderer(800, 480);
-  renderer.orientation = GfxRenderer::LandscapeCounterClockwise;
-
-  render(renderer, "a.pxc", width, height);
-  render(renderer, "b.pxc", width, height);
-  render(renderer, "a.pxc", width, height);  // b is the LRU entry.
-  ASSERT_EQ(retainedPxcCapacity, 2u * payloadBytes);
-  ASSERT_EQ(fakeheap::external.attempts, 2u);
-
-  render(renderer, "c.pxc", width, height);
-  EXPECT_EQ(retainedPxcCapacity, 2u * payloadBytes);
-  EXPECT_LE(retainedPxcCapacity, MAX_RETAINED_PXC_BYTES);
-  EXPECT_EQ(fakeheap::external.attempts, 2u);
-
-  const size_t aBytesBeforeHit = Storage.data("a.pxc").readBytes;
-  const size_t bBytesBeforeMiss = Storage.data("b.pxc").readBytes;
-  render(renderer, "a.pxc", width, height);
-  render(renderer, "b.pxc", width, height);
-  EXPECT_EQ(Storage.data("a.pxc").readBytes - aBytesBeforeHit, 0u);
-  EXPECT_EQ(Storage.data("b.pxc").readBytes - bBytesBeforeMiss, payloadBytes + 4u);
-}
-
-TEST_F(RetainedPxcCacheTest, LargerImageWithinRemainingBudgetEvictsOnlyLru) {
-  Storage.put("a.pxc", cache(800, 160, 0));  // 32,000 bytes
-  Storage.put("b.pxc", cache(800, 160, 1));
-  Storage.put("c.pxc", cache(800, 200, 2));  // 40,000 bytes
-  GfxRenderer renderer(800, 480);
-  renderer.orientation = GfxRenderer::LandscapeCounterClockwise;
-
-  render(renderer, "a.pxc", 800, 160);
-  render(renderer, "b.pxc", 800, 160);
-  render(renderer, "a.pxc", 800, 160);  // b is the LRU entry.
-
-  render(renderer, "c.pxc", 800, 200);
-  EXPECT_EQ(retainedPxcCapacity, static_cast<size_t>(800 / 4) * (160 + 200));
-  EXPECT_EQ(fakeheap::external.attempts, 3u);
-
-  const size_t aBytesBeforeHit = Storage.data("a.pxc").readBytes;
-  render(renderer, "a.pxc", 800, 160);
-  EXPECT_EQ(Storage.data("a.pxc").readBytes - aBytesBeforeHit, 0u);
-}
-
-TEST_F(RetainedPxcCacheTest, LargerImageEvictsBothEntriesBeforeItsAllocation) {
-  Storage.put("small.pxc", cache(800, 160, 0));   // 32,000 bytes
-  Storage.put("medium.pxc", cache(800, 320, 1));  // 64,000 bytes
-  Storage.put("large.pxc", cache(800, 480, 2));   // 96,000 bytes
-  GfxRenderer renderer(800, 480);
-  renderer.orientation = GfxRenderer::LandscapeCounterClockwise;
-
-  render(renderer, "small.pxc", 800, 160);
-  render(renderer, "medium.pxc", 800, 320);
-  ASSERT_EQ(retainedPxcCapacity, static_cast<size_t>(800 / 4) * (160 + 320));
-
-  render(renderer, "large.pxc", 800, 480);
-  EXPECT_EQ(retainedPxcCapacity, static_cast<size_t>(800 / 4) * 480);
-  EXPECT_LE(retainedPxcCapacity, MAX_RETAINED_PXC_BYTES);
-  EXPECT_EQ(fakeheap::external.attempts, 3u);
-}
-
-TEST_F(RetainedPxcCacheTest, AllocationFailureStreamsWithoutDiscardingTheOtherRetainedImage) {
-  constexpr int width = 200;
-  constexpr int height = 120;
-  constexpr size_t payloadBytes = static_cast<size_t>((width + 3) / 4) * height;
-  Storage.put("a.pxc", cache(width, height, 0));
-  Storage.put("b.pxc", cache(width, height, 1));
-  GfxRenderer renderer(800, 480);
-  renderer.orientation = GfxRenderer::LandscapeCounterClockwise;
-
-  render(renderer, "a.pxc", width, height);
-  const auto expected = renderer.bw;
-  fakeheap::external.fail = 1;
-  render(renderer, "b.pxc", width, height);
-  EXPECT_EQ(retainedPxcCapacity, payloadBytes);
-
-  const size_t aBytesBeforeHit = Storage.data("a.pxc").readBytes;
-  render(renderer, "a.pxc", width, height);
-  EXPECT_EQ(renderer.bw, expected);
-  EXPECT_EQ(Storage.data("a.pxc").readBytes - aBytesBeforeHit, 0u);
-}
-
-TEST_F(RetainedPxcCacheTest, RetentionLeavesPsramForTheNextJpegDecoder) {
-  constexpr int width = 200;
-  constexpr int height = 120;
-  constexpr size_t payloadBytes = static_cast<size_t>((width + 3) / 4) * height;
-  GfxRenderer renderer(800, 480);
-  renderer.orientation = GfxRenderer::LandscapeCounterClockwise;
-  fakeheap::internal.free = MemoryBudget::IMAGE_DECODER_HEADROOM;
-  fakeheap::internal.largest = 0;
-
-  const size_t withoutJpeg = payloadBytes + MemoryBudget::EPUB_PSRAM_RESERVE;
-  fakeheap::external = {withoutJpeg, withoutJpeg, withoutJpeg};
-  Storage.put("image.pxc", cache(width, height));
-  render(renderer, "image.pxc", width, height);
-  EXPECT_EQ(retainedPxcCapacity, 0u);
-  EXPECT_EQ(fakeheap::external.attempts, 0u);
-
-  Storage.reset();
-  fakeheap::reset(true);
-  fakeheap::internal.free = MemoryBudget::IMAGE_DECODER_HEADROOM;
-  fakeheap::internal.largest = 0;
-  const size_t withJpeg = withoutJpeg + MemoryBudget::JPEG_DECODER_APPROX_BYTES;
-  fakeheap::external = {withJpeg, withJpeg, withJpeg};
-  Storage.put("image.pxc", cache(width, height));
-  render(renderer, "image.pxc", width, height);
-  EXPECT_EQ(retainedPxcCapacity, payloadBytes);
-  EXPECT_EQ(fakeheap::external.attempts, 1u);
-  EXPECT_TRUE(MemoryBudget::hasHeapForJpegDecoder("TEST", MemoryBudget::JPEG_DECODER_APPROX_BYTES, "image.jpg"));
-}
-
-TEST_F(RetainedPxcCacheTest, RegeneratingTheSamePathInvalidatesRetainedPixels) {
+TEST_F(RetainedPxcCacheTest, RegeneratingTheSamePathRendersNewPixels) {
   constexpr int width = 200;
   constexpr int height = 120;
   Storage.put("image_gray_v4.pxc", cache(width, height, 0));
@@ -277,7 +137,7 @@ HeapByteBuffer loadSource(void* context, const char*, size_t& size) {
   auto& state = *static_cast<SourceContext*>(context);
   ++state.loaded;
   if (state.fail) return {};
-  auto source = makePsramByteBufferNoThrow(8);
+  auto source = makeHeapByteBufferNoThrow(8);
   if (source) {
     memset(source.get(), 42, 8);
     size = 8;
@@ -285,23 +145,7 @@ HeapByteBuffer loadSource(void* context, const char*, size_t& size) {
   return source;
 }
 }  // namespace
-TEST_F(RetainedPxcCacheTest, MemoryImageSourceAvoidsTemporarySdFile) {
-  SourceContext context;
-  SourceDecoder decoder;
-  testDecoder = &decoder;
-  ImageBlock::setExtractor(&context, extractSource, nullptr, loadSource);
-  ImageBlock block("source.jpg", "chapter/image.jpg", 20, 20);
-  block.prepareCache(true);
-  EXPECT_EQ(context.extracted, 0);
-  GfxRenderer renderer;
-  block.render(renderer, 0, 0, true);
-  EXPECT_EQ(context.loaded, 1);
-  EXPECT_EQ(context.extracted, 0);
-  EXPECT_TRUE(decoder.memory);
-  EXPECT_FALSE(Storage.exists("source.jpg"));
-  EXPECT_TRUE(fakeheap::live.empty());
-}
-TEST_F(RetainedPxcCacheTest, MemoryImageFailureFallsBackToSdExtraction) {
+TEST_F(RetainedPxcCacheTest, PreparedImageDecodesFromItsExtractedFile) {
   SourceContext context;
   context.fail = true;
   SourceDecoder decoder;
@@ -310,8 +154,9 @@ TEST_F(RetainedPxcCacheTest, MemoryImageFailureFallsBackToSdExtraction) {
   ImageBlock block("source.png", "chapter/image.png", 20, 20);
   block.prepareCache(true);
   GfxRenderer renderer;
+  EXPECT_EQ(context.extracted, 1);
   block.render(renderer, 0, 0, true);
-  EXPECT_EQ(context.loaded, 1);
+  EXPECT_EQ(context.loaded, 0);
   EXPECT_EQ(context.extracted, 1);
   EXPECT_FALSE(decoder.memory);
   EXPECT_EQ(decoder.calls, 1);

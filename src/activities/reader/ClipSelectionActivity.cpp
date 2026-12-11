@@ -9,7 +9,6 @@
 
 #include <algorithm>
 
-#include "ClipSelectionPaging.h"
 #include "MappedInputManager.h"
 #include "ReaderRuling.h"
 #include "ReaderUtils.h"
@@ -22,7 +21,6 @@
 namespace {
 
 constexpr int CLIP_SELECTION_FALLBACK_FONT_ID = UI_12_FONT_ID;
-constexpr unsigned long TOUCH_CLIP_HOLD_MS = 500;
 
 bool hasEmSpace(const char* text) { return text[0] == '\xe2' && text[1] == '\x80' && text[2] == '\x83'; }
 
@@ -69,7 +67,6 @@ void ClipSelectionActivity::onEnter() {
   Activity::onEnter();
   // Clipping needs direct word selection even when touch is disabled for the
   // reader. onExit() restores the reader's configured touch state.
-  mappedInput.setReaderTouchscreenOverride(true);
   ignoreInitialConfirmRelease = mappedInput.isPressed(MappedInputManager::Button::Confirm);
   ignoreInitialPowerRelease = mappedInput.isPressed(MappedInputManager::Button::Power);
 
@@ -120,7 +117,6 @@ void ClipSelectionActivity::onEnter() {
 }
 
 void ClipSelectionActivity::onExit() {
-  mappedInput.setReaderTouchscreenOverride(false);
   section.currentPage = savedSectionPage;
   displayPage.reset();
   if (usingFallbackFont) {
@@ -218,9 +214,7 @@ void ClipSelectionActivity::loop() {
   }
 
   if (textBuildMemoryError) {
-    int x = 0, y = 0;
-    if (mappedInput.wasReleased(Button::Back) || mappedInput.wasReleased(Button::Confirm) ||
-        mappedInput.wasScreenTapped(x, y)) {
+    if (mappedInput.wasReleased(Button::Back) || mappedInput.wasReleased(Button::Confirm)) {
       textBuildMemoryError = false;
       requestUpdate();
     }
@@ -238,58 +232,6 @@ void ClipSelectionActivity::loop() {
     }
     requestUpdate();
   };
-
-  int touchX = 0;
-  int touchY = 0;
-  if (touchDragSelecting) {
-    if (mappedInput.isScreenTouchHeld(touchX, touchY)) {
-      touchDragHasMoved =
-          touchDragHasMoved || ClipSelectionPaging::hasDraggedFrom(touchDragStartX, touchDragStartY, touchX, touchY);
-      // Keep timing through a small capacitive-touch jitter margin around the
-      // selected final word, but reset when the finger genuinely drags away.
-      const bool keepPageEnd = touchDragPageEndIdx == cursorIdx && isWithinCurrentPageEndDwellSlop(touchX, touchY);
-      const bool touchedWord = !keepPageEnd && selectWordAtPoint(touchX, touchY);
-      // Releasing on the final word finishes there. Holding it for a moment
-      // is the explicit intent to continue the clipping onto the next page.
-      const int nextPageStart = ClipSelectionPaging::nextPageStartIndexForTouchDrag(
-          touchDragHasMoved, startMarkIdx, wordStore.words, readingOrder.data(), readingOrderSize, cursorIdx);
-      if (nextPageStart >= 0 && (touchedWord || isWithinCurrentPageEndDwellSlop(touchX, touchY))) {
-        const uint32_t now = static_cast<uint32_t>(millis());
-        if (touchDragPageEndIdx != cursorIdx) {
-          touchDragPageEndIdx = cursorIdx;
-          touchDragPageEndHeldSince = now;
-        } else if (ClipSelectionPaging::hasHeldPageEndLongEnough(now, touchDragPageEndHeldSince)) {
-          touchDragPageEndIdx = -1;
-          moveCursor(nextPageStart);
-        }
-      } else {
-        touchDragPageEndIdx = -1;
-      }
-      return;
-    }
-    if (mappedInput.wasScreenTouchReleased()) {
-      touchDragSelecting = false;
-      touchDragHasMoved = false;
-      touchDragPageEndIdx = -1;
-      confirmSelection();
-      return;
-    }
-  } else if (mappedInput.isScreenTouchLongPress(touchX, touchY, TOUCH_CLIP_HOLD_MS) &&
-             selectWordAtPoint(touchX, touchY)) {
-    if (startMarkIdx == -1) startMarkIdx = cursorIdx;
-    touchDragSelecting = true;
-    touchDragHasMoved = false;
-    touchDragStartX = touchX;
-    touchDragStartY = touchY;
-    touchDragPageEndIdx = -1;
-    requestUpdate();
-    return;
-  }
-
-  if (mappedInput.wasScreenTapped(touchX, touchY) && selectWordAtPoint(touchX, touchY)) {
-    confirmSelection();
-    return;
-  }
 
   buttonNavigator.onRelease({Button::Left}, [this, &moveCursor] {
     if (cursorIdx > 0) moveCursor(cursorIdx - 1);
@@ -331,30 +273,6 @@ void ClipSelectionActivity::loop() {
     setResult(std::move(result));
     finish();
   }
-}
-
-bool ClipSelectionActivity::selectWordAtPoint(const int x, const int y) {
-  for (size_t orderIdx = 0; orderIdx < readingOrderSize; orderIdx++) {
-    const WordRef& word = wordStore.words[readingOrder[orderIdx]];
-    if (word.pageIdx != currentDisplayPage || x < word.x || x >= word.x + word.w || y < word.y ||
-        y >= word.y + word.h) {
-      continue;
-    }
-    if (cursorIdx != static_cast<int>(orderIdx)) {
-      cursorIdx = static_cast<int>(orderIdx);
-      requestUpdate();
-    }
-    return true;
-  }
-  return false;
-}
-
-bool ClipSelectionActivity::isWithinCurrentPageEndDwellSlop(const int x, const int y) const {
-  if (cursorIdx < 0 || cursorIdx >= static_cast<int>(readingOrderSize)) return false;
-  const uint16_t wordIdx = readingOrder[cursorIdx];
-  if (wordIdx >= wordStore.words.size()) return false;
-  const WordRef& word = wordStore.words[wordIdx];
-  return word.pageIdx == currentDisplayPage && ClipSelectionPaging::isWithinPageEndDwellSlop(word, x, y);
 }
 
 uint16_t ClipSelectionActivity::tableSelectionForRange(const int from, const int to) const {
@@ -498,7 +416,7 @@ void ClipSelectionActivity::render(RenderLock&&) {
   const auto confirmLabel = startMarkIdx == -1 ? tr(STR_SELECT) : tr(STR_DONE);
   const auto labels =
       mappedInput.mapLabels(mappedInput.withBackArrow(tr(STR_BACK)), confirmLabel, tr(STR_DIR_LEFT), tr(STR_DIR_RIGHT));
-  if (!mappedInput.hasTouchHardware() && !pageUsesButtonHintBand(renderer)) {
+  if (!pageUsesButtonHintBand(renderer)) {
     GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
   }
 

@@ -24,7 +24,7 @@ struct DictPaths {
   std::string synDz() const { return folder + ".syn.dz"; }
 };
 
-// Plain-function-pointer callbacks for Dictionary::lookup.
+// Plain-function-pointer callbacks for the Dictionary lookup functions.
 // Zero overhead: no heap allocation, no vtable, no std::function bloat.
 struct DictLookupCallbacks {
   void* ctx = nullptr;
@@ -152,10 +152,6 @@ class Dictionary {
                                                bool* matchedStem, const DictLookupCallbacks& cbs);
   static bool prepareQuickIndexIn(const std::string& folderPath, const DictLookupCallbacks& cbs);
 
-  // Look up word in .idx (via .idx.oft if present). Returns definition or empty string.
-  static std::string lookup(const std::string& word, const DictLookupCallbacks& cbs = {},
-                            const char* cachePath = nullptr);
-
   // Resolve the displayable text field inside a StarDict .dict entry. Some
   // dictionaries store typed multi-field entries, so the raw .idx byte range can
   // include type bytes, null terminators, or binary resources that must not be
@@ -215,8 +211,6 @@ class Dictionary {
   // Read the word at ordinal `ordinal` in .idx.
   // folderPath is the dictionary base path (e.g. /dictionary/dict-en-en/dict-data).
   static DictLocation locateByOrdinal(const std::string& folderPath, uint32_t ordinal, const DictLookupCallbacks& cbs);
-
-  static std::string readDefinition(const std::string& path, uint32_t offset, uint32_t size);
 
   // Binary search .oft to find the page boundary bytes in src containing target.
   // On return, *startByte and *endByte delimit the 32-word page to scan linearly.

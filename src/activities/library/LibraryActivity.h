@@ -14,7 +14,6 @@
 #include "activities/Activity.h"
 #include "activities/home/FinishedBookCache.h"
 #include "components/OptionPopup.h"
-#include "components/SwipeDeleteRow.h"
 #include "util/ButtonNavigator.h"
 
 class LibraryActivity final : public Activity {
@@ -24,7 +23,6 @@ class LibraryActivity final : public Activity {
   void onExit() override;
   void loop() override;
   void render(RenderLock&&) override;
-  void onFrontlightPanelClosed() override;
   bool blocksGlobalInput() const override { return actionPopup.isActive(); }
 
 #ifdef SIMULATOR
@@ -54,14 +52,13 @@ class LibraryActivity final : public Activity {
 
  private:
   enum class Sort : uint8_t { DateAdded, Title, AuthorLast, AuthorFirst, RecentlyRead, Series, Genre };
-  // Touch header controls precede the book rows; button-only navigation visits the Sort row and the books.
+  // Control slots precede the book rows; navigation visits the Sort row and the books.
   static constexpr int CONTROL_COUNT = 5;
   // The Sort-by method control; button-only navigation reaches it as the row above the first book.
   static constexpr int SORT_CONTROL = 3;
   using UiApp = freeink::ui::FreeInkApp<32, 4>;
   freeink::ui::GfxRendererTarget uiTarget;
   UiApp app;
-  SwipeDeleteRow swipeDelete;
   ButtonNavigator buttonNavigator;
   freeink::ui::ListNav listNav;
   OptionPopup actionPopup;
@@ -69,7 +66,6 @@ class LibraryActivity final : public Activity {
   Sort sort = Sort::RecentlyRead;
   bool descending = true;
   int selection = CONTROL_COUNT;
-  bool showSelection = true;
   int topIndex = 0;
   int gridPageStart = 0;
   int loadedGridPageStart = -1;
@@ -94,11 +90,6 @@ class LibraryActivity final : public Activity {
   // These fields belong only to the input task, including during rendering.
   LibraryInputBuffer pendingInput;
   bool inputOverflow = false;
-  bool touchTracking = false;
-  int touchStartX = 0;
-  int touchStartY = 0;
-  int touchLastX = 0;
-  int touchLastY = 0;
   bool scanFailed = false;
   StrId scanFailureText = StrId::STR_LIBRARY_SCAN_FAILED;
   bool filterFailed = false;
@@ -146,9 +137,6 @@ class LibraryActivity final : public Activity {
   void resolveRecentBadgeWhileIdle();
 
   static void listScreen(UiApp::ScreenType& screen, void* user);
-  static void onDeleteEvent(const freeink::ui::ActionEvent& event, void* user);
-  static void onRowEvent(const freeink::ui::ActionEvent& event, void* user);
-  static void onControlEvent(const freeink::ui::ActionEvent& event, void* user);
   static void provideRow(void* user, uint16_t row, freeink::ui::ListItem& item);
   void buildListScreen(UiApp::ScreenType& screen);
   void buildGrid(UiApp::ScreenType& screen);
@@ -175,12 +163,11 @@ class LibraryActivity final : public Activity {
   bool hasActiveFilter() const;
   bool usesFilter() const { return pinnedFilter || hasActiveFilter(); }
   void latchInput();
-  void queueInput(LibraryInputBuffer::Type type, int x = -1, int y = -1);
+  void queueInput(LibraryInputBuffer::Type type);
   void handleInput(const LibraryInputBuffer::Event& input);
   void refreshIndexIfNeeded(bool showScanning = false);
   bool rebuildIndex(bool showScanning);
   void drawScanScreen(const char* message) const;
-  bool scanTouchEnabled() const;
   static bool scanCancelRequested(void* context);
   static void onScanProgress(void* context, const library::BuildProgress& progress);
   void readRecentBook(size_t historyRow, RecentBook& book) const;

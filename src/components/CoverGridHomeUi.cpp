@@ -26,7 +26,6 @@ void CoverGridHomeUi::begin(const std::vector<RecentBook>& recent, bool continui
   books = &recent;
   if (!recent.empty()) coverCache.begin();
   reset();
-  app.on(SELECT, &CoverGridHomeUi::onAction, this);
   app.setScreen(&CoverGridHomeUi::screenFn, this);
   refreshCoverPaths();
   progress = continuing && featuredProgress >= 0 ? static_cast<int>(featuredProgress + 0.5f) : -1;
@@ -69,24 +68,12 @@ void CoverGridHomeUi::noteThumbSize(size_t index, int slotWidth, int slotHeight)
   }
 }
 
-void CoverGridHomeUi::onAction(const fui::ActionEvent& event, void* user) {
-  auto& self = *static_cast<CoverGridHomeUi*>(user);
-  self.pending = event.value;
-  self.app.clearTapFlash();
-}
-
-int CoverGridHomeUi::selectedAction(const MappedInputManager& input) {
-  pending = -1;
-  fui::ActionEvent event{};
-  return routeTouch(input, event) ? pending : -1;
-}
-
 void CoverGridHomeUi::screenFn(UiScreen& screen, void* user) { static_cast<CoverGridHomeUi*>(user)->draw(screen); }
 
 void CoverGridHomeUi::draw(UiScreen& screen) {
   coverCache.prepare();
   const auto& theme = screen.theme();
-  const auto safe = UITheme::getInstance().getScreenSafeArea(renderer, !BoardConfig::hasTouch());
+  const auto safe = UITheme::getInstance().getScreenSafeArea(renderer, true);
   const auto panel = HalScreenCalibration::panelLayout();
   const auto corners = renderer.getViewableInsets().corners(static_cast<unsigned>(renderer.getOrientation()));
   // Corner clearance belongs to the header and bottom tabs, not the book rows between them.
@@ -97,12 +84,11 @@ void CoverGridHomeUi::draw(UiScreen& screen) {
                                                 left});
   const int16_t hInset = std::max<int16_t>(
       0, static_cast<int16_t>(UITheme::getInstance().getMetrics().headerSidePadding - COVER_CELL_INSET - left));
-  const int16_t topInset =
-      BoardConfig::hasTouch() ? static_cast<int16_t>(theme.spaceLg) : static_cast<int16_t>(theme.spaceSm + 4);
+  const int16_t topInset = static_cast<int16_t>(theme.spaceSm + 4);
   screen.insetContent(fui::Insets{topInset, hInset, theme.spaceSm, hInset});
   const bool landscape = renderer.getScreenWidth() > renderer.getScreenHeight();
   screen.takeTop(UITheme::getInstance().getMetrics().batteryBarHeight, theme.spaceSm);
-  const int16_t tabGap = BoardConfig::hasTouch() ? theme.spaceSm : static_cast<int16_t>(4);
+  const int16_t tabGap = static_cast<int16_t>(4);
   auto tabRect = screen.takeBottom(72, tabGap);
   const auto fitTabs = [&](const fui::Rect& rect) {
     const auto fitted = panel.tabs(rect.x, rect.y, rect.width, rect.height, safe.y + safe.height);
@@ -200,7 +186,7 @@ void CoverGridHomeUi::drawCurrent(UiScreen& screen, fui::Rect rect, const int co
     fui::bookCard(screen.frame(), rect, card);
   }
 
-  if (selected == 0 && !BoardConfig::hasTouch()) {
+  if (selected == 0) {
     const int16_t barHeight = card.coverSize.height;
     screen.target().fill(fui::Rect{static_cast<int16_t>(rect.x - 9),
                                    static_cast<int16_t>(rect.y + (rect.height - barHeight) / 2), 3, barHeight},

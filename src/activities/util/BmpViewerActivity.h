@@ -15,7 +15,6 @@ class BmpViewerActivity final : public Activity {
   void onExit() override;
   void loop() override;
   void render(RenderLock&&) override;
-  void onFrontlightPanelClosed() override;
 
  private:
   void requestImageRedraw();

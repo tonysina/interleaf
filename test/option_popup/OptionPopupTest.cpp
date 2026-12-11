@@ -35,55 +35,6 @@ TEST(OptionPopup, OnlyConfirmationsMoveWithAllFourButtons) {
   EXPECT_FALSE(popup.isActive());
 }
 
-class PopupTouchHarness {
- public:
-  explicit PopupTouchHarness(MappedInputManager& input) : input(input) {}
-
-  void touchPopup(OptionPopup& popup, const int optionY, const std::function<void()>& requestUpdate) {
-    input.injectTouchDown(400, optionY);
-    ASSERT_TRUE(popup.handleInput(input, requestUpdate));
-    input.injectTouchRelease(400, optionY);
-    ASSERT_TRUE(popup.handleInput(input, requestUpdate));
-  }
-
- private:
-  MappedInputManager& input;
-};
-
-TEST(OptionPopup, ConsecutiveTouchSelectionsDoNotLoseSecondRelease) {
-  GfxRenderer renderer;
-  HalGPIO gpio;
-  MappedInputManager input(gpio, renderer);
-  OptionPopup popup;
-  PopupTouchHarness touch(input);
-  int firstSelections = 0;
-  int secondSelections = 0;
-
-  const char* firstOptions[] = {"First"};
-  const char* secondOptions[] = {"Second"};
-  popup.show("First popup", firstOptions, 1, 0, [&](const int selectedIndex) {
-    EXPECT_EQ(selectedIndex, 0);
-    ++firstSelections;
-    // Quick Actions immediately reuses the popup for the next choice.
-    popup.show("Second popup", secondOptions, 1, 0, [&](const int nextIndex) {
-      EXPECT_EQ(nextIndex, 0);
-      ++secondSelections;
-    });
-  });
-
-  popup.render(renderer);
-  touch.touchPopup(popup, popup.simulatorOptionRect(0).y + 10, [] {});
-  EXPECT_EQ(firstSelections, 1);
-  EXPECT_EQ(secondSelections, 0);
-  ASSERT_TRUE(popup.isActive());
-
-  popup.render(renderer);
-  touch.touchPopup(popup, popup.simulatorOptionRect(0).y + 10, [] {});
-  EXPECT_EQ(firstSelections, 1);
-  EXPECT_EQ(secondSelections, 1);
-  EXPECT_FALSE(popup.isActive());
-}
-
 TEST(OptionPopup, MenuAndSortDecorationsDoNotLeakToNextPopup) {
   GfxRenderer renderer;
   OptionPopup popup;
@@ -167,38 +118,16 @@ TEST(OptionPopup, PowerConfirmSelectionSuppressesItsPowerRelease) {
   EXPECT_TRUE(input.wasReleased(MappedInputManager::Button::Power));
 }
 
-TEST(OptionPopup, DisabledTouchOptionDoesNotSelect) {
+TEST(OptionPopup, InertRowIgnoresConfirmAndResetsOnReuse) {
   GfxRenderer renderer;
   HalGPIO gpio;
   MappedInputManager input(gpio, renderer);
   OptionPopup popup;
-  PopupTouchHarness touch(input);
-  int selections = 0;
-
-  const char* options[] = {"Unavailable"};
-  popup.show("Sync & Transfer", options, 1, 0, [&](const int) { ++selections; });
-  popup.setDisabledOptions({true});
-
-  popup.render(renderer);
-  touch.touchPopup(popup, popup.simulatorOptionRect(0).y + 10, [] {});
-  EXPECT_EQ(selections, 0);
-  EXPECT_TRUE(popup.isActive());
-}
-
-TEST(OptionPopup, InertRowIgnoresTouchAndConfirmAndResetsOnReuse) {
-  GfxRenderer renderer;
-  HalGPIO gpio;
-  MappedInputManager input(gpio, renderer);
-  OptionPopup popup;
-  PopupTouchHarness touch(input);
   int selections = 0;
   const char* options[] = {"English: Built in"};
   popup.show("Packs", options, 1, 0, [&](int) { ++selections; });
   popup.setInertOptionIndex(0);
   popup.render(renderer);
-  touch.touchPopup(popup, popup.simulatorOptionRect(0).y + 10, [] {});
-  EXPECT_TRUE(popup.isActive());
-  EXPECT_EQ(selections, 0);
   input.injectPowerConfirmPress();
   popup.handleInput(input, [] {});
   EXPECT_TRUE(popup.isActive());
@@ -207,12 +136,13 @@ TEST(OptionPopup, InertRowIgnoresTouchAndConfirmAndResetsOnReuse) {
   input.advanceInputFrame();
   popup.show("Other", options, 1, 0, [&](int) { ++selections; });
   popup.render(renderer);
-  touch.touchPopup(popup, popup.simulatorOptionRect(0).y + 10, [] {});
+  input.injectPowerConfirmPress();
+  popup.handleInput(input, [] {});
   EXPECT_EQ(selections, 1);
   EXPECT_FALSE(popup.isActive());
 }
 
-TEST(OptionPopup, InertTouchPreservesAnotherRowsHighlightAndConfirmAction) {
+TEST(OptionPopup, InertRowKeepsAnotherRowsHighlightAndConfirmAction) {
   GfxRenderer renderer;
   HalGPIO gpio;
   MappedInputManager input(gpio, renderer);
@@ -223,37 +153,11 @@ TEST(OptionPopup, InertTouchPreservesAnotherRowsHighlightAndConfirmAction) {
   popup.setInertOptionIndex(0);
   popup.render(renderer);
   EXPECT_FALSE(popup.simulatorOptionDisabled(0));
-  const auto row = popup.simulatorOptionRect(0);
-  input.injectTouchDown(row.x + row.width / 2, row.y + row.height / 2);
-  popup.handleInput(input, [] {});
-  input.injectTouchRelease(row.x + row.width / 2, row.y + row.height / 2);
-  popup.handleInput(input, [] {});
-  popup.render(renderer);
   EXPECT_EQ(GUI.getLastSelectedIndex(), 1);
   EXPECT_EQ(selected, -1);
   input.injectPowerConfirmPress();
   popup.handleInput(input, [] {});
   EXPECT_EQ(selected, 1);
-}
-
-TEST(OptionPopup, OutsideTouchDismissesWhenEnabled) {
-  GfxRenderer renderer;
-  HalGPIO gpio;
-  MappedInputManager input(gpio, renderer);
-  OptionPopup popup;
-
-  const char* options[] = {"Action"};
-  popup.show("Image actions", options, 1, 0, [](const int) {});
-  popup.setDismissOnOutsideTouchDown(true);
-
-  input.injectTouchDown(0, 0);
-  EXPECT_TRUE(popup.handleInput(input, [] {}));
-  EXPECT_FALSE(popup.isActive());
-
-  input.injectTouchRelease(0, 0);
-  int touchX = 0;
-  int touchY = 0;
-  EXPECT_FALSE(input.wasScreenTapped(touchX, touchY));
 }
 
 TEST(OptionPopup, ButtonNavigationSkipsDisabledOptions) {
@@ -274,94 +178,14 @@ TEST(OptionPopup, ButtonNavigationSkipsDisabledOptions) {
   EXPECT_EQ(selectedIndex, 2);
 }
 
-TEST(OptionPopup, SwipeMovesByAVisiblePage) {
+TEST(OptionPopup, CalibratedRowsStayVisible) {
   GfxRenderer renderer;
-  HalGPIO gpio;
-  MappedInputManager input(gpio, renderer);
-  OptionPopup popup;
-  PopupTouchHarness touch(input);
-  int selectedIndex = -1;
-
-  std::vector<std::string> options;
-  for (int i = 0; i < 25; ++i) options.push_back(std::to_string(i));
-  popup.show("Long popup", options, 0, [&](const int index) { selectedIndex = index; });
-
-  input.injectSwipe(MappedInputManager::SwipeDir::Up);
-  EXPECT_TRUE(popup.handleInput(input, [] {}));
-  popup.render(renderer);
-  EXPECT_EQ(GUI.getLastFirstOptionIndex(), 10);
-  touch.touchPopup(popup, 80, [] {});
-  EXPECT_EQ(selectedIndex, 10);
-
-  popup.show("Long popup", options, 24, [&](const int index) { selectedIndex = index; });
-  input.injectSwipe(MappedInputManager::SwipeDir::Down);
-  EXPECT_TRUE(popup.handleInput(input, [] {}));
-  popup.render(renderer);
-  EXPECT_EQ(GUI.getLastFirstOptionIndex(), 5);
-  touch.touchPopup(popup, 80, [] {});
-  EXPECT_EQ(selectedIndex, 5);
-}
-
-TEST(OptionPopup, SwipeDoesNotHighlightTheTouchDownOption) {
-  GfxRenderer renderer;
-  HalGPIO gpio;
-  MappedInputManager input(gpio, renderer);
-  OptionPopup popup;
-
-  std::vector<std::string> options;
-  for (int i = 0; i < 25; ++i) options.push_back(std::to_string(i));
-  popup.show("Long popup", options, 0, [](const int) {});
-
-  // The second visible row is a tentative touch target. Do not redraw it as
-  // selected until the contact completes as a tap rather than a swipe.
-  input.injectTouchDown(400, 116);
-  EXPECT_TRUE(popup.handleInput(input, [] {}));
-  popup.render(renderer);
-  EXPECT_EQ(GUI.getLastSelectedIndex(), 0);
-
-  input.injectSwipe(MappedInputManager::SwipeDir::Up);
-  EXPECT_TRUE(popup.handleInput(input, [] {}));
-  popup.render(renderer);
-  EXPECT_EQ(GUI.getLastSelectedIndex(), 0);
-  EXPECT_EQ(GUI.getLastFirstOptionIndex(), 10);
-}
-
-TEST(OptionPopup, SwipeKeepsDisabledDestinationUnselectableWithoutWrapping) {
-  GfxRenderer renderer;
-  HalGPIO gpio;
-  MappedInputManager input(gpio, renderer);
-  OptionPopup popup;
-  PopupTouchHarness touch(input);
-  int selectedIndex = -1;
-
-  std::vector<std::string> options;
-  for (int i = 0; i < 25; ++i) options.push_back(std::to_string(i));
-  popup.show("Long popup", options, 0, [&](const int index) { selectedIndex = index; });
-  std::vector<bool> disabled(25, false);
-  disabled[10] = true;
-  popup.setDisabledOptions(std::move(disabled));
-
-  input.injectSwipe(MappedInputManager::SwipeDir::Up);
-  EXPECT_TRUE(popup.handleInput(input, [] {}));
-  touch.touchPopup(popup, 80, [] {});
-  EXPECT_EQ(selectedIndex, -1);
-  EXPECT_TRUE(popup.isActive());
-
-  touch.touchPopup(popup, 116, [] {});
-  EXPECT_EQ(selectedIndex, 11);
-}
-
-TEST(OptionPopup, CalibratedRowsStayVisibleAndReceiveTheirOwnTouches) {
-  GfxRenderer renderer;
-  HalGPIO gpio;
-  MappedInputManager input(gpio, renderer);
   const std::array<int, 4> cases[] = {{9, 3, 3, 3}, {0, 0, 0, 0}, {32, 32, 32, 32}, {21, 7, 32, 13}};
   for (const auto& edges : cases) {
     renderer.insets = edges;
     OptionPopup popup;
-    int selected = -1;
     const char* options[] = {"One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight"};
-    popup.show("Calibration options", options, 8, 0, [&](int index) { selected = index; });
+    popup.show("Calibration options", options, 8, 0, [](int) {});
     popup.render(renderer);
     const auto safe = UITheme::getInstance().getScreenSafeArea(renderer, true, false);
     for (int i = 0; i < 8; ++i) {
@@ -371,15 +195,6 @@ TEST(OptionPopup, CalibratedRowsStayVisibleAndReceiveTheirOwnTouches) {
       EXPECT_LE(row.x + row.width, safe.x + safe.width);
       EXPECT_LE(row.y + row.height, safe.y + safe.height);
     }
-    const auto row = popup.simulatorOptionRect(7);
-    const int x = row.x + row.width / 2;
-    const int y = row.y + row.height / 2;
-    input.injectTouchDown(x, y);
-    popup.handleInput(input, [] {});
-    input.injectTouchRelease(x, y);
-    popup.handleInput(input, [] {});
-    EXPECT_EQ(selected, 7);
-    input.advanceInputFrame();
   }
 }
 

@@ -359,9 +359,9 @@ struct ReaderDrawerState {
   int16_t pendingFontIndex = -1;
 };
 
-inline ReaderDrawerState initialReaderDrawerState(const bool hasTouchHardware) {
+inline ReaderDrawerState initialReaderDrawerState() {
   ReaderDrawerState state;
-  state.tab = hasTouchHardware ? ReaderDrawerTab::Font : ReaderDrawerTab::More;
+  state.tab = ReaderDrawerTab::More;
   return state;
 }
 

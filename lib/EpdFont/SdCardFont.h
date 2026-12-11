@@ -64,7 +64,7 @@ class SdCardFont {
   // A nonzero internal-RAM ceiling is for optional content sizes: includes this object,
   // compact/shared interval and ligature residency, and one reusable bitmap sized
   // to the largest glyph (at most 4KB), plus a 3KB glyph-metrics cache.
-  // A lazy bitmap cache uses spare bytes inside this ceiling on C3, or PSRAM on S3.
+  // A lazy bitmap cache uses spare bytes inside this ceiling.
   // Optional reserves are checked after inspecting glyphs, before allocating tables/scratch.
   // The font object already exists; its size is excluded from the remaining allocation.
   bool load(const char* path, size_t residentLimit = 0, size_t freeHeapReserve = 0, size_t maxAllocHeapReserve = 0);
@@ -371,8 +371,8 @@ class SdCardFont {
   static constexpr size_t CONTENT_METRICS_CACHE_BYTES = CONTENT_METRICS_CACHE_SIZE * sizeof(ContentMetricsEntry);
   std::unique_ptr<ContentMetricsEntry[]> contentMetrics_;
   // Packed FIFO storage reuses metric keys, with no per-glyph allocations.
-  // PSRAM keeps its 64KB cap; C3 uses at most 8KB of the remaining resident
-  // ceiling. Both retain the single-bitmap fallback when the cache cannot fit.
+  // Uses at most 8KB of the remaining resident ceiling and keeps the
+  // single-bitmap fallback when the cache cannot fit.
   static constexpr uint16_t CONTENT_BITMAP_SLOT_MAX = 512;
   HeapByteBuffer contentBitmaps_;
   uint32_t contentBitmapCapacity_ = 0;

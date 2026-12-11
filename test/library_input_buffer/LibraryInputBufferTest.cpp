@@ -21,26 +21,23 @@ TEST(LibraryInputBufferTest, NavigationStaysBeforeSelect) {
   EXPECT_FALSE(buffer.pop(event));
 }
 
-TEST(LibraryInputBufferTest, FullQueueAndWrappedReuseKeepTouchEdgesInOrder) {
+TEST(LibraryInputBufferTest, FullQueueAndWrappedReuseKeepEventsInOrder) {
   LibraryInputBuffer buffer;
-  for (size_t i = 0; i < buffer.CAPACITY; ++i)
-    ASSERT_TRUE(buffer.push({Type::TouchPress, static_cast<int16_t>(i), 42}));
+  for (size_t i = 0; i < buffer.CAPACITY; ++i) ASSERT_TRUE(buffer.push({i % 2 ? Type::Next : Type::Previous}));
   EXPECT_FALSE(buffer.push({Type::ConfirmRelease}));
   LibraryInputBuffer::Event event;
   for (int i = 0; i < 12; ++i) {
     ASSERT_TRUE(buffer.pop(event));
-    EXPECT_EQ(event.x, i);
+    EXPECT_EQ(event.type, i % 2 ? Type::Next : Type::Previous);
   }
-  for (int i = 0; i < 12; ++i) ASSERT_TRUE(buffer.push({Type::TouchRelease, -1, -1}));
+  for (int i = 0; i < 12; ++i) ASSERT_TRUE(buffer.push({Type::BackRelease}));
   for (size_t i = 12; i < buffer.CAPACITY; ++i) {
     ASSERT_TRUE(buffer.pop(event));
-    EXPECT_EQ(event.x, i);
-    EXPECT_EQ(event.y, 42);
+    EXPECT_EQ(event.type, i % 2 ? Type::Next : Type::Previous);
   }
   for (int i = 0; i < 12; ++i) {
     ASSERT_TRUE(buffer.pop(event));
-    EXPECT_EQ(event.type, Type::TouchRelease);
-    EXPECT_EQ(event.x, -1);
+    EXPECT_EQ(event.type, Type::BackRelease);
   }
   EXPECT_FALSE(buffer.pop(event));
 }
@@ -48,7 +45,7 @@ TEST(LibraryInputBufferTest, FullQueueAndWrappedReuseKeepTouchEdgesInOrder) {
 TEST(LibraryInputBufferTest, ClearingOnNavigationDropsOldScreenEvents) {
   LibraryInputBuffer buffer;
   ASSERT_TRUE(buffer.push({Type::ConfirmRelease}));
-  ASSERT_TRUE(buffer.push({Type::TouchRelease, 20, 300}));
+  ASSERT_TRUE(buffer.push({Type::Next}));
   buffer.clear();
   LibraryInputBuffer::Event event;
   EXPECT_FALSE(buffer.pop(event));

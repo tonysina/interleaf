@@ -75,7 +75,6 @@ void ChargingBookPreparation::scan(GfxRenderer& renderer, SleepActivity* sleep) 
     LOG_ERR("CHG", "Cannot allocate folder walker");
     return;
   }
-  HeapByteBuffer frame;
   const auto orientation = renderer.getOrientation();
   SectionBuildOptions options{};
   options.shouldCancel = [](void* ctx) { return static_cast<ChargingBookPreparation*>(ctx)->cancel.load(); };
@@ -100,14 +99,7 @@ void ChargingBookPreparation::scan(GfxRenderer& renderer, SleepActivity* sleep) 
     if (sleep && !snapshotSaved) {
       // Chapter layout borrows the actual framebuffer. Preserve the outgoing
       // screen for Quick Resume and Page Overlay without using the C3 heap.
-#ifndef SIMULATOR
-      if (MemoryBudget::canAllocatePsram(renderer.getBufferSize())) {
-        frame = makePsramByteBufferNoThrow(renderer.getBufferSize());
-      }
-#endif
-      if (frame) {
-        memcpy(frame.get(), renderer.getFrameBuffer(), renderer.getBufferSize());
-      } else if (!saveFrameSnapshot(renderer)) {
+      if (!saveFrameSnapshot(renderer)) {
         return;
       }
       snapshotSaved = true;
@@ -130,9 +122,7 @@ void ChargingBookPreparation::scan(GfxRenderer& renderer, SleepActivity* sleep) 
   }
   renderer.setOrientation(orientation);
   if (!snapshotSaved) return;
-  if (frame) {
-    memcpy(renderer.getFrameBuffer(), frame.get(), renderer.getBufferSize());
-  } else if (!restoreFrameSnapshot(renderer)) {
+  if (!restoreFrameSnapshot(renderer)) {
     sleep->discardSavedBackground();
   }
 }

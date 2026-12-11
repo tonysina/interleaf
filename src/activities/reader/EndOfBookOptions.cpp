@@ -50,7 +50,6 @@ void EndOfBookOptions::loadOnce(const std::string& currentBookPath) {
 
     // One-time app setup on the render task, before the first render/route.
     applySharedUiTheme(app, uiTarget);
-    app.on(ACTION_ROW, &EndOfBookOptions::onRowEvent, this);
     app.setScreen(&EndOfBookOptions::listScreen, this);
   }
   // Release-publish so the main task, which gates all access on isLoaded, never
@@ -69,38 +68,7 @@ std::string EndOfBookOptions::fullPath(const size_t index) const {
   return folder == "/" ? "/" + names[index] : folder + "/" + names[index];
 }
 
-void EndOfBookOptions::onRowEvent(const fui::ActionEvent& event, void* user) {
-  auto* self = static_cast<EndOfBookOptions*>(user);
-  if (event.value < 0 || event.value > static_cast<int16_t>(self->names.size())) return;
-  self->selector.store(event.value, std::memory_order_relaxed);
-  // The tapped row leaves this screen (open book or home); a lingering flash
-  // would gray an unrelated element on the next render.
-  self->app.clearTapFlash();
-}
-
 EndOfBookOptions::Action EndOfBookOptions::handleMenuInput(const MappedInputManager& input, std::string* openPath) {
-  // Touch goes through the FreeInkApp: render() registered the row hit rects;
-  // route the snapshot and consume the dispatched row from the returned event.
-  if (uiReady.load(std::memory_order_acquire)) {
-    const fui::InputSnapshot snap = touchSnapshotFrom(input);
-    if (snap.touchPressed || snap.touchReleased) {
-      const auto event = app.route(snap);
-      if (event.action == ACTION_ROW && event.value >= 0 && event.value <= static_cast<int16_t>(names.size())) {
-        const auto tappedRow = static_cast<size_t>(event.value);
-        if (tappedRow < names.size()) {
-          if (openPath) {
-            *openPath = fullPath(tappedRow);
-          }
-          return Action::OpenBook;
-        }
-        return Action::GoHome;  // "Home" row tapped
-      }
-      if (app.invalidated()) {
-        return Action::Redraw;
-      }
-    }
-  }
-
   const int selectedIndex = selector.load(std::memory_order_relaxed);
   if (input.wasReleased(MappedInputManager::Button::Confirm)) {
     if (selectedIndex < static_cast<int>(names.size())) {
@@ -187,9 +155,7 @@ void EndOfBookOptions::render(GfxRenderer& renderer, const MappedInputManager& i
   // The list renders through the FreeInkApp so its rows register touch hit rects. The
   // orientation can have changed since construction (reader menu rotate), so re-derive
   // the device context before laying out.
-  uiReady.store(false, std::memory_order_release);
   renderUiApp(app, uiTarget);
-  uiReady.store(true, std::memory_order_release);
 
   const auto labels = input.mapLabels(input.withBackArrow(tr(STR_BACK)), tr(STR_OPEN), nullptr, nullptr);
   GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);

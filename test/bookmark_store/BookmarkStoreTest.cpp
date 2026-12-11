@@ -399,6 +399,32 @@ void removesSyncLedgerOnlyAfterExplicitBookDelete() {
   BookmarkStore::deleteForFilePath(BOOK, "epub");
   assert(!Storage.files.contains(source) && !Storage.files.contains(source + ".bak"));
 }
+
+void adjacentPagesNeverShareABookmark() {
+  reset();
+  assert(load());
+  // N=6: 5/6f < 4/6f + 1/6f in float32, so a float range for page 4 used to cover page 5.
+  assert(BOOKMARKS.addBookmark(0, 5.0f / 6.0f, 6, "Page 5") == BookmarkStore::AddResult::Added);
+  assert(!BOOKMARKS.hasBookmarkForPage(0, 4.0f / 6.0f, 6));
+  assert(BOOKMARKS.hasBookmarkForPage(0, 5.0f / 6.0f, 6));
+  BOOKMARKS.removeBookmarkForPage(0, 4.0f / 6.0f, 6);
+  assert(BOOKMARKS.getBookmarks().size() == 1);
+  assert(BOOKMARKS.addBookmark(0, 4.0f / 6.0f, 6, "Page 4") == BookmarkStore::AddResult::Added);
+  assert(BOOKMARKS.getBookmarks().size() == 2);
+  BOOKMARKS.removeBookmarkForPage(0, 4.0f / 6.0f, 6);
+  assert(BOOKMARKS.getBookmarks().size() == 1 && BOOKMARKS.getBookmarks()[0].progress == 5.0f / 6.0f);
+
+  for (int n = 1; n <= 600; ++n) {
+    for (int page = 0; page + 1 < n; ++page) {
+      BOOKMARKS.clearAll();
+      Bookmark next{};
+      next.progress = static_cast<float>(page + 1) / static_cast<float>(n);
+      assert(BOOKMARKS.applySyncedBookmark(next));
+      assert(!BOOKMARKS.hasBookmarkForPage(0, static_cast<float>(page) / static_cast<float>(n), n));
+      assert(BOOKMARKS.hasBookmarkForPage(0, next.progress, n));
+    }
+  }
+}
 }  // namespace
 int main() {
   largeLoadFailureAndRetry();
@@ -413,6 +439,7 @@ int main() {
   renamePreservesEmptySyncSnapshotAndLedger();
   neverMergesIndependentSyncLedgers();
   removesSyncLedgerOnlyAfterExplicitBookDelete();
+  adjacentPagesNeverShareABookmark();
   reset();
   std::puts(
       "PASS: bookmark loading, legacy versions/merges, short reads, retry and migration survive allocation failure "

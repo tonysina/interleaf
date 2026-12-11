@@ -2,6 +2,7 @@
 
 #include <ArduinoJson.h>
 #include <Epub.h>
+#include <strings.h>
 
 #include <cmath>
 #include <cstdlib>
@@ -188,6 +189,7 @@ KOReaderSyncClient::Error readProgressResponse(const std::string& url, JsonDocum
                                                void* context = nullptr) {
   using Client = KOReaderSyncClient;
   if (shouldAbort && shouldAbort(context)) return Client::NETWORK_ERROR;
+  if (Client::refusesUnverifiedTls()) return Client::NETWORK_ERROR;
   if (filter.overflowed() || insufficientHeap()) return Client::LOW_MEMORY;
   if (!Storage.exists("/.crosspoint") && !Storage.mkdir("/.crosspoint")) {
     LOG_ERR("KOSync", "Cannot create response directory");
@@ -342,6 +344,7 @@ KOReaderSyncClient::Error KOReaderSyncClient::authenticate() {
 
   const std::string url = KOREADER_STORE.getBaseUrl() + "/users/auth";
   LOG_DBG("KOSync", "Authenticating: %s (heap: %u)", url.c_str(), (unsigned)ESP.getFreeHeap());
+  if (refusesUnverifiedTls()) return request.finish(NETWORK_ERROR);
   if (insufficientHeap()) return request.finish(LOW_MEMORY);
 
 #ifdef SIMULATOR
@@ -464,6 +467,7 @@ KOReaderSyncClient::Error KOReaderSyncClient::createUser() {
 
   const std::string url = KOREADER_STORE.getBaseUrl() + "/users/create";
   LOG_DBG("KOSync", "Creating account: %s (heap: %u)", url.c_str(), (unsigned)ESP.getFreeHeap());
+  if (refusesUnverifiedTls()) return request.finish(NETWORK_ERROR);
   if (insufficientHeap()) return request.finish(LOW_MEMORY);
 
   JsonDocument doc;
@@ -508,6 +512,7 @@ KOReaderSyncClient::Error KOReaderSyncClient::getProgress(const std::string& doc
   const std::string url =
       KOREADER_STORE.getBaseUrl() + "/syncs/progress/" + documentHash + "?position_kinds=locator,percentage";
   LOG_DBG("KOSync", "Getting progress: %s (heap: %u)", url.c_str(), (unsigned)ESP.getFreeHeap());
+  if (refusesUnverifiedTls()) return request.finish(NETWORK_ERROR);
   if (insufficientHeap()) return request.finish(LOW_MEMORY);
 
   JsonDocument filter;
@@ -697,6 +702,7 @@ KOReaderSyncClient::Error KOReaderSyncClient::updateProgress(const KOReaderProgr
 
   const std::string url = KOREADER_STORE.getBaseUrl() + "/syncs/progress";
   LOG_DBG("KOSync", "Updating progress: %s (heap: %u)", url.c_str(), (unsigned)ESP.getFreeHeap());
+  if (refusesUnverifiedTls()) return request.finish(NETWORK_ERROR);
   if (insufficientHeap()) return request.finish(LOW_MEMORY);
 
   std::string body;
@@ -717,6 +723,7 @@ KOReaderSyncClient::Error KOReaderSyncClient::updateProgressBatch(std::vector<KO
   lastTransportError = 0;
   if (!KOREADER_STORE.hasCredentials()) return request.finish(NO_CREDENTIALS);
   if (items.empty()) return request.finish(OK);
+  if (refusesUnverifiedTls()) return request.finish(NETWORK_ERROR);
   const std::string url = KOREADER_STORE.getBaseUrl() + "/api/v1/progress/batch";
   // Serialize, then release the items and the JSON tree before the TLS
   // connection allocates its buffers: only the body is alive during the request.
@@ -832,6 +839,12 @@ KOReaderSyncClient::Error KOReaderSyncClient::getProgressChanges(const uint32_t 
     LOG_INF("KOSync", "Retrying progress feed at cursor %lu with limit %u", static_cast<unsigned long>(since),
             static_cast<unsigned>(pageLimit));
   }
+}
+
+bool KOReaderSyncClient::refusesUnverifiedTls() {
+  if (strncasecmp(KOREADER_STORE.getBaseUrl().c_str(), "https://", 8) != 0) return false;
+  LOG_ERR("KOSync", "Refusing credentials over unverified https; use an http server on a trusted LAN");
+  return true;
 }
 
 bool KOReaderSyncClient::readerId(char* out, const size_t capacity) {

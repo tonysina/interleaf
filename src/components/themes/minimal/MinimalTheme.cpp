@@ -23,7 +23,6 @@
 #include "activities/reader/BookReadingStats.h"
 #include "activities/reader/GlobalReadingStats.h"
 #include "activities/reader/ReadingStatsUtils.h"
-#include "components/TouchRegistry.h"
 #include "components/UIScale.h"
 #include "components/UITheme.h"
 #include "components/UIThemeTokens.h"
@@ -524,7 +523,6 @@ void MinimalTheme::drawCompactFileBrowserList(const GfxRenderer& renderer, Rect 
     const int rowHeight = rowHeightFor(i);
     const bool folderRow = isFolderRow(i);
     const bool selectedRow = showSelection && i == selectedIndex;
-    TouchRegistry::getInstance().add(Rect{rect.x, itemY, contentWidth, rowHeight}, i, TouchRegistry::Item);
 
     std::string valueText = rowValue(i);
     if (!valueText.empty()) {
@@ -586,11 +584,6 @@ Rect MinimalTheme::buttonMenuPanelRect(const GfxRenderer& renderer, const int bu
 
 void MinimalTheme::drawButtonHints(GfxRenderer& renderer, const char* btn1, const char* btn2, const char* btn3,
                                    const char* btn4, const bool allowInvertedText) const {
-  if (gpio.hasTouch()) {
-    homeButtonHintSelection = -1;
-    return;
-  }
-
   const GfxRenderer::Orientation origOrientation = renderer.getOrientation();
   const bool invertText = allowInvertedText && origOrientation == GfxRenderer::Orientation::PortraitInverted;
   renderer.setOrientation(GfxRenderer::Orientation::Portrait);
@@ -622,7 +615,6 @@ void MinimalTheme::drawButtonHints(GfxRenderer& renderer, const char* btn1, cons
     const int x = boxes.x[i];
     const int width = boxes.width[i];
     if (labels[i][0] != '\0') {
-      TouchRegistry::getInstance().add(Rect{x, pageHeight - buttonY, width, buttonHeight}, i, TouchRegistry::Button);
       const Color background = i == selectedIndex ? Color::LightGray : Color::White;
       renderer.fillRoundedRect(x, pageHeight - buttonY, width, buttonHeight, kButtonCornerRadius, background);
       renderer.drawRoundedRect(x, pageHeight - buttonY, width, buttonHeight, 1, kButtonCornerRadius, true, true, false,
@@ -710,7 +702,6 @@ void MinimalTheme::drawRecentBookCover(GfxRenderer& renderer, Rect rect, const s
     coverBufferStored = storeCoverBuffer();
     coverRendered = coverBufferStored;
   }
-  TouchRegistry::getInstance().add(coverRect, 0, TouchRegistry::Cover);
 
   drawProgressBlock(renderer, coverRect, stats, progressPercent, false);
 }
@@ -765,7 +756,6 @@ void MinimalTheme::drawButtonMenu(GfxRenderer& renderer, Rect rect, int buttonCo
   const int first = std::max(0, selectedIndex) / pageItems * pageItems;
   for (int i = first; i < std::min(buttonCount, first + pageItems); ++i) {
     const int rowY = panelY + 1 + (i - first) * kMenuRowHeight;
-    TouchRegistry::getInstance().add(Rect{panelX, rowY, panelW, kMenuRowHeight}, i, TouchRegistry::Item);
     if (i == selectedIndex) {
       const int triangleX = panelX + kMenuSelectionTriangleInset;
       const int triangleCenterY = rowY + kMenuRowHeight / 2;

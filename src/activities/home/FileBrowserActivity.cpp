@@ -41,7 +41,6 @@
 #include "components/icons/listIcons.h"
 #include "components/themes/minimal/MinimalTheme.h"
 #include "fontIds.h"
-#include "sync/BookSyncFile.h"
 #include "sync/SyncIds.h"
 #include "sync/SyncPending.h"
 #include "util/BookMoveUtils.h"
@@ -54,9 +53,6 @@ constexpr unsigned long COMPLETED_FEEDBACK_MS = 1000;
 constexpr int ROOT_HINT_GAP = 20;
 constexpr size_t NAME_BUFFER_SIZE = 500;
 constexpr fui::ActionId ACTION_ROW = 1;
-constexpr fui::ActionId ACTION_DELETE = 4;
-constexpr fui::ActionId ACTION_SETTINGS = 2;
-constexpr fui::ActionId ACTION_SELECT_DIRECTORY = 3;
 constexpr size_t INDEX_THRESHOLD = 200;
 constexpr size_t MAX_VIRTUAL_LIST_ENTRIES = static_cast<size_t>(std::numeric_limits<int16_t>::max());
 constexpr uint32_t FILE_BROWSER_APPEND_MIN_FREE_AFTER_ALLOC = 48U * 1024U;
@@ -278,14 +274,7 @@ bool FileBrowserActivity::isFinishedBook(const std::string& entry, const std::st
   return finished;
 }
 
-void FileBrowserActivity::onFrontlightPanelClosed() {
-  // The panel's Reading Stats page can set or clear a book's finished date.
-  markFinishedRowsStale();
-  requestUpdate();
-}
-
 void FileBrowserActivity::loadFilesLocked() {
-  swipeDelete.close();
   markFinishedRowsStale();
   usingIndex = false;
   clearIndexNameCache();
@@ -334,9 +323,7 @@ void FileBrowserActivity::loadFilesLocked() {
   FsHelpers::sortFileList(files);
 }
 
-bool FileBrowserActivity::hasDirectorySelectRow() const {
-  return mode == Mode::PickDirectory && !mappedInput.hasTouchHardware();
-}
+bool FileBrowserActivity::hasDirectorySelectRow() const { return mode == Mode::PickDirectory; }
 
 size_t FileBrowserActivity::entryCount() const {
   return (usingIndex && fileIndex ? fileIndex->totalCount() : files.size()) + hasDirectorySelectRow();
@@ -381,14 +368,6 @@ PendingOverlayResume FileBrowserActivity::syncReturnResume() const {
   resume.selectedIndex = static_cast<int32_t>(selectorIndex);
   resume.scrollPosition = topIndex;
   return resume;
-}
-
-bool FileBrowserActivity::handleFrontlightPanelResult(const FrontlightPanelResult& result) {
-  if (mode == Mode::Books && result.action == FrontlightPanelAction::SyncProgress && KOREADER_STORE.hasCredentials() &&
-      FsHelpers::hasEpubExtension(result.bookPath) && Storage.exists(result.bookPath.c_str())) {
-    APP_STATE.setPendingOverlayResume(syncReturnResume());
-  }
-  return Activity::handleFrontlightPanelResult(result);
 }
 
 void FileBrowserActivity::onEnter() {
@@ -443,7 +422,6 @@ void FileBrowserActivity::onEnter() {
     loadFiles();
   }
 
-  uiReady = false;
   visibleRows = 1;
   topIndex = followListSelection(static_cast<int>(selectorIndex), 0, visibleRows, static_cast<int>(entryCount()));
   if (restoreSyncReturn && resume.fileBrowserPath == basepath) {
@@ -455,10 +433,6 @@ void FileBrowserActivity::onEnter() {
   listNav.top = topIndex;
   listNav.visibleRows = visibleRows;
   applySharedUiTheme(app, uiTarget);
-  app.on(ACTION_ROW, &FileBrowserActivity::onRowEvent, this);
-  app.on(ACTION_DELETE, &FileBrowserActivity::onDeleteEvent, this);
-  app.on(ACTION_SETTINGS, &FileBrowserActivity::onSettingsEvent, this);
-  app.on(ACTION_SELECT_DIRECTORY, &FileBrowserActivity::onSelectDirectoryEvent, this);
   app.setScreen(&FileBrowserActivity::listScreen, this);
   requestUpdate();
 }
@@ -484,9 +458,6 @@ void FileBrowserActivity::promptDeleteFile(const std::string& fullPath, const st
       LOG_ERR("FileBrowser", "Failed to delete file: %s", fullPath.c_str());
       return;
     }
-    // A deleted book has nothing left to upload or pull.
-    SyncPending::removePath(fullPath);
-    BookSyncFile::onDeleted(fullPath);
     ImageFolderIndex::invalidateForPath(fullPath.c_str());
     sdFontSystem.markRegistryDirtyForPath(fullPath.c_str());
 
@@ -1050,65 +1021,6 @@ void FileBrowserActivity::toggleHiddenFiles() {
   requestUpdate();
 }
 
-void FileBrowserActivity::onDeleteEvent(const fui::ActionEvent& event, void* user) {
-  auto* self = static_cast<FileBrowserActivity*>(user);
-  RenderLock lock(*self);
-  if (self->mode != Mode::Books || event.value < 0 || event.value != self->swipeDelete.index) return;
-  const size_t row = self->actionWindowFirst + static_cast<size_t>(event.value);
-  if (row >= self->entryCount()) return;
-  const std::string entry = self->entryNameAt(row);
-  self->swipeDelete.close();
-  self->app.clearTapFlash();
-  if (entry.empty() || entry == "../" || entry == "..") return;
-  self->selectorIndex = row;
-  const std::string path = buildFullPath(self->basepath, entry);
-  lock.unlock();
-  if (entry.back() == '/')
-    self->promptDeleteDirectory(path, entry);
-  else
-    self->promptDeleteFile(path, entry);
-}
-
-void FileBrowserActivity::onRowEvent(const fui::ActionEvent& event, void* user) {
-  auto* self = static_cast<FileBrowserActivity*>(user);
-  std::string entry;
-  {
-    RenderLock lock(*self);
-    if (event.value < 0) return;
-    const size_t row = self->actionWindowFirst + static_cast<size_t>(event.value);
-    if (row >= self->entryCount()) return;
-    self->selectorIndex = row;
-    entry = self->entryNameAt(self->selectorIndex);
-  }
-  if (event.longPress && self->mode == Mode::Books) {
-    self->showFileSelection = true;
-    self->app.clearTapFlash();
-    if (entry.back() == '/') {
-      self->showDirectoryActionMenu(entry);
-    } else {
-      self->showFileActionMenu(entry);
-    }
-    return;
-  }
-  // Activation navigates or opens; a lingering flash would gray an unrelated
-  // row on the next list.
-  self->app.clearTapFlash();
-  self->activateSelected();
-}
-
-void FileBrowserActivity::onSettingsEvent(const fui::ActionEvent&, void* user) {
-  auto* self = static_cast<FileBrowserActivity*>(user);
-  if (self->mode != Mode::Books || !self->mappedInput.hasTouchHardware()) return;
-  self->app.clearTapFlash();
-  self->openSettings();
-}
-
-void FileBrowserActivity::onSelectDirectoryEvent(const fui::ActionEvent&, void* user) {
-  auto* self = static_cast<FileBrowserActivity*>(user);
-  self->app.clearTapFlash();
-  self->selectDirectory();
-}
-
 void FileBrowserActivity::selectDirectory() {
   if (mode != Mode::PickDirectory) return;
   ActivityResult result{FilePathResult{normalizeDirectoryPath(basepath)}};
@@ -1121,7 +1033,7 @@ void FileBrowserActivity::openSettings() {
   const std::string selectedEntry =
       entryCount() > 0 && selectorIndex < entryCount() ? entryNameAt(selectorIndex) : std::string();
   startActivityForResult(
-      std::make_unique<SettingsActivity>(renderer, mappedInput, false, true, SettingsActivity::View::FileBrowser),
+      std::make_unique<SettingsActivity>(renderer, mappedInput, true, SettingsActivity::View::FileBrowser),
       [this, selectedEntry](const ActivityResult&) {
         {
           RenderLock lock(*this);
@@ -1193,19 +1105,6 @@ void FileBrowserActivity::activateSelected() {
 
 void FileBrowserActivity::loop() {
   // Edge Back takes priority over the row-delete handler, which consumes horizontal swipes.
-  if (mappedInput.wasLeftEdgeGesture() || TouchHeaderBackButton::wasTapped(mappedInput, renderer)) {
-    {
-      RenderLock lock(*this);
-      // The parent reuses this app; release the row touched before the swipe.
-      fui::InputSnapshot cancel{};
-      cancel.touchReleased = true;
-      cancel.touchX = cancel.touchY = -1;
-      app.route(cancel);
-      app.clearTapFlash();
-    }
-    navigateBack();
-    return;
-  }
   if (pendingCompletedFeedback) {
     const bool timedOut = (millis() - completedFeedbackShowTime) >= COMPLETED_FEEDBACK_MS;
     const bool navPressed = mappedInput.wasReleased(MappedInputManager::Button::Left) ||
@@ -1261,32 +1160,6 @@ void FileBrowserActivity::loop() {
   // route the snapshot and let onRowEvent dispatch.
   {
     RenderLock lock(*this);
-    MappedInputManager::SwipeDir direction = MappedInputManager::SwipeDir::None;
-    int sx = 0, sy = 0, ex = 0, ey = 0;
-    if (uiReady && mode == Mode::Books && mappedInput.wasSwipeWithPoints(direction, sx, sy, ex, ey)) {
-      const bool hadReveal = swipeDelete.index >= 0;
-      const bool horizontal = swipeDelete.swipe(app, direction, sx, sy, ACTION_ROW);
-      if (horizontal || hadReveal) requestUpdate();
-      if (horizontal) return;
-    }
-  }
-  if (uiReady) {
-    const fui::InputSnapshot snap = touchSnapshotFrom(mappedInput);
-    if (snap.touchPressed || snap.touchReleased) {
-      {
-        RenderLock lock(*this);
-        if (swipeDelete.dismissTap(app, snap, ACTION_DELETE)) {
-          requestUpdate();
-          return;
-        }
-      }
-      const auto event = app.route(snap);
-      // No pressed-state repaint: the render it triggers would drop a slow
-      // tap's release inside the uiReady window (tap-to-activate needed two
-      // taps), and it costs a second e-ink refresh per tap.
-      if (app.invalidated()) requestUpdate();
-      if (event) return;  // dispatched to onRowEvent
-    }
   }
 
   if (mappedInput.wasReleased(MappedInputManager::Button::Confirm)) {
@@ -1311,39 +1184,9 @@ void FileBrowserActivity::loop() {
 
   if (listSize <= 0) return;
 
-  // Swipes scroll the viewport; the selection stays put and button navigation
-  // pulls the view back to it.
-  const auto swipe = mappedInput.wasSwipe();
-  if (swipe == MappedInputManager::SwipeDir::Up || swipe == MappedInputManager::SwipeDir::Down) {
-    bool moved = false;
-    {
-      RenderLock lock(*this);
-      const int delta = swipe == MappedInputManager::SwipeDir::Up ? visibleRows : -visibleRows;
-      if (static_cast<size_t>(listSize) > MAX_VIRTUAL_LIST_ENTRIES) {
-        const int nextTop = scrollListBy(topIndex, delta, visibleRows, listSize);
-        moved = nextTop != topIndex;
-        topIndex = nextTop;
-      } else {
-        listNav.selected = static_cast<int>(selectorIndex);
-        listNav.top = topIndex;
-        listNav.visibleRows = visibleRows;
-        // Page by the measured rows, like the button navigation below: with
-        // wrapped rows the fixed-height estimate skips entries.
-        const int page = listNav.pageRowsFor(listSize);
-        moved = listNav.scrollBy(swipe == MappedInputManager::SwipeDir::Up ? page : -page, listSize);
-        topIndex = listNav.top;
-      }
-    }
-    if (moved) {
-      requestUpdate();
-    }
-    return;
-  }
-
   const auto moveSelection = [this, listSize](const int index) {
     {
       RenderLock lock(*this);
-      swipeDelete.close();
       selectorIndex = static_cast<size_t>(index);
       showFileSelection = true;
       if (static_cast<size_t>(listSize) > MAX_VIRTUAL_LIST_ENTRIES) {
@@ -1457,44 +1300,7 @@ void FileBrowserActivity::buildListScreen(UiApp::ScreenType& screen) {
                      fui::Insets{static_cast<int16_t>(TouchHeaderBackButton::contentTop(renderer, mappedInput)), 0,
                                  static_cast<int16_t>(UITheme::getButtonHintsReserve(renderer)), 0});
 
-  if (mode == Mode::Books && mappedInput.hasTouchHardware()) {
-    const Rect header = TouchHeaderBackButton::headerRect(renderer, mappedInput);
-    const auto backLayout = TouchHeaderBackButton::layout(header);
-    const fui::Rect settingsRect{static_cast<int16_t>(header.x + header.width - backLayout.iconRect.width),
-                                 static_cast<int16_t>(backLayout.iconRect.y),
-                                 static_cast<int16_t>(backLayout.iconRect.width),
-                                 static_cast<int16_t>(backLayout.iconRect.height)};
-    fui::ButtonProps settings;
-    settings.action = ACTION_SETTINGS;
-    settings.styles = fui::plainStyles(fui::Paint::solid(fui::Color::Black));
-    settings.minTouchSize = screen.theme().minTouchSize;
-    screen.button(settings, settingsRect);
-    const auto icon = fui::bitmapFromIcon(icon_sliders_horizontal_24);
-    const int16_t iconX = static_cast<int16_t>(settingsRect.x + (settingsRect.width - icon.width) / 2);
-    const int16_t iconY = static_cast<int16_t>(backLayout.iconRect.y + TouchHeaderBackButton::TITLE_VERTICAL_OFFSET +
-                                               (backLayout.iconRect.height - icon.height) / 2);
-    screen.target().bitmap(fui::Rect{iconX, iconY, icon.width, icon.height}, icon, fui::BitmapMode::Center,
-                           fui::Paint::solid(fui::Color::Black));
-  }
   screen.spacer(static_cast<int16_t>(metrics.verticalSpacing));
-
-  if (mode == Mode::PickDirectory && mappedInput.hasTouchHardware()) {
-    const auto& theme = screen.theme();
-    const int16_t height = std::max(theme.rowHeight, theme.minTouchSize);
-    const auto actions = screen.takeBottom(static_cast<int16_t>(height + metrics.verticalSpacing));
-    fui::ButtonProps select;
-    select.label = tr(STR_SELECT);
-    select.action = ACTION_SELECT_DIRECTORY;
-    select.inputMask = fui::InputTouch;
-    select.styles = fui::outlinedButtonStyles();
-    select.minTouchSize = theme.minTouchSize;
-    const fui::Rect button{static_cast<int16_t>(actions.x + metrics.contentSidePadding), actions.y,
-                           static_cast<int16_t>(actions.width - metrics.contentSidePadding * 2), height};
-#ifdef SIMULATOR
-    directorySelectRect = button;
-#endif
-    screen.button(select, button);
-  }
 
   // Full path band above any touch actions: separator on top, left-truncated so the
   // deepest directory stays visible.
@@ -1608,8 +1414,6 @@ void FileBrowserActivity::buildListScreen(UiApp::ScreenType& screen) {
     props.topIndex = 0;
     props.nav = nullptr;
   }
-  const auto reveal = swipeDelete.reveal(ACTION_DELETE);
-  props.reveal = &reveal;
   props.action = ACTION_ROW;
   props.inputMask = mode == Mode::Books ? static_cast<uint16_t>(fui::InputTouch | fui::InputLongPress)
                                         : fui::InputTouch;  // physical buttons stay in loop()
@@ -1652,22 +1456,12 @@ void FileBrowserActivity::render(RenderLock&&) {
   // indicator; the rest of the screen renders through the app.
   const Rect header = TouchHeaderBackButton::headerRect(renderer, mappedInput);
   const bool filenameTitle = mode == Mode::Books && basepath != "/";
-  if (mappedInput.hasTouchHardware()) {
-    const auto spec = uiScaleSpec();
-    if (filenameTitle) uiTarget.setFont(fui::GfxRendererTarget::FONT_TITLE, renderer.filenameFontId(spec.titleFontId));
-    const int rightReserve = mode == Mode::Books ? TouchHeaderBackButton::layout(header).iconRect.width + 8 : 0;
-    TouchHeaderBackButton::draw(renderer, uiTarget, header, folderName.c_str(), false, rightReserve);
-    uiTarget.setFont(fui::GfxRendererTarget::FONT_TITLE, spec.titleFontId);
-  } else {
-    GUI.drawHeader(renderer, header, folderName.c_str(), nullptr, false, true, filenameTitle);
-  }
+  GUI.drawHeader(renderer, header, folderName.c_str(), nullptr, false, true, filenameTitle);
 
-  uiReady = false;
   for (int pass = 0; pass < 8; ++pass) {
     renderUiApp(app, uiTarget);
     if (!listNav.consumeRebuildNeeded()) break;
   }
-  uiReady = true;
 
   const size_t visibleEntries = entryCount();
   const auto backLabel = (basepath == "/") ? (mode == Mode::Books ? mappedInput.withBackArrow(tr(STR_HOME))
@@ -1686,7 +1480,7 @@ void FileBrowserActivity::render(RenderLock&&) {
   const auto labels = mappedInput.mapLabels(backLabel, confirmLabel, nullptr, onBook ? tr(STR_MORE_MENU) : nullptr);
   GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
 
-  if (!mappedInput.hasTouch() && mode == Mode::Books && basepath == "/") {
+  if (mode == Mode::Books && basepath == "/") {
     const int pathLineHeight = renderer.getLineHeight(SMALL_FONT_ID);
     const int bandY = renderer.getScreenHeight() - UITheme::getButtonHintsReserve(renderer) - pathLineHeight -
                       metrics.verticalSpacing;

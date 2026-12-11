@@ -11,7 +11,6 @@
 
 void NoteEditorMenuActivity::onEnter() {
   Activity::onEnter();
-  popup_.setDismissOnOutsideTouchDown(true);
   popup_.show(tr(STR_MENU), labels_, selected_, [this](const int index) { choose(index, 0); });
   requestUpdate();
 }
