@@ -50,32 +50,27 @@ jobs:
           cache-scope: cppcheck
 
       - name: Run cppcheck
+        # Same script as bin/pio-check-ci, so local and CI cannot drift.
+        run: python scripts/pio_check_ci.py -e default
+
+  host-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: recursive
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+
+      - name: Build and run host tests
         run: |
-          python - check -e default --fail-on-defect low --fail-on-defect medium --fail-on-defect high <<'PY'
-          from functools import cache
-          from pathlib import Path
-          from platformio.__main__ import main
-          from platformio.check.tools.cppcheck import CppcheckCheckTool
-          from platformio.package.manager.tool import ToolPackageManager
-
-          # Keep the analyzer used by the previous ESP32 platform. The new
-          # bundled analyzer needs libpcre3, unavailable on Ubuntu 26.04.
-          @cache
-          def cppcheck_path():
-              package = ToolPackageManager().install('platformio/tool-cppcheck@~1.21100.0')
-              return str(Path(package.path) / 'cppcheck')
-
-          # Resolve the replacement after the platform prepares build metadata.
-          original = CppcheckCheckTool.configure_command
-
-          def configure_command(self, language, src_file):
-              command = original(self, language, src_file)
-              command[0] = cppcheck_path()
-              return command
-
-          CppcheckCheckTool.configure_command = configure_command
-          raise SystemExit(main())
-          PY
+          set -euo pipefail
+          # An old system Python fails WebRenameStateRegression (zip(strict=)).
+          cmake -S test -B build-test -DCMAKE_BUILD_TYPE=Debug -DPython3_EXECUTABLE="$(command -v python3)"
+          cmake --build build-test -j"$(nproc)"
+          ctest --test-dir build-test -j"$(nproc)" --output-on-failure
 
   build:
     # Firmware artifacts are validated on pull requests; release builds stay
@@ -120,6 +115,7 @@ jobs:
       - build
       - clang-format
       - cppcheck
+      - host-tests
     if: always()
     runs-on: ubuntu-latest
     steps:

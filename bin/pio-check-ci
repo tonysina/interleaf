@@ -17,4 +17,6 @@ if [[ -n "$pio_version" && "$pio_version" != "$EXPECTED_PIO_VERSION" ]]; then
   echo "Local results may differ slightly from GitHub until the versions match." >&2
 fi
 
-exec pio check --fail-on-defect low --fail-on-defect medium --fail-on-defect high "$@"
+# Same check as CI: pinned cppcheck, run with PlatformIO's own Python.
+pio_python="$(head -n1 "$(command -v pio)" | sed 's/^#![[:space:]]*//' | cut -d' ' -f1)"
+exec "$pio_python" "$(dirname "$0")/../scripts/pio_check_ci.py" "$@"
