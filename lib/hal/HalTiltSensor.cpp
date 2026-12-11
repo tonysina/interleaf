@@ -2,7 +2,55 @@
 
 #include <Logging.h>
 
+#if defined(ARDUINO_ARCH_ESP32)
+#include <BoardConfig.h>
+#include <Wire.h>
+#endif
+
 HalTiltSensor halTiltSensor;  // Singleton instance
+
+namespace {
+#if defined(ARDUINO_ARCH_ESP32)
+// The QMI8658 runs from the battery, so an MCU reset does not reset it. On an X3 it once kept a
+// state in which it accepted the SDK's configuration but never took a reading (data-ready never
+// set, data registers at reset values). A soft reset before the SDK configures it fixed that
+// (measured in xteink-xperiments, 2026-12-04). The SDK's Imu driver has no reset, and the SDK is
+// an upstream submodule, so the reset lives here.
+uint8_t qmi8658Read(uint8_t addr, uint8_t reg) {
+  Wire.beginTransmission(addr);
+  Wire.write(reg);
+  if (Wire.endTransmission(false) != 0 || Wire.requestFrom(addr, static_cast<uint8_t>(1)) != 1) return 0;
+  return Wire.read();
+}
+
+void softResetQmi8658() {
+  const auto& s = BoardConfig::ACTIVE.sensors;
+  if (s.imuType != BoardConfig::ImuType::Qmi8658 || s.i2cSda < 0 || s.i2cScl < 0) return;
+  Wire.begin(s.i2cSda, s.i2cScl, s.i2cHz);  // the SDK's later begin() on the same pins is a no-op
+  for (const uint8_t addr : {static_cast<uint8_t>(0x6B), static_cast<uint8_t>(0x6A)}) {
+    if (qmi8658Read(addr, 0x00) != 0x05) continue;  // WHO_AM_I
+    Wire.beginTransmission(addr);
+    Wire.write(0x60);  // RESET register
+    Wire.write(0xB0);  // soft reset command
+    if (Wire.endTransmission() != 0) {
+      LOG_ERR("GYR", "QMI8658 soft reset write failed");
+      return;
+    }
+    for (int ms = 5; ms <= 50; ms += 5) {
+      delay(5);
+      if (qmi8658Read(addr, 0x4D) == 0x80) {  // reset-done flag
+        LOG_INF("GYR", "QMI8658 soft reset done after %d ms", ms);
+        return;
+      }
+    }
+    LOG_ERR("GYR", "QMI8658 soft reset not confirmed after 50 ms");
+    return;
+  }
+}
+#else
+void softResetQmi8658() {}
+#endif
+}  // namespace
 
 bool HalTiltSensor::readGyro(float& gx, float& gy, float& gz) const {
   Imu::Sample sample;
@@ -24,6 +72,7 @@ void HalTiltSensor::begin() {
 #endif
 
   _available = false;
+  softResetQmi8658();
   if (!_sdkImu.begin()) {
     LOG_ERR("GYR", "SDK IMU not found");
     return;
