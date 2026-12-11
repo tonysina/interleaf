@@ -93,7 +93,6 @@ void Lyra3CoversTheme::drawRecentBookCover(GfxRenderer& renderer, Rect rect, con
       bool bookSelected = (selectorIndex == i);
 
       int tileX = Lyra3CoversMetrics::values.contentSidePadding + tileWidth * i;
-      const int targetHeight = titleTop + titleLineHeight * maxTitleLines;
 
       const int maxLineWidth = tileWidth - 2 * hPaddingInSelection;
 

@@ -94,9 +94,8 @@ bool UITheme::hasCoverGridHome() {
 }
 
 void UITheme::setTheme(CrossPointSettings::UI_THEME type) {
-  if (type == CrossPointSettings::UI_THEME::COVER_GRID && !supportsCoverGrid()) {
-    type = CrossPointSettings::UI_THEME::LYRA;
-  }
+  // An old settings file can still name the cover grid; the X3 cannot show it.
+  if (type == CrossPointSettings::UI_THEME::COVER_GRID) type = CrossPointSettings::UI_THEME::LYRA;
   switch (type) {
     case CrossPointSettings::UI_THEME::CLASSIC:
       LOG_DBG("UI", "Using Classic theme");
