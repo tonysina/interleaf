@@ -3,12 +3,16 @@ name: CI (build)
 on:
   push:
     branches: [main]
+    # Docs-only pushes cannot change the firmware or the tests.
+    paths-ignore: ["**.md", "docs/**", "LICENSE"]
   pull_request:
+    paths-ignore: ["**.md", "docs/**", "LICENSE"]
 
-# A newer commit supersedes older PR validation; keep main pushes independent.
+# A newer push supersedes the older run (saves runner minutes during bursts);
+# the newest commit, the one that gets flashed, always runs to the end.
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read

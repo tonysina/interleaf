@@ -1,4 +1,7 @@
 #pragma once
+
+#include <cstddef>
+#include <cstdint>
 using gpio_num_t = int;
 constexpr int GPIO_MODE_OUTPUT = 1;
 inline void gpio_set_direction(int, int) {}

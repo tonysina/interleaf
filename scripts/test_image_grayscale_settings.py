@@ -26,6 +26,8 @@ FIXTURE = r'''
 struct CrossPointSettings {
   static constexpr uint8_t INDEXING_FULL_SECTION = 1, INDEXING_METHOD_COUNT = 2;
   static constexpr uint8_t MIN_SCREEN_MARGIN = 5, MAX_WORD_SPACING = 8, MAX_CHARACTER_SPACING = 10;
+  enum WordHoldAction : uint8_t { WORD_HOLD_LOOKUP, WORD_HOLD_CLIP, WORD_HOLD_ASK };
+  static constexpr uint8_t WORD_HOLD_USE_GLOBAL = 3;
 };
 enum class PublisherFonts : uint8_t { Off, Accents, All };
 enum class EpubRenderMode : uint8_t { CrossInkDefault };
@@ -54,6 +56,14 @@ struct StorageFake {
     bytes.clear(); f.bytes = &bytes; return true;
   }
 } Storage;
+// The reader saves through OwnedFileSwap (temp file + rename); here it writes the same bytes in memory.
+namespace OwnedFileSwap {
+inline bool recover(const std::string&) { return true; }
+inline bool save(const char*, const std::string&, const uint8_t* data, size_t length) {
+  Storage.bytes.assign(data, data + length);
+  return true;
+}
+}  // namespace OwnedFileSwap
 '''
 
 CASES = r'''
@@ -67,7 +77,9 @@ int main() {
       data.readerSettings.ruledLines = book;
       data.readerSettingsOverrideMask = changedReaderSettingsMask(data.readerSettings, globalSnapshot);
       assert(data.readerSettingsOverrideMask == (book == global ? 0 : RULED_LINES_OVERRIDE));
-      assert(!(data.readerSettingsOverrideMask & READER_LAYOUT_SETTING_OVERRIDES));
+      // Ruled lines stay a layout bit: Off <-> On changes line spacing. A shade-only change is
+      // cleared where it is applied (EpubReaderActivity, suspended-settings restore), not here.
+      assert(!(data.readerSettingsOverrideMask & READER_LAYOUT_SETTING_OVERRIDES & ~RULED_LINES_OVERRIDE));
       assert(saveBookReaderSettingsFile("", data));
       assert(loadBookReaderSettingsFile("").readerSettings.ruledLines == book);
     }

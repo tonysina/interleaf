@@ -6,6 +6,7 @@
 #include <XmlParserUtils.h>
 
 #include <algorithm>
+#include <cstring>
 
 #include "Epub/BookMetadataCache.h"
 
