@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [2026.12.11] - 2026-12-11
+
 ### Security
 
 - File Transfer: other websites open in your browser can no longer list, upload, move, delete or change files and settings on the reader. The reader now refuses any change request (web page, WebDAV or the upload connection) that comes from a page it did not serve. Tools without a browser (curl, the Calibre plugin, WebDAV apps) work as before. Open the portal by the reader's IP address or `interleaf.local`.
