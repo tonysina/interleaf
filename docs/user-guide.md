@@ -435,6 +435,14 @@ InterLeaf can sync your reading progress between devices using a sync server. It
 
 Use the same server and account on every device you want to sync.
 
+> **InterLeaf syncs with `http://` servers only.** It cannot yet check an
+> `https://` server's certificate, so it refuses to send your login to one:
+> sync, **Authenticate** and **Sign Up** show **Connection failed** and the
+> serial log says `Refusing credentials over unverified https`. This affects
+> the default server and Options A and B below. Use Option C with a server on
+> your own network (for example `http://192.168.1.10:8081`). Plain HTTP sends
+> your login unencrypted, so use it only on a network you trust.
+
 **Server Type** should match the service you use:
 
 - **CrossPoint** for CrossPoint Sync, including your own hosted copy.
@@ -444,7 +452,7 @@ Use the same server and account on every device you want to sync.
 Reading stats and clippings also need a compatible CrossPoint Sync server and
 must be turned on separately. See [Reading Stats Sync](./reading-stats-sync.md).
 
-##### Option A: CrossPoint Sync Server (`sync.crosspointreader.com`, default)
+##### Option A: CrossPoint Sync Server (`sync.crosspointreader.com`, default; not available in InterLeaf yet: https)
 
 1. Open **Settings > System > Sync Server**.
 2. Enter a **Username** and **Password**. Use the same details on every reader.
@@ -456,7 +464,7 @@ must be turned on separately. See [Reading Stats Sync](./reading-stats-sync.md).
 An account from a different sync server does not transfer automatically. Create
 one on this server or keep using your existing server as described below.
 
-##### Option B: Existing KOReader Account
+##### Option B: Existing KOReader Account (`sync.koreader.rocks`; not available in InterLeaf yet: https)
 
 1. Open **Settings > System > Sync Server**.
 2. Set **Sync Server URL** to `https://sync.koreader.rocks` and choose **KOSync**
@@ -468,6 +476,7 @@ one on this server or keep using your existing server as described below.
 
 If you already run a sync server, enter its full address, choose the matching
 **Server Type**, then enter your account details and select **Authenticate**.
+The address must start with `http://` (see the note above).
 Ask the server administrator for the address and account setup instructions.
 Use an HTTPS address and a password you do not reuse for other accounts.
 

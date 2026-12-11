@@ -188,6 +188,7 @@ class KOReaderSyncClient {
 
   // True (and logged) when the sync server URL is https. SecureNet has no CA
   // bundle, so TLS is unverified there: credentials go only to http servers.
+  // Parked by the owner on 2026-12-11; options to lift it: PLAN.md "Later", "HTTPS for KOReader sync".
   static bool refusesUnverifiedTls();
 
   /** HTTP status code from the last request (for diagnostics). */

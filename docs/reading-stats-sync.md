@@ -18,8 +18,9 @@ nearby InterLeaf readers, without an account.
 4. Under **What to Sync**, turn on **Reading Stats** and **Clippings** if wanted.
    Both are off until you enable them.
 
-The default is CrossPoint Sync (`https://sync.crosspointreader.com`). You can
-change **Sync Server URL** to use another server. For setup choices, see the
+The default is CrossPoint Sync (`https://sync.crosspointreader.com`), but
+InterLeaf syncs with `http://` servers only for now (see below), so set
+**Sync Server URL** to an `http://` server on your own network. For setup choices, see the
 [User Guide](./user-guide.md#367-sync-server-quick-setup).
 
 Progress can sync with a KOReader-compatible server. Reading stats and clippings
@@ -140,9 +141,19 @@ a different book with Binary matching. Changing this setting asks for
 confirmation and makes the next sync check every book again. Existing server
 records remain; you may need to merge duplicates in the server's web app.
 
-Use a trusted sync service and an HTTPS address. Plain HTTP does not protect
-your login or reading data in transit. InterLeaf does not verify the server's
-identity, so avoid syncing on untrusted networks.
+### HTTPS servers are not supported yet
+
+InterLeaf cannot yet check an `https://` server's certificate (the TLS library
+it uses for sync has no list of trusted root certificates). Without that check
+an impostor on the network could pose as the server and receive your login, so
+InterLeaf refuses to sync with any `https://` address: progress sync, reading
+stats, clippings, **Authenticate** and **Sign Up** all show **Connection
+failed**, and the serial log says `Refusing credentials over unverified https`.
+
+Use an `http://` server on a network you trust, such as a sync server at home.
+Plain HTTP sends your login and reading data unencrypted, so do not sync over
+public Wi-Fi. OPDS catalogs are different: they use a client that does check
+certificates, so `https://` catalogs work.
 
 ## Catch Up a Folder
 
