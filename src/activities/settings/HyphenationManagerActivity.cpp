@@ -42,22 +42,27 @@ void HyphenationManagerActivity::showLanguages() {
     return;
   }
   int builtInIndex = -1;
+  catalog_->rowCount = 0;
   for (size_t i = 0; i < languages.size; ++i) {
     const auto& entry = languages.data[i];
-    catalog_->installed[i] = HyphenationPackStore::isInstalled(entry.primaryTag);
-    catalog_->onSd[i] = !entry.hyphenator && HyphenationPackStore::hasSource(entry.primaryTag);
-    if (entry.hyphenator) builtInIndex = static_cast<int>(i);
-    if (!std::strcmp(wanted_, entry.primaryTag)) selected_ = static_cast<int>(i);
+    const bool installed = HyphenationPackStore::isInstalled(entry.primaryTag);
+    // Built-in English and packs on SD only; an installed pack stays listed so it can still be deleted.
+    if (!entry.hyphenator && !installed && !HyphenationPackStore::hasSource(entry.primaryTag)) continue;
+    const size_t row = catalog_->rowCount++;
+    catalog_->rows[row] = static_cast<uint8_t>(i);
+    catalog_->installed[row] = installed;
+    if (entry.hyphenator) builtInIndex = static_cast<int>(row);
+    if (!std::strcmp(wanted_, entry.primaryTag)) selected_ = static_cast<int>(row);
   }
   catalog_->localCount = HyphenationPackStore::listLocalPacks(catalog_->local, LOCAL_CAPACITY);
   for (size_t i = 0; i < catalog_->localCount; ++i) {
-    if (!std::strcmp(wanted_, catalog_->local[i].code)) selected_ = static_cast<int>(languages.size + i);
+    if (!std::strcmp(wanted_, catalog_->local[i].code)) selected_ = static_cast<int>(catalog_->rowCount + i);
   }
-  if (selected_ < 0 || size_t(selected_) >= languages.size + catalog_->localCount) selected_ = 0;
+  if (selected_ < 0 || size_t(selected_) >= catalog_->rowCount + catalog_->localCount) selected_ = 0;
   wanted_[0] = '\0';
   popup_.showBorrowed(
       StrId::STR_HYPHENATION_PACKS,
-      OptionLabels(this, languages.size + catalog_->localCount,
+      OptionLabels(this, catalog_->rowCount + catalog_->localCount,
                    [](const void* context, size_t index) {
                      return static_cast<const HyphenationManagerActivity*>(context)->labelAt(index);
                    }),
@@ -72,9 +77,8 @@ void HyphenationManagerActivity::showLanguages() {
   requestUpdate();
 }
 const char* HyphenationManagerActivity::codeAt(size_t index) const {
-  const auto languages = getLanguageEntries();
-  if (index < languages.size) return languages.data[index].primaryTag;
-  index -= languages.size;
+  if (index < catalog_->rowCount) return getLanguageEntries().data[catalog_->rows[index]].primaryTag;
+  index -= catalog_->rowCount;
   return index < catalog_->localCount ? catalog_->local[index].code : nullptr;
 }
 const char* HyphenationManagerActivity::nameAt(size_t index) const {
@@ -89,16 +93,12 @@ const char* HyphenationManagerActivity::nameAt(size_t index) const {
 const char* HyphenationManagerActivity::labelAt(size_t index) const {
   const char* code = codeAt(index);
   if (!code) return "";
-  const auto languages = getLanguageEntries();
-  const bool builtIn = index < languages.size && languages.data[index].hyphenator;
-  const bool installed =
-      index < languages.size ? catalog_->installed[index] : catalog_->local[index - languages.size].installed;
-  // Packs install from their SD copy only: a registry row without one shows Unavailable.
-  const bool onSd = index >= languages.size || catalog_->onSd[index];
+  const size_t rows = catalog_->rowCount;
+  const bool builtIn = index < rows && getLanguageEntries().data[catalog_->rows[index]].hyphenator;
+  const bool installed = index < rows ? catalog_->installed[index] : catalog_->local[index - rows].installed;
   const char* status = builtIn     ? tr(STR_HYPHENATION_BUILT_IN)
                        : installed ? tr(STR_INSTALLED)
-                       : onSd      ? tr(STR_HYPHENATION_INSTALL_ACTION)
-                                   : tr(STR_UNAVAILABLE);
+                                   : tr(STR_HYPHENATION_INSTALL_ACTION);
   // This is a normal borrowed list, not a paired action popup. It measures
   // and draws each label immediately under the activity's render lock.
   const char* name = nameAt(index);

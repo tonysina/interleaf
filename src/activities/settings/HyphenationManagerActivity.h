@@ -24,8 +24,10 @@ class HyphenationManagerActivity final : public Activity {
  private:
   static constexpr size_t LOCAL_CAPACITY = 16;
   struct Catalog {
+    // Listed registry entries: built-in English, then packs installed or on SD, in registry order.
+    uint8_t rows[HYPHENATION_LANGUAGE_COUNT] = {};
     bool installed[HYPHENATION_LANGUAGE_COUNT] = {};
-    bool onSd[HYPHENATION_LANGUAGE_COUNT] = {};
+    size_t rowCount = 0;
     HyphenationPackStore::LocalPack local[LOCAL_CAPACITY] = {};
     size_t localCount = 0;
   };

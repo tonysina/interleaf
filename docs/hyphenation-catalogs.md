@@ -27,8 +27,9 @@ If a book's pack is missing, InterLeaf offers once per reading session to open
 4. Select the pack marked **Install**. The reader installs it and restarts to
    Home; reopen your book afterward.
 
-The list marks English **Built in**, installed packs **Installed**, packs with an
-SD file **Install**, and packs without an SD file **Unavailable**.
+The list shows English (**Built in**), installed packs (**Installed**) and packs
+with a file on the SD card (**Install**). With no packs on the card, it shows only
+English.
 
 The filename code must match the code inside the file, as two lowercase letters.
 The EPUB should use that code (for example, `da` or `da-DK`). Use a CPHY v1

@@ -6263,7 +6263,10 @@ class SimulatorSmokeTest {
         if (!std::strstr(manager->simulatorLabel(2), expected) ||
             std::strstr(manager->simulatorLabel(2), tr(STR_ASSET_USE)))
           fail("Hyphenation row status does not match pack state");
-        const auto communityIndex = getLanguageEntries().size;
+        // Only English and the registry packs with an SD file (fr: wrong header, de) are listed, then community packs.
+        if (!std::strstr(manager->simulatorLabel(0), "(en)") || !std::strstr(manager->simulatorLabel(1), "(fr)"))
+          fail("Hyphenation list shows registry packs that are not on SD");
+        const size_t communityIndex = 3;
         const auto* communityLabel = manager->simulatorLabel(communityIndex);
         if (std::strncmp(communityLabel, "zz:", 3) ||
             !std::strstr(communityLabel, tr(STR_HYPHENATION_INSTALL_ACTION)) ||
