@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Exercise the real simulator HTTP rename route with an isolated SD card.
 
-Run after: pio run -e simulator-X3 -j1
+Run after: PLATFORMIO_BUILD_DIR=.pio/build-sim pio run -e simulator-X3
 The fixtures need not contain readable books: rename must preserve their bytes
 and migrate valid bookmark/clipping records without parsing book content.
 """
@@ -34,12 +34,16 @@ def packed_string(value: str) -> bytes:
 
 
 def store_fixture(path: str, clipping: bool = False) -> bytes:
-    header = struct.pack("<BH", 4 if clipping else 5, 1)
+    # Current formats: ClippingStore v7, BookmarkStore v5. An older version is
+    # upgraded on rename, so its records would not round-trip byte for byte.
+    header = struct.pack("<BH", 7 if clipping else 5, 1)
     header += packed_string(TITLE) + packed_string(AUTHOR) + packed_string(path)
     chapter = b"Chapter 2".ljust(48, b"\0")
     if clipping:
         text = "A saved excerpt with café.".encode("utf-8")
-        record = struct.pack("<8HIIH", 1, 2, 2, 10, 3, 8, 100, 4, 123456, 789, 65535)
+        # No deleted IDs; no source range, empty sync key, flags = uploaded.
+        record = struct.pack("<H8HIIHIIIB", 0, 1, 2, 2, 10, 3, 8, 100, 4, 123456, 789, 65535,
+                             0xFFFFFFFF, 0xFFFFFFFF, 0, 1)
         record += chapter + struct.pack("<H", len(text)) + text
     else:
         record = struct.pack("<HfI", 1, 0.375, 123456)
@@ -93,6 +97,11 @@ def cache_path(path: str, kind: str, hashes: dict[str, int]) -> Path:
     return Path(".crosspoint") / f"{kind}_{value}"
 
 
+def cover_name(kind: str) -> str:
+    # RecentBooksStore resets EPUB covers to Epub::getThumbBmpPath() on load.
+    return "thumb_[WIDTH]x[HEIGHT]_v2.bmp" if kind == "epub" else "thumb.bmp"
+
+
 def available_port() -> int:
     with socket.socket() as http, socket.socket() as websocket:
         http.bind(("127.0.0.1", 0))
@@ -134,7 +143,7 @@ def run(program: Path) -> None:
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_bytes(store_fixture(old, clipping))
             recent.append({"path": old, "title": TITLE, "author": AUTHOR,
-                           "coverBmpPath": "/" + str(cache.relative_to(sd) / "thumb.bmp")})
+                           "coverBmpPath": "/" + str(cache.relative_to(sd) / cover_name(kind))})
 
         state_path = sd / ".crosspoint/state.json"
         pinned_image = "/books/pinned.bmp"
@@ -256,7 +265,7 @@ def run(program: Path) -> None:
                         assert records == store_contents(store_fixture(old, clipping))[1]
                     entry = next(book for book in json.loads(recent_path.read_text())["books"]
                                  if book["path"] == new)
-                    assert entry["coverBmpPath"] == "/" + str(new_cache.relative_to(sd) / "thumb.bmp")
+                    assert entry["coverBmpPath"] == "/" + str(new_cache.relative_to(sd) / cover_name(kind))
                     assert entry["title"] == TITLE and entry["author"] == AUTHOR
                     assert global_stats.read_bytes() == b"Global reading history stays intact."
                     assert json.loads(state_path.read_text())["openEpubPath"] == cases[0][1]
@@ -291,10 +300,11 @@ def run(program: Path) -> None:
                 new = "/books/Partial recovery.epub"
                 cache_before = tree_contents(sd / cache_path(old, "epub", hashes))
                 saved_state = state_path.read_bytes()
-                state_path.unlink()
-                blocked_state = state_path
-                # Force an actual file-open failure through the native HAL.
-                blocked_state.symlink_to(root / "missing-state/state.json")
+                # State saves are atomic (temporary file, then rename). A
+                # non-empty directory at the temporary path makes them fail.
+                blocked_state = sd / ".crosspoint/state.json.tmp"
+                blocked_state.mkdir()
+                (blocked_state / "block").write_bytes(b"Cannot replace this directory")
                 status, message = rename(old, new)
                 assert status == 500 and message.startswith("File was renamed"), (status, message)
                 assert not (sd / old.lstrip("/")).exists()
@@ -309,7 +319,8 @@ def run(program: Path) -> None:
                 checks += 1
                 print("PASS: incomplete reference recovery reports the actual filename and preserves book data")
                 unchanged_after_rejection(pinned_renamed, "/books/pinned-rejected.bmp", 500)
-                blocked_state.unlink()
+                (blocked_state / "block").unlink()
+                blocked_state.rmdir()
                 state_path.write_bytes(saved_state)
                 status, message = rename(pinned_renamed, "/books/pinned-final.bmp")
                 assert status == 200, (status, message)
@@ -334,6 +345,9 @@ def run(program: Path) -> None:
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--program", type=Path, default=ROOT / ".pio/build/simulator-X3/program")
+    parser.add_argument("--program", type=Path, default=ROOT / ".pio/build-sim/simulator-X3/program")
     args = parser.parse_args()
+    if not args.program.exists():
+        print(f"SKIP: no simulator at {args.program}; build it first (see docstring)")
+        raise SystemExit(77)  # ctest SKIP_RETURN_CODE
     run(args.program.resolve())
