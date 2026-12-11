@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [2026.12.12] - 2026-12-11
+
 ### Changed
 
 - Settings > System > Release Notes, and the What's New screen after an update, show InterLeaf's own notes (CrossInk 2.0.0's notes are gone). The header shows the InterLeaf version without a "v".
