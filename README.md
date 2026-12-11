@@ -79,6 +79,9 @@ Do not use `pio run --target upload`: it also rewrites the bootloader.
 
 See [Installation](docs/installation.md) for details, including recovery from the backup.
 
+Every flashed version is tagged (`2026.12.11`, ...). From 2026.12.11 on, its GitHub Release holds the exact
+`firmware.bin` that was flashed and its sha256, so any earlier version can be written back without rebuilding.
+
 ## Build
 
 InterLeaf uses PlatformIO. Initialize the submodules (including `freeink-sdk`) first:
