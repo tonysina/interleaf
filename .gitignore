@@ -58,3 +58,6 @@ lib/ScalableFont/*.generated.h
 
 # Device backups, logs and debug builds (flash dumps hold Wi-Fi credentials: never in git)
 device-data/
+
+# Work logs and screenshots from agent jobs; kept locally, not in git.
+checkpoints/
