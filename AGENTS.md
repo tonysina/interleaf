@@ -1,4 +1,4 @@
-# CrossInk — Shared Agent Guide
+# InterLeaf — Shared Agent Guide
 
 > **InterLeaf (this repo) is a hard fork of CrossInk for one device, the Xteink X3.** Read `PLAN.md`
 > first: it holds the owner's decisions, the measured device facts, the phases, and the build commands.
@@ -25,9 +25,10 @@ SDK.
 | Reading | `src/activities/reader/ReaderActivity.h`, the matching `EpubReaderActivity`, `TxtReaderActivity`, or `XtcReaderActivity` | Reader UI, controls, progress, dictionary/clipping flows, and format dispatch. |
 | EPUB engine | `lib/Epub/Epub.{h,cpp}`, `lib/Epub/Epub/` | ZIP/OPF/HTML/CSS parsing, layout, page model, hyphenation, images, and SD cache serialization. |
 | UI and input | `src/components/UITheme.{h,cpp}`, `src/MappedInputManager.{h,cpp}`, `src/QuickActions.{h,cpp}` | App theme policy, logical buttons/gestures, shortcuts, and app-specific touch components. |
-| Hardware boundary | `lib/hal/`, `include/AppCapabilities.h`, `include/DeviceCapabilities.h`, then `freeink-sdk/` | CrossInk HAL wrappers and capability gating; display, storage, input, power, and board drivers live in the SDK. |
-| Network and transfers | `src/activities/network/`, `src/network/CrossPointWebServer.{h,cpp}` | Wi-Fi flow, web/WebDAV/WebSocket transfer, OTA, Calibre, Nearby, and USB Drive activities. |
+| Hardware boundary | `lib/hal/`, `include/AppCapabilities.h`, `include/DeviceCapabilities.h`, then `freeink-sdk/` | InterLeaf HAL wrappers and capability gating; display, storage, input, power, and board drivers live in the SDK. |
+| Network and transfers | `src/activities/network/`, `src/network/CrossPointWebServer.{h,cpp}` | Wi-Fi flow, web/WebDAV/WebSocket transfer, Calibre, and Nearby activities. |
 | Persistence | `lib/Serialization/`, `src/*Store.*`, `src/clippings/`, `docs/data-cache.md` | Settings/session data plus per-feature SD stores; EPUB cache is a separate layout/cache concern. |
+| Firmware map & RAM | `docs/development/architecture.md`, `docs/development/memory-budget.md` | Current X3 subsystem map, measured heap states, task stacks, and `MemoryBudget` gates. |
 
 ### Runtime Boundaries
 
@@ -127,7 +128,7 @@ SDK.
 - Prefer `LOG_ERR(...)` plus `return false` for recoverable failures.
 - Prefer `LOG_ERR(...)` plus a known fallback when the app can continue safely.
 - Use `assert(false)` only for truly impossible fatal states.
-- Use `ESP.restart()` only for intentional recovery flows, such as completing OTA.
+- Use `ESP.restart()` only for intentional recovery flows, such as silent restarts.
 - Always log before returning failure from allocation, file, parse, network, or hardware paths.
 
 ## Activity Lifecycle
@@ -155,7 +156,7 @@ SDK.
 - Host environment may be macOS, Linux, WSL, or Windows Git Bash. Check `uname -s` before recommending platform-specific shell commands.
 - Logging uses `LOG_INF`, `LOG_DBG`, and `LOG_ERR`.
 - The simulator env in this repo is `simulator-X3`.
-- For simulator work, build from this firmware repo unless the change belongs in `crossink-simulator` itself.
+- For simulator work, use the vendored `simulator/` library and `device/tools/sim_x3.sh` (see `docs/development/memory-budget.md`).
 - Common validation commands:
   - `PLATFORMIO_BUILD_DIR=.pio/build-sim pio run -e simulator-X3` for simulator-facing UI and reader work.
   - `pio run -e default` for the X3 firmware.

@@ -1,231 +1,103 @@
 # Architecture Overview
 
-CrossInk is firmware for the Xteink X3, built with PlatformIO targeting the ESP32-C3 microcontroller.
-
-At a high level, it is firmware that uses an activity-driven application architecture loop with persistent settings/state, SD-card-first caching, and a rendering pipeline optimized for e-ink constraints.
-
-## System at a glance
+InterLeaf is e-reader firmware for the Xteink X3 (ESP32-C3, no PSRAM, button-only, no frontlight, no touch, no OTA, no plugins, no USB drive mode).
 
 ```mermaid
-graph TD
-    A[Hardware: ESP32-C3 + SD + E-ink + Buttons] --> B[freeink-sdk]
-    B --> C[lib/hal wrappers]
-    C --> D[src/main.cpp runtime loop]
-    D --> E[Activities layer]
-    D --> F[State and settings]
-    E --> G[Reader flows]
-    E --> H[Home/Library/Settings flows]
-    E --> I[Network/Web server flows]
-    G --> J[lib/Epub parsing + layout + hyphenation]
-    J --> K[SD cache in .crosspoint]
-    E --> L[GfxRenderer]
-    L --> M[E-ink display buffer]
+flowchart LR
+    Boot["src/main.cpp (setup / loop)"] --> AM["ActivityManager + Render Task"]
+    AM --> Home["Home / Library / Settings"]
+    AM --> Reader["Reader (EPUB / TXT / XTC)"]
+    AM --> Notes["Notes + BLE Keyboard"]
+    AM --> Net["Web Server / Sync / OPDS"]
+    Reader --> Epub["lib/Epub + SD Cache"]
+    Net --> Sync["KOReaderSync + src/sync"]
 ```
 
-## Runtime lifecycle
+## Boot and main loop
 
-Primary entry point is `src/main.cpp`.
+- **Owns**: Hardware init, reset/wake routing, input polling, tilt sensor updates, sleep policy, and periodic `[MEM]` logging.
+- **Entry file**: `src/main.cpp` (`setup()`, `loop()`).
+- **Flow**: `setup()` holds power rails (`BoardConfig::holdPowerRails()`), starts `HalSystem::begin()`, checks `silentRebootMagic`/`silentRebootTarget` for clean-heap restarts (reader, network, or notes), initializes storage/settings/display/fonts, calls `ActivityManager::begin()`, and pushes the initial activity. `loop()` calls `mappedInputManager.update()`, `halTiltSensor.update()`, and `activityManager.loop()`.
 
-```mermaid
-flowchart TD
-    A[Boot] --> B[Init GPIO and optional serial]
-    B --> C[Init SD storage]
-    C --> D[Load settings and app state]
-    D --> E[Init display and fonts]
-    E --> F{Resume reader?}
-    F -->|No| G[Enter Home activity]
-    F -->|Yes| H[Enter Reader activity]
-    G --> I[Main loop]
-    H --> I
-    I --> J[Poll input and run current activity]
-    J --> K{Sleep condition met?}
-    K -->|No| I
-    K -->|Yes| L[Persist state and enter deep sleep]
-```
+## ActivityManager, render task, and RenderLock
 
-In each loop iteration, the firmware updates input, runs the active activity, handles auto-sleep/power behavior, and applies a short delay policy to balance responsiveness and power.
+- **Owns**: Activity stack (`std::unique_ptr<Activity>`), lifecycle transitions (`onEnter()`, `onExit()`, `startActivityForResult()`), and thread-safe rendering.
+- **Entry files**: `src/activities/Activity.h`, `src/activities/ActivityManager.h`, `src/activities/ActivityManager.cpp`, `src/activities/RenderLock.h`.
+- **Key types**: `Activity`, `ActivityManager`, `RenderLock`.
+- **Details**: State changes happen on the main loop; drawing runs on a dedicated FreeRTOS task (`ActivityManagerRender`, 16 KB stack) guarded by `RenderLock`. See [Activity & ActivityManager](../activity-manager.md).
 
-## Activity model
+## Activity groups
 
-Activities are screen-level controllers deriving from `src/activities/Activity.h`.
-Nested flows use the `ActivityManager` stack with `startActivityForResult()`, `setResult()`, and `finish()`.
+Screen controllers live under `src/activities/`:
 
-- `onEnter()` and `onExit()` manage setup/teardown
-- `loop()` handles per-frame behavior
-- `skipLoopDelay()` and `preventAutoSleep()` are used by long-running flows (for example web server mode)
+- `boot_sleep/`: `BootActivity`, `SleepActivity` (boot splash and sleep cover screens).
+- `home/`: `HomeActivity`, `FileBrowserActivity`, `SavedItemsHomeActivity`.
+- `library/`: `LibraryActivity`, `LibrarySettingsActivity`.
+- `reader/`: `ReaderActivity` and format-specific readers.
+- `keyboard/`: `NotesActivity`, `NoteEditorActivity`, `NoteEditorMenuActivity`.
+- `network/`: `CrossPointWebServerActivity`, `WifiSelectionActivity`, `CalibreConnectActivity`, `NearbyBookTransferActivity`, `NearbyStatsSyncActivity`, `StatsUploadActivity`.
+- `browser/`: `OpdsBookBrowserActivity`.
+- `settings/`: `SettingsActivity` and sub-menus (display, controls, sync, fonts, dictionary, calibration).
+- `util/`: `KeyboardEntryActivity`, `ConfirmationActivity`, `OptionSelectionActivity`, `BmpViewerActivity`.
 
-Top-level activity groups:
+## Reader stack and EPUB engine
 
-- `src/activities/home/`: home and library navigation
-- `src/activities/reader/`: EPUB/XTC/TXT reading flows
-- `src/activities/settings/`: settings menus and configuration
-- `src/activities/network/`: Wi-Fi selection, AP/STA mode, file transfer server
-- `src/activities/boot_sleep/`: boot and sleep transitions
+- **Owns**: Book loading, pagination, rendering, and reader overlays (dictionary, clippings, bookmarks, TOC).
+- **Entry files**: `src/activities/reader/ReaderActivity.h`, `EpubReaderActivity.h`, `TxtReaderActivity.h`, `XtcReaderActivity.h`, `lib/Epub/Epub.h`.
+- **Key types**: `ReaderActivity`, `Epub`, `BookMetadataCache`, `Section`, `SectionPageIndex`, `Page`.
+- **Details**: `ReaderActivity` dispatches by file extension. For EPUBs, `lib/Epub/` parses ZIP/OPF/HTML/CSS and caches `book.bin`, `css_rules.cache`, and `layout/<bucket>/*.bin` under `/.crosspoint/epub_<hash>/`. Large chapters spill `SectionPageIndex` chunks to `<section>.pidx` on SD to stay within heap limits. See [EPUB Indexing](../epub-indexing.md) and [EPUB Render Modes](../epub-render-modes.md).
 
-## Reader and content pipeline
+## Notes and Bluetooth keyboard
 
-Reader orchestration starts in `src/activities/reader/ReaderActivity.h` and dispatches to format-specific readers.
-EPUB processing is implemented in `lib/Epub/`.
+- **Owns**: Standalone SD-card note taking (`/notes/`) over a Bluetooth LE HID keyboard.
+- **Entry files**: `src/activities/keyboard/NotesActivity.h`, `src/activities/keyboard/NoteEditorActivity.h`, `src/notes/NoteEditor.h`, `src/KeyboardRadio.h`, `src/KeyboardRadioPolicy.h`, `src/KeyboardBridge.h`.
+- **Key types**: `NotesActivity`, `NoteEditorActivity`, `NoteEditor` (16 KB edit buffer + 2 KB `EditHistory` undo), `keyboardradio::Radio`, `keyboardradio::CpuLockHold`.
+- **Details**: `KeyboardRadio` wraps the SDK `BleKeyboardHost` (NimBLE) on the device and a fake keyboard in the simulator. `KeyboardRadioPolicy.h` enforces the heap gate (`canStart`: 81,920 B free, 32,768 B block) and holds `HalPowerManager::Lock` while the radio runs so the CPU does not drop to 10 MHz idle. See [Keyboard layouts](../keyboard-layouts.md).
 
-```mermaid
-flowchart TD
-    A[Select book] --> B[ReaderActivity]
-    B --> C{Format}
-    C -->|EPUB| D[EPUB loader]
-    C -->|XTC| X[XTC reader]
-    C -->|TXT| T[TXT reader]
+## KOReader sync and Auto Sync
 
-    D --> E[Metadata and TOC]
-    E --> F[CSS rules]
-    F --> G[Section layout]
-    G --> H[Page cache]
-    H --> I[Page model]
-    I --> J[GfxRenderer]
-    J --> K[E-ink display]
+- **Owns**: Progress, stats, and clippings sync with KOReader sync servers (`http://` only; `https://` is refused because certificate checks are not enabled for sync).
+- **Entry files**: `lib/KOReaderSync/KOReaderSyncClient.h`, `src/activities/reader/KOReaderSyncActivity.h`, `src/network/SleepBookSync.h`, `src/sync/SyncState.h`, `src/sync/SyncPending.h`, `src/sync/KeptPosition.h`.
+- **Key types**: `KOReaderSyncClient`, `KOReaderCredentialStore`, `ProgressMapper`, `SyncState`, `SyncPending`, `SyncParked`, `KeptPosition`.
+- **Details**: `SyncPending` (`/.crosspoint/sync_pending.bin`) tracks dirty books; `SyncState` (`/.crosspoint/sync_state.bin`) tracks prepared scopes and catch-ups; `KeptPosition` (`sync_parked.bin`) holds remote positions pulled on wake/sleep to offer when a book opens. See [Reading Stats Sync](../reading-stats-sync.md).
 
-    X --> I
-    T --> I
-```
+## Bookmarks, clippings, and stats stores
 
-For EPUBs, the metadata step reads or writes `book.bin`, the CSS step reads or
-writes `css_rules.cache`, and the section layout step writes `layout/<bucket>/*.bin`.
+- **Owns**: Per-book bookmarks, text clippings, recent book history/pins, and reading session stats.
+- **Entry files**: `src/BookmarkStore.h`, `src/ClippingStore.h`, `src/RecentBooksStore.h`, `src/activities/reader/ReadingSessionJournal.h`.
+- **Key types**: `BookmarkStore`, `ClippingStore`, `RecentBooksStore`, `ReadingSessionJournal::Session`.
 
-Why caching matters:
+## Button input (one-button-per-action rule)
 
-- RAM is limited on ESP32-C3, so expensive parsed/layout data is persisted to SD
-- repeat opens/page navigation can reuse cached data instead of full reparsing
+- **Owns**: Logical button mapping, orientation-aware navigation, release suppression, and injected keyboard/chord events.
+- **Entry files**: `src/MappedInputManager.h`, `src/MappedInputManager.cpp`, `src/QuickActions.h`.
+- **Key types**: `MappedInputManager`, `MappedInputManager::Button`.
+- **Details**: X3 is button-only (`include/AppCapabilities.h` enforces `FREEINK_CAP_TOUCH == 0`). Activities use logical `Button` enums rather than raw GPIO pins. See [Controls](../controls.md).
 
-## Reader internals call graph
+## Web server, WebDAV, and WebSocket
 
-This diagram zooms into the EPUB path to show the main control and data flow from activity entry to on-screen draw.
+- **Owns**: Wi-Fi file transfer portal (`http://interleaf.local/` or device IP, AP hotspot `InterLeaf`), WebDAV, WebSocket uploads, and Calibre/OPDS/Nearby transfers.
+- **Entry files**: `src/activities/network/CrossPointWebServerActivity.h`, `src/network/CrossPointWebServer.h`, `src/network/WebDAVHandler.h`, `src/network/WebSocketOrigin.h`.
+- **Key types**: `CrossPointWebServer`, `WebDAVHandler`.
+- **Details**: HTTP runs on port 80 and WebSocket upload on port 81. Mutating HTTP/WebDAV requests check `webtransfer::isForeignOrigin` (`src/network/CrossPointWebServer.cpp`) and WebSocket handshakes check `originNamesAnyHost` (`src/network/WebSocketOrigin.h`) to reject cross-site browser requests while allowing non-browser clients (curl, Calibre, WebDAV apps). See [Webserver Endpoints](../webserver-endpoints.md).
 
-```mermaid
-flowchart TD
-    A[ReaderActivity onEnter] --> B{File type}
-    B -->|EPUB| C[Create Epub object]
-    B -->|XTC/TXT| Z[Use format-specific reader]
+## Persistence and atomic saves
 
-    C --> D[Epub load]
-    D --> E[Locate container and OPF]
-    E --> F[Build or load BookMetadataCache]
-    F --> G[Load TOC and spine]
-    G --> H[Load CSS cache or parse manifest/base-dir CSS]
+- **Owns**: User preferences, runtime state, and crash-safe SD file writes.
+- **Entry files**: `src/CrossPointSettings.h` (`SETTINGS`), `src/CrossPointState.h` (`APP_STATE`), `lib/Serialization/PersistableStore.h`, `lib/Serialization/AtomicFile.h`, `src/activities/reader/ProgressRecord.h`.
+- **Details**: Stores use `AtomicFile` or `OwnedFileSwap` (`.tmp` + `.bak` recovery) to survive power cuts. EPUB reading progress uses `progress_record` two-slot rotation (`progress.bin` and `progress.bin.bak` with CRC-32) to minimize sector writes. See [Data Cache](../data-cache.md) and [File Formats](../file-formats.md).
 
-    H --> I[EpubReaderActivity]
-    I --> J{Section cache exists for current settings?}
-    J -->|Yes| K[Read section bin from SD cache]
-    J -->|No| L[Parse chapter HTML and layout text]
-    L --> M[Apply typography settings and hyphenation]
-    M --> N[Write section cache bin]
+## SDK boundary
 
-    K --> O[Build page model]
-    N --> O
-    O --> P[GfxRenderer draw calls]
-    P --> Q[HAL display framebuffer update]
-    Q --> R[E-ink refresh policy]
-
-    S[SETTINGS singleton] -. influences .-> J
-    S -. influences .-> M
-    T[APP_STATE singleton] -. persists .-> U[Reading progress and resume context]
-    U -. used by .-> I
-```
-
-Notes:
-
-- CSS files are collected from the OPF manifest and, when needed, discovered by
-  streaming ZIP paths under the OPF content base directory; the firmware avoids
-  preloading the full ZIP central directory for large books.
-- "section cache exists" depends on cache-busting parameters such as font,
-  viewport size, paragraph alignment, forced paragraph indents, hyphenation,
-  embedded CSS, image rendering, Focus Reading, and Guide Dots settings
-- rendering favors reusing precomputed layout data to keep page turns responsive on constrained hardware
-- progress/session state is persisted so the reader can reopen at the last position after reboot/sleep
-
-## State and persistence
-
-Two singletons are central:
-
-- `src/CrossPointSettings.h` (`SETTINGS`): user preferences and behavior flags
-- `src/CrossPointState.h` (`APP_STATE`): runtime/session state such as current book and sleep context
-
-SD language sources, UI fallback fonts, and hyphenation packs live under
-`/.crossink/`. Most other SD-card persistence lives under `/.crosspoint/`. See file inventory in
-`docs/data-cache.md`; for binary cache formats, see `docs/file-formats.md`.
-
-## Networking architecture
-
-Network file transfer is controlled by `src/activities/network/CrossPointWebServerActivity.h` and served by `src/network/CrossPointWebServer.h`.
-
-Modes:
-
-- STA: join existing Wi-Fi network
-- AP: create hotspot
-- Calibre Wireless: STA flow specialized for Calibre plugin uploads
-
-Server behavior:
-
-- HTTP server on port 80
-- WebSocket upload server on port 81
-- WebDAV handler on the HTTP server
-- UDP discovery listener for upload clients
-- file operations backed by SD storage
-- browser APIs for file management, settings, fonts, OPDS servers, and saved Wi-Fi networks
-- activity requests faster loop responsiveness while server is running
-
-Endpoint reference: `docs/webserver-endpoints.md`.
+- **Owns**: Hardware abstraction between app code and `freeink-sdk/`.
+- **Entry files**: `lib/hal/` (`HalDisplay`, `HalStorage`, `HalGPIO`, `HalPowerManager`, `HalSystem`, `HalClock`, `HalTiltSensor`, `HalWifi`, `InputWake`), `include/AppCapabilities.h`, `include/DeviceCapabilities.h`, `freeink-sdk/`.
+- **Details**: App code uses `lib/hal/` and `FreeInkUI` abstractions; hardware drivers and NimBLE `BleKeyboardHost` live in `freeink-sdk/`.
 
 ## Build-time generated assets
 
-Some sources are generated and should not be edited manually.
+Do not edit generated headers directly; edit their sources and run the generator scripts:
 
-- `scripts/build_web.py` generates `src/network/html/*.generated.h` from the `web/` sources
-- `scripts/gen_i18n.py` generates `lib/I18n/I18nKeys.h`, `I18nStrings.h`, and `I18nStrings.cpp`
-- `scripts/generate_hyphenation_trie.py` generates hyphenation headers under `lib/Epub/Epub/hyphenation/generated/`
-
-When editing related source assets, regenerate via normal build steps/scripts.
-
-### Web portal preview
-
-When editing the web portal under `web/`, use the local preview server to see
-the composed pages without flashing a device:
-
-```sh
-python3 scripts/preview_web.py
-```
-
-The preview is available at `http://localhost:8000`. Pass a port number to use a
-different port:
-
-```sh
-python3 scripts/preview_web.py 9000
-```
-
-The preview server re-renders `web/templates/base.html`, `web/pages/*`, and
-shared assets on refresh, and it serves mock API responses for Files, Settings,
-Fonts, Wi-Fi, and OPDS data. It is for browser iteration only; firmware builds
-still use `scripts/build_web.py` to generate the flash-served headers.
-
-## Key directories
-
-- `src/`: app orchestration, settings/state, and activity implementations
-- `src/network/`: web server and sync networking
-- `src/components/`: theming and shared UI components
-- `lib/hal/`: hardware abstraction wrappers around freeink-sdk
-- `lib/Epub/`: EPUB parser, layout, CSS handling, and hyphenation
-- `lib/`: supporting libraries (fonts, text, filesystem helpers, etc.)
-- `freeink-sdk/`: hardware SDK submodule (display, input, storage, battery). Docs: https://freeink.org/docs
-- `docs/`: user and technical documentation
-
-## Embedded constraints that shape design
-
-- constrained RAM drives SD-first caching and careful allocations
-- e-ink refresh cost drives render/update batching choices
-- main loop responsiveness matters for input, power handling, and watchdog safety
-- background/network flows must cooperate with sleep and loop timing logic
-
-## Scope guardrails
-
-Before implementing larger ideas, check:
-
-- [SCOPE.md](../../SCOPE.md)
-- [GOVERNANCE.md](../../GOVERNANCE.md)
+- Web portal (`web/` -> `src/network/html/*.generated.h`): `scripts/build_web.py` (preview locally with `python3 scripts/preview_web.py`).
+- I18n (`lib/I18n/translations/english.yaml` -> `lib/I18n/I18nKeys.h`, `I18nStrings.*`): `scripts/gen_i18n.py`.
+- Icons (`src/components/icons/*.manifest`): `scripts/generate_icons.py`.
+- Hyphenation tries (`lib/Epub/Epub/hyphenation/generated/`): `scripts/generate_hyphenation_trie.py`.
