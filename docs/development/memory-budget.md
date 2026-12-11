@@ -81,6 +81,9 @@ Reference figures for the Xteink X3 (ESP32-C3 rev v0.4, 160 MHz single-core, 16 
 - **Calibrated simulator**: Run `device/tools/sim_x3.sh`, which sets `CROSSINK_SIMULATOR_INTERNAL_POOLS=130828,62000,2044` (calibrated 2026-12-11 against `interleaf_2026.12.11_calib_20261211-1004.log`).
 - **Automated comparison**: Run `device/tools/sim_compare.py DEVICE_LOG SIM_LOG`.
 - **Known simulator limits** (`device/tools/sim_x3.sh`, `PLAN.md`):
-  - **Home largest block**: Simulator reads `77,812 B` vs device `73,716 B` (~4 KB optimistic) because the device's TLSF allocator rounds requests up a size class while the simulator takes the exact smallest fit.
+  - **Home largest block (parked, issue #15)**: the simulator reads `77,812 B` vs the device's `73,716 B`, about 4 KB
+    optimistic. For anything that needs a large block at Home, use the device figure. Not USB and not TLSF rounding
+    (both ruled out); the device puts one more 1-8 KB block in pool A's span. Suspects and the next try are in
+    issue #15 and the `device/tools/sim_x3.sh` comment.
   - **No radio**: Wi-Fi, TLS, and NimBLE stack allocations are not executed in the simulator.
   - **64-bit host pointers**: Mac builds slightly over-count pointer/container sizes (safe/pessimistic direction).

@@ -25,10 +25,15 @@
 # 2026-12-11 (InterLeaf 2026.12.11, interleaf_2026.12.11_calib_20261211-1004.log): the device boots 194,948 B free
 # (largest 114,676), Home 97,796/73,716, reader enter 115,848/94,196, reading 114,500/94,196. The simulator read boot
 # 191,948, so A grows by 2,800 (128,028 -> 130,828): boot 194,748, Home 94,480, both still below the device.
-# Open gap: Home largest reads 77,812 vs the device's 73,716 (4 KB optimistic). No B size reproduces it (B < 62 KB
-# gives 90,100, B >= 63 KB gives 77,812): the device allocates ~4 KB in A's span after boot that the simulator
-# does not model (suspect the USB serial driver while a host is connected). Treat Home largest as 4 KB optimistic.
-# The allocator takes the smallest pool first and, inside a pool, the smallest fitting block (TLSF good fit).
+# Open gap: Home largest reads 77,812 vs the device's 73,716 (4 KB optimistic). The allocator now rounds each
+# request up a TLSF size class before it picks a block (simulator/src/esp_heap_caps.h), as the device does; that
+# changes nothing here (Home still 94,480/77,812). A pool sweep (A 116-138 KB, B 54-70 KB) reaches 73,716 only with
+# A + B <= 180 KB (122,000/58,000: Home 81,672 free, 16 KB below the device, past the 9.8 KB margin); every set with
+# Home free inside the margin reads 77,812 or more. So TLSF rounding is not the cause: something puts a 1-8 KB block in A's span
+# on the device and not in the simulator (r2-heapgap.md candidates 2-5). Not USB: HWCDC allocates everything
+# before Boot. Pools unchanged; treat Home largest as 4 KB optimistic. Parked 2026-12-11: GitHub issue #15.
+# The allocator takes the smallest pool first and, inside a pool, a block from the first TLSF class that fits the
+# request rounded up (TLSF good fit).
 # The allocator now tries A, then B, then C, and takes the smallest fitting block (as ESP-IDF does:
 # memory_layout.c soc_memory_types, TLSF good fit). That alone reproduces the device's Home largest
 # block 73,716 (interleaf_device1_20261130-0903.log 09:03:19) and boot largest 114,676.

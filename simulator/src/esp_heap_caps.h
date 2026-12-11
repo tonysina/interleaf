@@ -267,14 +267,19 @@ inline void* allocateFromPool(Pool& pool, const size_t requested, const size_t a
   // Light heap poisoning and 4-byte target alignment (heap-model-notes.md §2).
   const size_t cost = tlsf ? align4(requested + poisonOverhead) : requested + blockOverhead;
   const size_t rangeAlignment = tlsf && alignment <= alignof(std::max_align_t) ? 4 : alignment;
-  // TLSF takes the smallest free block that fits (good fit), not the lowest address: small allocations use up
-  // fragments and leave the big span whole (device: boot largest stays 0x1C000 - 12 through ~190 KB of boot work).
+  // TLSF good fit (heap-model-notes.md §3): mapping_search rounds a request >= the small block size up by one
+  // second-level interval minus 1, then takes a block from the first non-empty class >= that class, so a block
+  // in the request's own class is never used. tlsfFit gives a size's class floor, which orders classes. Within a
+  // class the lowest address stands in for TLSF's LIFO list.
   auto best = pool.freeRanges.end();
   if (tlsf) {
+    const size_t rounded = cost < 4 * pool.tlsfLists ? cost : cost + std::bit_floor(cost) / pool.tlsfLists - 1;
+    const size_t wanted = tlsfFit(rounded, pool.tlsfLists);
     for (auto it = pool.freeRanges.begin(); it != pool.freeRanges.end(); ++it) {
       const size_t start = (it->start + rangeAlignment - 1) & ~(rangeAlignment - 1);
+      const size_t fit = tlsfFit(it->size, pool.tlsfLists);
       if (start >= it->start && start - it->start <= it->size && cost <= it->size - (start - it->start) &&
-          (best == pool.freeRanges.end() || it->size < best->size))
+          fit >= wanted && (best == pool.freeRanges.end() || fit < tlsfFit(best->size, pool.tlsfLists)))
         best = it;
     }
   }

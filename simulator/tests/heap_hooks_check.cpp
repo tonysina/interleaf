@@ -42,6 +42,10 @@ static int checkPools() {
   assert(split && info.free_blocks == 3);
   heap_caps_free(split);
   assert(freeBytes() == 256);
+  // 128 costs 140: an exact fit for C's 140-byte block, but TLSF rounds the request up to class 144 and C's
+  // block is in class 128, so C is skipped (and A, B are too small).
+  assert(heap_caps_malloc(128, caps) == nullptr);
+  assert(freeBytes() == 256);
   std::printf("heap_hooks_check (X3 pools): ok\n");
   return 0;
 }
