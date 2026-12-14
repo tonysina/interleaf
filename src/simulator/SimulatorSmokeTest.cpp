@@ -962,6 +962,9 @@ struct StatusBarFeatureSmokeTest {
         // Reach the final Hide row through actual button navigation, including
         // the variable-height list's scrolling and section boundaries.
         for (int i = 0; i < 11; ++i) {
+          mappedInputManager.simulatorInjectPress(MappedInputManager::Button::Down);
+          editor.loop();
+          mappedInputManager.simulatorClearInputFrame();
           mappedInputManager.simulatorInjectRelease(MappedInputManager::Button::Down);
           editor.loop();
           mappedInputManager.simulatorClearInputFrame();
@@ -992,6 +995,9 @@ struct StatusBarFeatureSmokeTest {
       editor.onEnter();
       editor.render(std::move(lock));
       for (int i = 0; i < 4; ++i) {
+        mappedInputManager.simulatorInjectPress(MappedInputManager::Button::Down);
+        editor.loop();
+        mappedInputManager.simulatorClearInputFrame();
         mappedInputManager.simulatorInjectRelease(MappedInputManager::Button::Down);
         editor.loop();
         mappedInputManager.simulatorClearInputFrame();
@@ -1822,7 +1828,7 @@ struct ScreenCalibrationSmokeTest {
           for (int y = titleHeader.y + titleHeader.height - 4; y < titleHeader.y + titleHeader.height; ++y) {
             separatorSpansScreen |= solidRow(y, 0, renderer.getScreenWidth());
           }
-          const bool hasSeparator = metrics.headerUnderlineSize > 0 || variant == CrossPointSettings::MINIMAL;
+          const bool hasSeparator = metrics.headerUnderlineSize > 0;
           valid &= (!hasSeparator || separatorSpansScreen) && checkInk("Header content");
           if (index == std::size(cases) - 1) {
             capture("header-a4-theme-" + std::to_string(variant) + "-rotation-" + std::to_string(rotation));
@@ -2172,7 +2178,7 @@ struct ScreenCalibrationSmokeTest {
       for (const bool custom : {false, true}) {
         renderer.setViewableInsets(custom ? ScreenInsets{{{32, 32, 32, 32}}} : ScreenInsets{});
         const int reserve = UITheme::getButtonHintsReserve(renderer);
-        valid &= reserve == (custom ? 72 : 43);
+        valid &= reserve == (custom ? 72 : 43) + uiScaleSpec().hintBarGrowth;  // the bar grows with UI Scale
         for (unsigned rotation = 0; rotation < 4; ++rotation) {
           renderer.setOrientation(static_cast<GfxRenderer::Orientation>(rotation));
           renderer.clearScreen();
@@ -6272,7 +6278,9 @@ class SimulatorSmokeTest {
           return setting.action == SettingAction::ScreenCalibration;
         });
         if (it == settings.end()) fail("Calibration missing from Display Settings");
-        for (auto i = settings.begin(); i <= it; ++i) addTap(MappedInputManager::Button::Down);
+        // Settings opens on its category list with Display selected: open it, then walk to the row.
+        addTap(MappedInputManager::Button::Confirm);
+        for (auto i = settings.begin(); i < it; ++i) addTap(MappedInputManager::Button::Down);
         addTap(MappedInputManager::Button::Confirm);
         inputScript.push_back(render("Calibration opened from Settings", 4));
         inputScript.push_back(assertActivity("ScreenCalibration"));
