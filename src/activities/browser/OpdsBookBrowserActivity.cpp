@@ -364,7 +364,7 @@ void OpdsBookBrowserActivity::buildBrowsingScreen(UiApp::ScreenType& screen) {
   visibleRows = rows > 0 ? rows : 1;
   topIndex = scrollListBy(topIndex, 0, visibleRows, static_cast<int>(entryCount));  // clamp to range
   props.topIndex = static_cast<uint16_t>(topIndex);
-  screen.list(props);
+  drawUiList(screen, props);
 }
 
 void OpdsBookBrowserActivity::provideRow(void* user, const uint16_t index, fui::ListItem& item) {

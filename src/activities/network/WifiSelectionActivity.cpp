@@ -1143,7 +1143,7 @@ void WifiSelectionActivity::buildListScreen(UiApp::ScreenType& screen) {
   visibleRows = rows > 0 ? rows : 1;
   topIndex = scrollListBy(topIndex, 0, visibleRows, static_cast<int>(networks.size()));  // clamp to range
   props.topIndex = static_cast<uint16_t>(topIndex);
-  screen.list(props);
+  drawUiList(screen, props);
 }
 
 void WifiSelectionActivity::renderNetworkList(const Rect* screen, const ThemeMetrics* metrics) {

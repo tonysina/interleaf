@@ -226,7 +226,7 @@ void NetworkModeSelectionActivity::buildListScreen(UiApp::ScreenType& screen) {
   listNav.visibleRows = visibleRows;
   listNav.syncToProps(screen.body(), props.rowHeight, props.rowGap, listCount, props);
   topIndex = listNav.top;
-  screen.list(props);
+  drawUiList(screen, props);
   topIndex = listNav.top;
 }
 

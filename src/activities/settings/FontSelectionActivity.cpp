@@ -392,7 +392,7 @@ void FontSelectionActivity::buildListScreen(UiApp::ScreenType& screen) {
                                       : scrollListBy(topIndex_, 0, visibleRows_, fontCount);
   initialViewportPending_ = false;
   props.topIndex = static_cast<uint16_t>(topIndex_);
-  screen.list(props);
+  drawUiList(screen, props);
 }
 
 void FontSelectionActivity::updateLayoutMetrics() {

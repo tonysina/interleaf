@@ -442,7 +442,7 @@ void KOReaderSettingsActivity::buildListScreen(UiApp::ScreenType& screen) {
   // Section headings make rows variable height; ListNav pages by what was drawn.
   listNav.syncToProps(screen.body(), props.rowHeight, props.rowGap, ROW_COUNT, props);
   topIndex = listNav.top;
-  screen.list(props);
+  drawUiList(screen, props);
 }
 
 void KOReaderSettingsActivity::render(RenderLock&&) {

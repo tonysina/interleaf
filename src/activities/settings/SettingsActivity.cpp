@@ -1385,7 +1385,7 @@ void SettingsActivity::buildSettingsScreen(UiApp::ScreenType& screen) {
     props.labelText = screen.theme().bodyText;
     props.valueInset = 8;  // as the setting rows
     configureUiList(props, screen.theme(), screen.body());
-    screen.list(props);
+    drawUiList(screen, props);
     return;
   }
 
@@ -1472,7 +1472,7 @@ void SettingsActivity::buildSettingsScreen(UiApp::ScreenType& screen) {
   visibleRows = rows > 0 ? rows : 1;
   topIndex = scrollListBy(topIndex, 0, visibleRows, settingsCount);  // clamp to range
   props.topIndex = static_cast<uint16_t>(topIndex);
-  screen.list(props);
+  drawUiList(screen, props);
 }
 
 void SettingsActivity::render(RenderLock&&) {

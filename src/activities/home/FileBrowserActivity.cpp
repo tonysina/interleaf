@@ -1425,7 +1425,7 @@ void FileBrowserActivity::buildListScreen(UiApp::ScreenType& screen) {
   props.partialTrailingRow = false;
   {
     FilenameUiFontScope fonts(uiTarget, renderer);
-    screen.list(props);
+    drawUiList(screen, props);
   }
   if (usesVirtualList) topIndex = listNav.top;
   // The nav path knows how many rows the layout actually fits; the local

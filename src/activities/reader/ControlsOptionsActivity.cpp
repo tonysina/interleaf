@@ -385,7 +385,7 @@ void ControlsOptionsActivity::buildOptionsScreen(UiApp::ScreenType& screen) {
   visibleRows = rows > 0 ? rows : 1;
   topIndex = scrollListBy(topIndex, 0, visibleRows, settingsCount);
   props.topIndex = static_cast<uint16_t>(topIndex);
-  screen.list(props);
+  drawUiList(screen, props);
 }
 
 void ControlsOptionsActivity::render(RenderLock&&) {

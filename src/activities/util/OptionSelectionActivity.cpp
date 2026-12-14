@@ -134,7 +134,7 @@ void OptionSelectionActivity::buildOptionsScreen(UiApp::ScreenType& screen) {
                                       : scrollListBy(topIndex_, 0, visibleRows_, optionCount);
   initialViewportPending_ = false;
   props.topIndex = static_cast<uint16_t>(topIndex_);
-  screen.list(props);
+  drawUiList(screen, props);
 }
 
 void OptionSelectionActivity::render(RenderLock&&) {

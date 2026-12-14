@@ -146,7 +146,7 @@ void XtcReaderChapterSelectionActivity::buildChapterScreen(UiApp::ScreenType& sc
   props.action = ACTION_ROW;
   props.inputMask = fui::InputTouch;
   props.topIndex = 0;
-  screen.list(props);
+  drawUiList(screen, props);
   fui::drawListScrollIndicator(screen.target(), screen.body(), chapterCount, visibleRows, topIndex,
                                screen.theme().listScrollWidth, screen.theme().listScrollSide,
                                screen.theme().listScrollInset);

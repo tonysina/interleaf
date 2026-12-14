@@ -1205,7 +1205,7 @@ void LibraryActivity::buildListScreen(UiApp::ScreenType& screen) {
   topIndex = listNav.top;
   {
     FilenameUiFontScope fonts(uiTarget, renderer);
-    screen.list(props);
+    drawUiList(screen, props);
   }
   if (sort == Sort::RecentlyRead && !SETTINGS.libraryHideFinishedBooks && listNav.trusts(props.count)) {
     // Use the actual full-row count after layout. The row provider can be

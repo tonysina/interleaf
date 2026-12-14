@@ -421,7 +421,7 @@ void EpubReaderClippingListActivity::buildListScreen(UiApp::ScreenType& screen) 
   props.count = static_cast<uint16_t>(count);
   props.selectedIndex = static_cast<int16_t>(selectedIndex);
   props.topIndex = static_cast<uint16_t>(topIndex);
-  screen.list(props);
+  drawUiList(screen, props);
 }
 
 void EpubReaderClippingListActivity::renderDetail() {

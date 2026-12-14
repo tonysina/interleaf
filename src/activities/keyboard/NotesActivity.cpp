@@ -812,7 +812,7 @@ void NotesActivity::buildScreen(UiScreen& screen) {
   const auto rows = configureUiList(props, screen.theme(), screen.body());
   nav.visibleRows = rows > 0 ? rows : 1;
   syncListViewport(screen, props);
-  screen.list(props);
+  drawUiList(screen, props);
 }
 
 void NotesActivity::drawChrome() {

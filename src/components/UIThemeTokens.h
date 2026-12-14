@@ -52,6 +52,19 @@ inline uint16_t configureUiList(freeink::ui::ListProps& props, const freeink::ui
   return freeink::ui::listVisibleRows(rect, props.rowHeight, props.rowGap);
 }
 
+// Use in place of screen.list(props). RoundedRaff look: only the selected row is bold. The SDK draws during
+// list(), so the flag is set for this draw only; props.items always point at the screen's own (mutable) rows.
+template <typename Screen>
+inline void drawUiList(Screen& screen, const freeink::ui::ListProps& props) {
+  auto* selected = props.items && props.selectedIndex >= 0 && props.selectedIndex < static_cast<int>(props.count)
+                       ? const_cast<freeink::ui::ListItem*>(&props.items[props.selectedIndex])
+                       : nullptr;
+  const bool wasBold = selected && selected->bold;
+  if (selected) selected->bold = true;
+  screen.list(props);
+  if (selected) selected->bold = wasBold;
+}
+
 inline void configureUiListSectionHeaders(freeink::ui::ListProps& props, const freeink::ui::ThemeTokens& tokens) {
   props.headerText = tokens.titleText;
   props.headerText.bold = true;
@@ -93,6 +106,5 @@ inline freeink::ui::ThemeTokens uiThemeTokens(const freeink::ui::GfxRendererTarg
   tokens.headerUnderline = static_cast<uint8_t>(metrics.headerUnderlineSize);
   tokens.headerTitleAlign = static_cast<fui::TextAlign>(metrics.headerTitleAlign);
   tokens.bodyText.bold = metrics.listTitleBold;
-  tokens.listBoldSelected = true;
   return tokens;
 }

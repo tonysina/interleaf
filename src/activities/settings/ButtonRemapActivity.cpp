@@ -195,7 +195,7 @@ void ButtonRemapActivity::buildListScreen(UiApp::ScreenType& screen) {
   props.valueText = screen.theme().smallText;
   const fui::Rect listRect = screen.body();
   configureUiList(props, screen.theme(), listRect);
-  screen.list(props);
+  drawUiList(screen, props);
 }
 
 void ButtonRemapActivity::refreshListItems() {
