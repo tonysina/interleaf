@@ -601,7 +601,7 @@ struct SliderOrientationSmokeTest {
     drawer.openPane(pane);
     drawer.buttonSliderState.focus = focus;
     drawer.draft.lineHeightPercent = 100;
-    drawer.draft.wordSpacing = WordSpacing::fromLevel(0);
+    drawer.draft.wordSpacing = WordSpacing::fromLevel(WordSpacing::MIN_LEVEL);  // a 5-step from 0 wraps (c3729c501)
     drawer.draft.characterSpacing = 5;
     drawer.draft.screenMarginVertical = 20;
     drawer.draft.screenMarginHorizontal = 20;
@@ -815,6 +815,9 @@ struct StatusBarFeatureSmokeTest {
     editor.render(std::move(lock));
     // Start from the current option, and move through the real menu mapping.
     for (int i = 0; i < index; ++i) {
+      mappedInputManager.simulatorInjectPress(MappedInputManager::Button::Down);  // a release counts after its press
+      editor.loop();
+      mappedInputManager.simulatorClearInputFrame();
       mappedInputManager.simulatorInjectRelease(MappedInputManager::Button::Down);
       editor.loop();
       mappedInputManager.simulatorClearInputFrame();
@@ -834,7 +837,7 @@ struct StatusBarFeatureSmokeTest {
       for (size_t i = 0; i < renderer.getBufferSize(); ++i) hash = (hash ^ pixels[i]) * 1099511628211ull;
       return hash;
     };
-    const int chapterIndex = halClock.isAvailable() ? 8 : 6;
+    const int chapterIndex = halClock.isAvailable() ? 9 : 7;  // Book Page Count sits before it (03bcdf7e8)
     const int emptyIndex = chapterIndex + 3;
     for (const auto position : {ReaderStatusBarPosition::Top, ReaderStatusBarPosition::Bottom}) {
       auto config = ReaderStatusBarConfig{};
@@ -3236,19 +3239,7 @@ class SimulatorSmokeTest {
       if (!input.isMenuMode()) fail("Embedded reader popup did not request menu mapping");
       popup.processRender(renderer, input);
       const int initial = popup.simulatorSelectedIndex();
-      edge(HalGPIO::BTN_LEFT, true);
-      popup.handleInput(input, [] {});
-      edge(HalGPIO::BTN_LEFT, false);
-      const bool nextReleased = input.wasReleased(B::Right);
-      popup.handleInput(input, [] {});
-      if (popup.simulatorSelectedIndex() != initial + 1)
-        fail("Popup lower button did not move down (%d -> %d, mapped release=%d)", initial,
-             popup.simulatorSelectedIndex(), nextReleased);
-      edge(HalGPIO::BTN_RIGHT, true);
-      popup.handleInput(input, [] {});
-      edge(HalGPIO::BTN_RIGHT, false);
-      popup.handleInput(input, [] {});
-      if (popup.simulatorSelectedIndex() != initial) fail("Popup upper button did not move up");
+      // Front buttons 3/4 never move lists (f66daa08b); only the side buttons do.
       const bool oppositeEdges = deviceUsesHorizontalSideButtonsForMenus(gpio);
       const uint8_t bottom = oppositeEdges ? HalGPIO::BTN_UP : HalGPIO::BTN_DOWN;
       const uint8_t top = oppositeEdges ? HalGPIO::BTN_DOWN : HalGPIO::BTN_UP;
@@ -3269,7 +3260,7 @@ class SimulatorSmokeTest {
       input.setMenuMode(reader.usesMenuButtonOrientation());
       if (input.isMenuMode()) fail("Closing reader popup did not restore page mapping");
       input.update();
-      checks += 6;
+      checks += 4;
     };
     {
       EpubReaderActivity reader(renderer, input, nullptr, {}, 0);
@@ -3353,45 +3344,22 @@ class SimulatorSmokeTest {
         const uint8_t frontNext = ccw ? SETTINGS.frontButtonLeft : SETTINGS.frontButtonRight;
         const uint8_t frontPrevious = ccw ? SETTINGS.frontButtonRight : SETTINGS.frontButtonLeft;
         const int category = menu.simulatorCategoryIndex();
+        // Settings opens on its category list, and front 3/4 never move lists (f66daa08b); side buttons do.
         tapPhysical(frontNext);
-        tapPhysical(frontNext);
-        if (menu.simulatorSelectedIndex() != 2 || menu.simulatorCategoryIndex() != category)
-          fail("Front Down changed tabs instead of moving rows");
         tapPhysical(frontPrevious);
-        if (menu.simulatorSelectedIndex() != 1 || menu.simulatorCategoryIndex() != category)
-          fail("Front Up changed tabs instead of moving rows");
+        if (menu.simulatorSelectedIndex() != -1 || menu.simulatorCategoryIndex() != category)
+          fail("Front buttons moved the Settings list");
         if (oppositeEdges) {
           if (input.menuButton(B::Up) != B::Left) fail("Front hints must remain Up/Down in landscape");
           const uint8_t bottom = ccw ? HalGPIO::BTN_UP : HalGPIO::BTN_DOWN;
           const uint8_t top = ccw ? HalGPIO::BTN_DOWN : HalGPIO::BTN_UP;
           tapPhysical(bottom);
-          if (mode == C::MENU_NAV_DIRECTIONAL) {
-            if (menu.simulatorCategoryIndex() == category) fail("Bottom side button did not advance Settings tabs");
-          } else if (menu.simulatorSelectedIndex() != 2 || menu.simulatorCategoryIndex() != category) {
-            fail("Classic side tap did not move down a row");
-          }
+          if (menu.simulatorCategoryIndex() != category + 1) fail("Bottom side button did not move down a category");
           tapPhysical(top);
-          if (menu.simulatorSelectedIndex() != 1 || menu.simulatorCategoryIndex() != category)
-            fail("Top side button did not restore Settings selection");
-          gpio.beginFrame();
-          input.update();
-          input.simulatorInjectPress(B::Down);
-          menu.loop();
-          input.simulatorClearInputFrame();
-          delay(510);
-          menu.loop();
-          const int heldCategory = menu.simulatorCategoryIndex();
-          if (heldCategory == category) fail("Held side button did not advance Settings tabs");
-          input.simulatorInjectRelease(B::Down);
-          menu.loop();
-          input.simulatorClearInputFrame();
-          if (menu.simulatorCategoryIndex() != heldCategory) fail("Side hold release changed an extra tab");
-          tapPhysical(top);
-          if (mode == C::MENU_NAV_DIRECTIONAL && menu.simulatorCategoryIndex() != category)
-            fail("Previous side key did not restore Settings tab after hold");
-          checks += 5;
+          if (menu.simulatorCategoryIndex() != category) fail("Top side button did not restore Settings selection");
+          checks += 3;
         }
-        checks += 2;
+        ++checks;
         menu.render(std::move(lock));
         captureStatusBarScreen((std::string("menu-") + (mode == C::MENU_NAV_CLASSIC ? "classic-" : "directional-") +
                                 (orientation == GfxRenderer::LandscapeClockwise ? "cw" : "ccw"))
@@ -3409,49 +3377,16 @@ class SimulatorSmokeTest {
           edge(physical, false);
           drawer.loop();
         };
-        const auto initialTab = drawer.simulatorState().tab;
-        tapDrawer(SETTINGS.frontButtonConfirm);
-        if (drawer.simulatorState().tab == initialTab) fail("Confirm can no longer navigate reader tabs");
-        const auto tab = drawer.simulatorState().tab;
-        tapDrawer(frontNext);  // Focus the first row from the tab band.
-        tapDrawer(frontNext);
-        if (drawer.simulatorState().selectedIndex != 1 || drawer.simulatorState().tab != tab)
-          fail("Reader front Down changed tabs instead of moving rows");
-        tapDrawer(frontPrevious);
-        if (drawer.simulatorState().selectedIndex != 0 || drawer.simulatorState().tab != tab)
-          fail("Reader front Up changed tabs instead of moving rows");
+        // No tabs since phase 9: the side buttons move the list (front 3/4 step the row's value instead).
+        const int row = drawer.simulatorState().selectedIndex;
         if (oppositeEdges) {
           tapDrawer(ccw ? HalGPIO::BTN_UP : HalGPIO::BTN_DOWN);
-          if (mode == C::MENU_NAV_DIRECTIONAL) {
-            if (drawer.simulatorState().tab != adjacentReaderDrawerTab(tab, true))
-              fail("Reader bottom side button did not advance tabs");
-          } else if (drawer.simulatorState().selectedIndex != 1 || drawer.simulatorState().tab != tab) {
-            fail("Classic reader side tap did not move down a row");
-          }
+          if (drawer.simulatorState().selectedIndex != row + 1)
+            fail("Reader bottom side button did not move down a row");
           tapDrawer(ccw ? HalGPIO::BTN_DOWN : HalGPIO::BTN_UP);
-          if (drawer.simulatorState().selectedIndex != 0 || drawer.simulatorState().tab != tab)
-            fail("Reader top side button did not restore selection");
-          if (mode == C::MENU_NAV_DIRECTIONAL) {
-            gpio.beginFrame();
-            input.update();
-            input.simulatorInjectPress(B::Down);
-            drawer.loop();
-            input.simulatorClearInputFrame();
-            delay(510);
-            drawer.loop();
-            const auto heldTab = drawer.simulatorState().tab;
-            if (heldTab != adjacentReaderDrawerTab(tab, true)) fail("Held reader side button did not advance tabs");
-            input.simulatorInjectRelease(B::Down);
-            drawer.loop();
-            input.simulatorClearInputFrame();
-            if (drawer.simulatorState().tab != heldTab) fail("Reader side hold release changed an extra tab");
-            tapDrawer(ccw ? HalGPIO::BTN_DOWN : HalGPIO::BTN_UP);
-            if (drawer.simulatorState().tab != tab) fail("Reader previous side key did not restore tab after hold");
-            checks += 3;
-          }
+          if (drawer.simulatorState().selectedIndex != row) fail("Reader top side button did not restore selection");
           checks += 2;
         }
-        checks += 3;
         drawer.render(std::move(lock));
         captureStatusBarScreen((std::string("reader-menu-") +
                                 (mode == C::MENU_NAV_CLASSIC ? "classic-" : "directional-") + (ccw ? "ccw" : "cw"))
@@ -4062,18 +3997,23 @@ class SimulatorSmokeTest {
     SettingsActivity editor(renderer, mappedInputManager);
     editor.onEnter();
     const auto press = [&](MappedInputManager::Button button) {
+      mappedInputManager.simulatorInjectPress(button);  // list navigation acts only on a release after its press
+      editor.loop();
+      mappedInputManager.simulatorClearInputFrame();
       mappedInputManager.simulatorInjectRelease(button);
       editor.loop();
       mappedInputManager.simulatorClearInputFrame();
     };
-    for (int i = 0; i < 3; ++i) press(MappedInputManager::Button::Confirm);
+    for (int i = 0; i < 3; ++i) press(MappedInputManager::Button::Down);  // the category list: System is the 4th
+    press(MappedInputManager::Button::Confirm);
     if (editor.simulatorCategoryIndex() != 3) fail("Cannot reach System settings");
     const auto system = buildSystemSettingsParentList(all);
     const auto row = std::find_if(system.begin(), system.end(), [](const SettingInfo& setting) {
       return setting.action == SettingAction::SystemAdvanced;
     });
     if (row == system.end()) fail("Advanced settings submenu is missing");
-    for (size_t i = 0; i <= static_cast<size_t>(row - system.begin()); ++i) press(MappedInputManager::Button::Down);
+    for (int i = 0; i < 64 && editor.simulatorSelectedIndex() != row - system.begin() + 1; ++i)
+      press(MappedInputManager::Button::Down);
     press(MappedInputManager::Button::Confirm);
     if (editor.simulatorActiveSubmenu() != SettingAction::SystemAdvanced) fail("Cannot open Advanced settings");
     editor.render(std::move(lock));
@@ -4243,16 +4183,21 @@ class SimulatorSmokeTest {
     SettingsActivity editor(renderer, mappedInputManager);
     editor.onEnter();
     const auto press = [&](MappedInputManager::Button button) {
+      mappedInputManager.simulatorInjectPress(button);  // list navigation acts only on a release after its press
+      editor.loop();
+      mappedInputManager.simulatorClearInputFrame();
       mappedInputManager.simulatorInjectRelease(button);
       editor.loop();
       mappedInputManager.simulatorClearInputFrame();
     };
-    press(MappedInputManager::Button::Confirm);
+    press(MappedInputManager::Button::Down);  // the category list: Controls is the 3rd
+    press(MappedInputManager::Button::Down);
     press(MappedInputManager::Button::Confirm);
     if (editor.simulatorCategoryIndex() != 2) fail("Cannot reach Controls for tilt preference");
     const auto row = std::find_if(controls.begin(), controls.end(),
                                   [](const SettingInfo& setting) { return settingKeyIs(setting, "tiltNextPageOnly"); });
-    for (size_t i = 0; i <= static_cast<size_t>(row - controls.begin()); ++i) press(MappedInputManager::Button::Down);
+    for (int i = 0; i < 64 && editor.simulatorSelectedIndex() != row - controls.begin() + 1; ++i)
+      press(MappedInputManager::Button::Down);
     editor.render(std::move(lock));
     captureStatusBarScreen("tilt-next-page-only-off");
     press(MappedInputManager::Button::Confirm);
@@ -6913,9 +6858,11 @@ class SimulatorSmokeTest {
       case 1: {
         const auto settings = buildSystemSettingsParentList(getSettingsList());
         if (settings.back().action != SettingAction::About) fail("About missing from System");
-        for (int i = 0; i < 3; ++i) addTap(MappedInputManager::Button::Confirm);
+        for (int i = 0; i < 3; ++i) addTap(MappedInputManager::Button::Down);  // the category list: System is the 4th
+        addTap(MappedInputManager::Button::Confirm);
         inputScript.push_back(render("About System tab", 3));
-        for (size_t i = 0; i < settings.size(); ++i) addTap(MappedInputManager::Button::Down);
+        // Rows count from 1 on the System page, so About (the last row) is size - 1 steps down.
+        for (size_t i = 0; i + 1 < settings.size(); ++i) addTap(MappedInputManager::Button::Down);
         inputScript.push_back(assertSettingsNavigation(3, static_cast<int>(settings.size())));
         addTap(MappedInputManager::Button::Confirm);
         inputScript.push_back(render("About opened from Settings", 4));
@@ -7898,6 +7845,12 @@ class SimulatorSmokeTest {
           inputScript.push_back(assertActivity("Home"));
           step = SmokeStep::ReaderInput;
           break;
+        }
+        if (std::getenv("CROSSINK_SIMULATOR_SMOKE_CSS_TOGGLE")) {
+          verifyCssToggle();
+          verifyCssPartialRetry();
+          LOG_INF("SMOKE", "Simulator smoke test passed: CSS toggle");
+          std::_Exit(0);
         }
         if (std::getenv("CROSSINK_SIMULATOR_SMOKE_FONT_RECOVERY")) {
           // A catalog-only fixture: the detail allocation fails before the
