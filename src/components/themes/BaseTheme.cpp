@@ -144,56 +144,6 @@ void BaseTheme::drawProgressBar(const GfxRenderer& renderer, Rect rect, const si
   renderer.drawCenteredText(UI_10_FONT_ID, rect.y + rect.height + 15, percentText.c_str());
 }
 
-void BaseTheme::drawButtonHints(GfxRenderer& renderer, const char* btn1, const char* btn2, const char* btn3,
-                                const char* btn4, const bool allowInvertedText) const {
-  const GfxRenderer::Orientation orig_orientation = renderer.getOrientation();
-  const bool invertText = allowInvertedText && orig_orientation == GfxRenderer::Orientation::PortraitInverted;
-  renderer.setOrientation(GfxRenderer::Orientation::Portrait);
-
-  const int pageHeight = renderer.getScreenHeight();
-  constexpr int buttonWidth = 106;
-  const int hintFontId = uiScaleSpec().hintFontId;
-  const int buttonHeight = UITheme::getInstance().getMetrics().buttonHintsHeight;
-  const int buttonY = buttonHeight + UITheme::getButtonHintsBottomInset(renderer);  // Distance from bottom
-  const int textYOffset = std::max(1, (buttonHeight - renderer.getTextHeight(hintFontId)) / 2);
-  // Keyed to the portrait panel width: the 528-wide X3 gets more spacing than
-  // the 480-wide boards (X4, X4 Pro, and the other 800x480 panels).
-  constexpr int narrowButtonPositions[] = {25, 130, 245, 350};
-  constexpr int wideButtonPositions[] = {38, 154, 268, 384};
-  const int* buttonPositions = renderer.getScreenWidth() >= 528 ? wideButtonPositions : narrowButtonPositions;
-  // Blank labels draw nothing here, so they take no space; boxes grow with their labels (UITheme::layoutHintBoxes).
-  const char* labels[] = {btn1, btn2, btn3, btn4};
-  std::replace_if(
-      std::begin(labels), std::end(labels), [](const char* label) { return label != nullptr && label[0] == '\0'; },
-      nullptr);
-  UITheme::HintBoxes boxes;
-  UITheme::layoutHintBoxes(renderer, hintFontId, labels, buttonPositions, buttonWidth, 8, boxes);
-  // Clear the whole band first: a blank (nullptr) button draws nothing, so an overlay such as a popup must not
-  // leave the labels of the screen beneath showing.
-  renderer.fillRect(0, pageHeight - buttonY, renderer.getScreenWidth(), buttonY, false);
-
-  for (int i = 0; i < 4; i++) {
-    if (labels[i] == nullptr) continue;
-    renderer.fillRect(boxes.x[i], pageHeight - buttonY, boxes.width[i], buttonHeight, false);
-    renderer.drawRect(boxes.x[i], pageHeight - buttonY, boxes.width[i], buttonHeight);
-  }
-
-  renderer.setOrientation(invertText ? GfxRenderer::Orientation::PortraitInverted : GfxRenderer::Orientation::Portrait);
-  const int textY =
-      invertText ? UITheme::getButtonHintsBottomInset(renderer) + textYOffset : pageHeight - buttonY + textYOffset;
-
-  for (int i = 0; i < 4; i++) {
-    if (labels[i] == nullptr) continue;
-    const char* text = boxes.text[i].c_str();
-    const int textWidth = renderer.getTextWidth(hintFontId, text);
-    // Inverted text is drawn in the flipped frame, where the same box starts at the mirrored x.
-    const int boxX = invertText ? renderer.getScreenWidth() - boxes.x[i] - boxes.width[i] : boxes.x[i];
-    renderer.drawText(hintFontId, boxX + (boxes.width[i] - textWidth) / 2, textY, text);
-  }
-
-  renderer.setOrientation(orig_orientation);
-}
-
 void BaseTheme::drawSideButtonHints(const GfxRenderer& renderer, const char* topBtn, const char* bottomBtn) const {
   const int screenWidth = renderer.getScreenWidth();
   constexpr int buttonWidth = BaseMetrics::values.sideButtonHintsWidth;  // Width on screen (height when rotated)

@@ -1671,14 +1671,15 @@ struct ScreenCalibrationSmokeTest {
       for (unsigned rotation = 0; rotation < 4; ++rotation) {
         renderer.setOrientation(GfxRenderer::Portrait);
         const int x = renderer.getScreenWidth() >= 528 ? 70 : 63;
-        const int y = renderer.getScreenHeight() - UITheme::getButtonHintsBottomInset(renderer) - 30;
+        const int y =
+            renderer.getScreenHeight() - UITheme::getButtonHintsReserve(renderer) - 3;  // just above the hints
         renderer.clearScreen();
         renderer.fillRect(x, y, 2, 2);
         renderer.setOrientation(static_cast<GfxRenderer::Orientation>(rotation));
         GUI.drawButtonHints(renderer, "", nullptr, nullptr, nullptr);
         valid &= renderer.getOrientation() == static_cast<GfxRenderer::Orientation>(rotation);
         renderer.setOrientation(GfxRenderer::Portrait);
-        valid &= renderer.isPixelBlack(x, y);  // Above the inactive marker, inside the old full-size clear.
+        valid &= renderer.isPixelBlack(x, y);  // Hints never erase book text above their strip.
       }
 
       // Exercise both entry paths with a real selectable word and ink between the hints.

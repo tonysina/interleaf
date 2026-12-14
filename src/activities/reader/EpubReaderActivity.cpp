@@ -8081,7 +8081,7 @@ bool EpubReaderActivity::renderContents(std::unique_ptr<Page> page, const int fo
       // needs only a single hint by the physical button assigned to Back.
       const auto visible = [](const char* label) { return label && *label ? label : nullptr; };
       GUI.drawButtonHints(renderer, visible(labels.btn1), visible(labels.btn2), visible(labels.btn3),
-                          visible(labels.btn4), true);
+                          visible(labels.btn4), true, /*overPage=*/true);
     }
   };
 

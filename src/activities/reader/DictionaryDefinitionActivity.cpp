@@ -1561,7 +1561,7 @@ void DictionaryDefinitionActivity::render(RenderLock&&) {
   const char* btn2 = inlineFailureFeedback ? tr(STR_DONE) : (showLookupButton ? tr(STR_LOOKUP_SHORT) : "");
   const char* btn4 = showLookupButton ? tr(STR_DICT_SWITCH) : "";
   const auto labels = mappedInput.mapLabels(mappedInput.withBackArrow(tr(STR_BACK)), btn2, "", btn4);
-  GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
+  GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4, false, hasModalBackground());
   wordSelectHintsVisible_ = false;
 
   if (hasModalBackground()) {

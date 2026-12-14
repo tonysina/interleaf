@@ -389,11 +389,11 @@ void drawBookCover(const GfxRenderer& renderer, const Rect& coverRect, const Rec
 void MinimalTheme::setHomeButtonHintSelection(const int selectedIndex) { homeButtonHintSelection = selectedIndex; }
 
 void MinimalTheme::drawButtonHints(GfxRenderer& renderer, const char* btn1, const char* btn2, const char* btn3,
-                                   const char* btn4, const bool allowInvertedText) const {
+                                   const char* btn4, const bool allowInvertedText, const bool overPage) const {
   // RoundedRaff hint bar; Home's rocker navigation shades the selected key (set just before this call).
   const int selectedIndex = homeButtonHintSelection;
   homeButtonHintSelection = -1;
-  drawHintBar(renderer, btn1, btn2, btn3, btn4, allowInvertedText, selectedIndex);
+  drawHintBar(renderer, btn1, btn2, btn3, btn4, allowInvertedText, selectedIndex, overPage);
 }
 
 Rect MinimalTheme::getHomeCoverRect(const GfxRenderer& renderer) {

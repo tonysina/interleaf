@@ -258,12 +258,13 @@ void RoundedRaffTheme::drawList(const GfxRenderer& renderer, Rect rect, int item
 }
 
 void RoundedRaffTheme::drawButtonHints(GfxRenderer& renderer, const char* btn1, const char* btn2, const char* btn3,
-                                       const char* btn4, const bool allowInvertedText) const {
-  drawHintBar(renderer, btn1, btn2, btn3, btn4, allowInvertedText, -1);
+                                       const char* btn4, const bool allowInvertedText, const bool overPage) const {
+  drawHintBar(renderer, btn1, btn2, btn3, btn4, allowInvertedText, -1, overPage);
 }
 
 void RoundedRaffTheme::drawHintBar(GfxRenderer& renderer, const char* btn1, const char* btn2, const char* btn3,
-                                   const char* btn4, const bool allowInvertedText, const int selectedIndex) const {
+                                   const char* btn4, const bool allowInvertedText, const int selectedIndex,
+                                   const bool overPage) const {
   const GfxRenderer::Orientation origOrientation = renderer.getOrientation();
   const bool invertText = allowInvertedText && origOrientation == GfxRenderer::Orientation::PortraitInverted;
   renderer.setOrientation(GfxRenderer::Orientation::Portrait);
@@ -286,10 +287,7 @@ void RoundedRaffTheme::drawHintBar(GfxRenderer& renderer, const char* btn1, cons
   UITheme::HintBoxes boxes;
   UITheme::layoutHintBoxes(renderer, guideFontId, labels, slotX, slotWidth, 8, boxes);
 
-  // A lone hint can overlay a reader page. Menus and popups replace the whole hint strip.
-  if (std::count_if(std::begin(labels), std::end(labels), [](const char* label) { return label != nullptr; }) > 1) {
-    renderer.fillRect(0, outlineY, pageWidth, hintHeight, false);
-  }
+  if (!overPage) renderer.fillRect(0, outlineY, pageWidth, hintHeight, false);
 
   for (const int first : {0, 2}) {
     const int second = first + 1;

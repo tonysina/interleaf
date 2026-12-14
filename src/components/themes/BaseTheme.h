@@ -268,11 +268,10 @@ class BaseTheme {
                         int fontId = SMALL_FONT_ID) const;  // Right aligned (UI headers)
   virtual void fillBatteryIcon(const GfxRenderer& renderer, Rect rect, uint16_t percentage,
                                bool foregroundBlack = true) const;
-  // Button hint labels use three states: non-empty labels draw an active hint,
-  // an empty string clears an inactive slot, and nullptr preserves the existing
-  // background without drawing or registering a target.
+  // Button hints. By default the whole hint strip is cleared first, so a menu or popup never shows the labels of
+  // the screen beneath; overPage keeps the strip and draws only the hints, for hints over book text (#914).
   virtual void drawButtonHints(GfxRenderer& renderer, const char* btn1, const char* btn2, const char* btn3,
-                               const char* btn4, bool allowInvertedText = false) const;
+                               const char* btn4, bool allowInvertedText = false, bool overPage = false) const = 0;
   virtual void drawSideButtonHints(const GfxRenderer& renderer, const char* topBtn, const char* bottomBtn) const;
   virtual int getMenuRowHeight(const GfxRenderer& renderer) const;
   virtual int getListRowStep(bool hasSubtitle, int rowHeightScale = 1) const;
