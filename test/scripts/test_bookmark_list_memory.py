@@ -83,6 +83,7 @@ struct FilenameUiFontScope {
 void setUiContentMargin(Screen&, Renderer&, fui::Insets) {}
 enum class UiListRowType { WithSubtitle };
 int configureUiList(fui::ListProps&, const TestTheme&, fui::Rect, UiListRowType) { return 8; }
+void drawUiList(Screen& screen, fui::ListProps& props) { screen.list(props); }
 int scrollListBy(int top, int, int, int) { return top; }
 const char* tr(int) { return "Unknown"; }
 constexpr int STR_UNKNOWN_CHAPTER = 1, STR_NO_BOOKMARKS = 2;

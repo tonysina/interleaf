@@ -112,6 +112,7 @@
 #include "components/HeaderDate.h"
 #include "components/TouchHeaderBackButton.h"
 #include "components/UITheme.h"
+#include "components/UIThemeTokens.h"
 #include "components/themes/minimal/MinimalTheme.h"
 #include "sync/BookSyncFile.h"
 #include "sync/SyncIds.h"
@@ -4933,6 +4934,65 @@ class SimulatorSmokeTest {
     std::_Exit(2);
   }
 
+  // drawUiList bolds only the selected row, for array, windowed-array and provider lists, and restores the caller's
+  // rows and provider afterwards.
+  static void verifyDrawUiListBold() {
+    namespace fui = freeink::ui;
+    struct RecordingScreen {
+      bool bold[8]{};
+      void list(const fui::ListProps& props) {
+        for (uint16_t i = 0; i < props.count; ++i) {
+          if (props.rowProvider) {
+            fui::ListItem item;
+            props.rowProvider(props.rowProviderCtx, i, item);
+            bold[i] = item.bold;
+          } else {
+            const int local = i - props.itemsWindowFirst;
+            const int supplied = props.itemsWindowCount ? props.itemsWindowCount : props.count;
+            bold[i] = local >= 0 && local < supplied && props.items[local].bold;
+          }
+        }
+      }
+    };
+    const auto onlySelectedBold = [](const RecordingScreen& screen, const int count, const int selected) {
+      for (int i = 0; i < count; ++i)
+        if (screen.bold[i] != (i == selected)) return false;
+      return true;
+    };
+    fui::ListItem rows[4]{};
+    fui::ListProps props;
+    props.items = rows;
+    props.count = 4;
+    props.selectedIndex = 2;
+    RecordingScreen arrayScreen;
+    drawUiList(arrayScreen, props);
+    if (!onlySelectedBold(arrayScreen, 4, 2) || rows[2].bold) fail("drawUiList array list: wrong bold rows");
+
+    props.count = 8;  // rows 4..7 live in a two-row window; selection 5 is its second row
+    props.itemsWindowFirst = 4;
+    props.itemsWindowCount = 2;
+    props.selectedIndex = 5;
+    RecordingScreen windowScreen;
+    drawUiList(windowScreen, props);
+    if (!windowScreen.bold[5] || windowScreen.bold[4] || rows[1].bold) fail("drawUiList window list: wrong bold rows");
+    props.selectedIndex = 7;  // outside the window: nothing to flag, nothing written
+    RecordingScreen outsideScreen;
+    drawUiList(outsideScreen, props);
+    for (const auto& row : rows)
+      if (row.bold) fail("drawUiList wrote outside the supplied window");
+
+    fui::ListProps provided;
+    provided.count = 4;
+    provided.selectedIndex = 1;
+    provided.rowProvider = [](void*, uint16_t, fui::ListItem& item) { item.label = "row"; };
+    const auto provider = provided.rowProvider;
+    RecordingScreen providerScreen;
+    drawUiList(providerScreen, provided);
+    if (!onlySelectedBold(providerScreen, 4, 1) || provided.rowProvider != provider || provided.rowProviderCtx)
+      fail("drawUiList provider list: wrong bold rows or provider not restored");
+    LOG_INF("SMOKE", "drawUiList bolds only the selected row for array, window and provider lists");
+  }
+
   static void renderCurrentStep(const char* name) {
     LOG_INF("SMOKE", "Rendering %s", name);
     if (activityManager.requestUpdateAndWait() != RequestUpdateResult::Rendered) {
@@ -7555,6 +7615,7 @@ class SimulatorSmokeTest {
         if (std::getenv("CROSSINK_SYNC_DIAGNOSTICS_CAPTURES") || std::getenv("CROSSINK_PROGRESS_DISCOVERY_TEST"))
           verifySyncDiagnosticsScreens(renderer, mappedInputManager);
         verifyStatsUploadContract();
+        verifyDrawUiListBold();
         if (prepareReadingUploadSmokeTest()) {
           WiFi.mode(WIFI_STA);
           WiFi.begin("reading-smoke");
