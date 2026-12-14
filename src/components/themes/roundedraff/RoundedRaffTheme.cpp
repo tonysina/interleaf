@@ -65,7 +65,7 @@ int RoundedRaffTheme::getMenuRowHeight(const GfxRenderer& renderer) const {
   return renderer.getLineHeight(uiScaledFontId(kTitleFontId)) + 15;
 }
 
-void RoundedRaffTheme::drawHomeMenuRows(GfxRenderer& renderer, Rect rect, int buttonCount, int selectedIndex,
+void RoundedRaffTheme::drawHomeMenuRows(const GfxRenderer& renderer, Rect rect, int buttonCount, int selectedIndex,
                                         const std::function<const char*(int index)>& buttonLabel,
                                         bool regularUnselected) const {
   const int sidePadding = kHomeMenuSidePadding;

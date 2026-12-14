@@ -68,6 +68,7 @@ inline void drawUiList(Screen& screen, freeink::ui::ListProps& props) {
       void* ctx;
       int selected;
     } wrap{props.rowProvider, props.rowProviderCtx, selected};
+    // cppcheck-suppress constParameterPointer ; the SDK's rowProvider signature takes void*
     props.rowProvider = [](void* ctx, const uint16_t index, fui::ListItem& item) {
       const auto& w = *static_cast<const Wrap*>(ctx);
       w.provider(w.ctx, index, item);

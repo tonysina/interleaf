@@ -625,9 +625,9 @@ void draw(const GfxRenderer& renderer, const RecentBook& book, const BookReading
   renderer.clearScreen(inverted ? 0xFF : 0x00);
 
   const auto layout = layoutForContent(renderer, CalibratedThemeLayout::sleep(renderer, kTopPadding));
-  const Rect& coverRect = layout.cover;
-  if (coverRect.width <= 0 || coverRect.height <= 0) return;
-  drawBookCover(renderer, coverRect, book, inverted ? Color::White : Color::Black);
+  const Rect& cover = layout.cover;
+  if (cover.width <= 0 || cover.height <= 0) return;
+  drawBookCover(renderer, cover, book, inverted ? Color::White : Color::Black);
   drawDashboardStats(renderer, layout.stats, stats, progressPercent, showBookStatsForPath(book.path), inverted);
   drawBookText(renderer, layout.text, book, currentChapterTitle, inverted);
   if (SETTINGS.shouldTrackReadingStats()) drawFooterStats(renderer, layout.footer, globalStats, !inverted);

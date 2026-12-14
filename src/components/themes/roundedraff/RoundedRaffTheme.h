@@ -108,7 +108,7 @@ class RoundedRaffTheme : public BaseTheme {
                        bool allowInvertedText = false, bool overPage = false) const override;
 
  protected:
-  void drawHomeMenuRows(GfxRenderer& renderer, Rect rect, int buttonCount, int selectedIndex,
+  void drawHomeMenuRows(const GfxRenderer& renderer, Rect rect, int buttonCount, int selectedIndex,
                         const std::function<const char*(int index)>& buttonLabel, bool regularUnselected) const;
   // The hint bar, with one hint shaded (selectedIndex 0-3) or none (-1); Minimal's Home marks its selected key.
   void drawHintBar(GfxRenderer& renderer, const char* btn1, const char* btn2, const char* btn3, const char* btn4,

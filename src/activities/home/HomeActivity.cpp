@@ -439,11 +439,6 @@ CarouselCache gCarouselCache;
 static_assert(HomeActivity::kMaxCachedBooks >= LyraCarouselMetrics::values.homeRecentBooksCount,
               "kMaxCachedBooks must cover all carousel slots");
 
-int HomeActivity::getMenuItemCount() const {
-  // Count the real entries: a hand-kept total missed Notes and hid Settings.
-  return static_cast<int>(buildHomeMenuItems(hasReadingStats).size()) + getVisibleRecentBookCount();
-}
-
 void HomeActivity::loadRecentBooks(int maxBooks) {
   recentBooks.clear();
   const auto& books = RECENT_BOOKS.getBooks();
