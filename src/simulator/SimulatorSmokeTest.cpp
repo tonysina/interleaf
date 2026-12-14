@@ -7003,9 +7003,11 @@ class SimulatorSmokeTest {
       case 1: {
         const auto settings = buildSystemSettingsParentList(getSettingsList());
         if (settings.back().action != SettingAction::About) fail("About missing from System");
-        for (int i = 0; i < 3; ++i) addTap(MappedInputManager::Button::Confirm);
+        for (int i = 0; i < 3; ++i) addTap(MappedInputManager::Button::Down);  // the category list: System is the 4th
+        addTap(MappedInputManager::Button::Confirm);
         inputScript.push_back(render("About System tab", 3));
-        for (size_t i = 0; i < settings.size(); ++i) addTap(MappedInputManager::Button::Down);
+        // Rows count from 1 on the System page, so About (the last row) is size - 1 steps down.
+        for (size_t i = 0; i + 1 < settings.size(); ++i) addTap(MappedInputManager::Button::Down);
         inputScript.push_back(assertSettingsNavigation(3, static_cast<int>(settings.size())));
         addTap(MappedInputManager::Button::Confirm);
         inputScript.push_back(render("About opened from Settings", 4));
