@@ -816,6 +816,9 @@ struct StatusBarFeatureSmokeTest {
     editor.render(std::move(lock));
     // Start from the current option, and move through the real menu mapping.
     for (int i = 0; i < index; ++i) {
+      mappedInputManager.simulatorInjectPress(MappedInputManager::Button::Down);  // a release counts after its press
+      editor.loop();
+      mappedInputManager.simulatorClearInputFrame();
       mappedInputManager.simulatorInjectRelease(MappedInputManager::Button::Down);
       editor.loop();
       mappedInputManager.simulatorClearInputFrame();
@@ -835,7 +838,7 @@ struct StatusBarFeatureSmokeTest {
       for (size_t i = 0; i < renderer.getBufferSize(); ++i) hash = (hash ^ pixels[i]) * 1099511628211ull;
       return hash;
     };
-    const int chapterIndex = halClock.isAvailable() ? 8 : 6;
+    const int chapterIndex = halClock.isAvailable() ? 9 : 7;  // Book Page Count sits before it (03bcdf7e8)
     const int emptyIndex = chapterIndex + 3;
     for (const auto position : {ReaderStatusBarPosition::Top, ReaderStatusBarPosition::Bottom}) {
       auto config = ReaderStatusBarConfig{};
