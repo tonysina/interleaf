@@ -10,6 +10,7 @@
 ### Removed
 
 - The Classic, Lyra, Lyra Extended, Dashboard and Cover Grid themes, and RoundedRaff's own list Home. The Dashboard sleep screen stays. The firmware is 43 KB smaller.
+- Settings > Controls > Menu navigation (Directional or Legacy). It no longer changed anything: the side buttons move every list and the front buttons step values. A saved choice is ignored.
 
 ### Fixed
 

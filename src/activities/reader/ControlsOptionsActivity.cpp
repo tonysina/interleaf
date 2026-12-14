@@ -145,8 +145,7 @@ void ControlsOptionsActivity::moveSelection(bool forward) {
 }
 
 bool ControlsOptionsActivity::currentSettingUsesOptionMenu(const SettingInfo& setting) const {
-  return setting.type == SettingType::ENUM && setting.valuePtr != nullptr &&
-         (settingEnumOptionCount(setting) > 2 || setting.valuePtr == &CrossPointSettings::menuNavigation);
+  return setting.type == SettingType::ENUM && setting.valuePtr != nullptr && settingEnumOptionCount(setting) > 2;
 }
 
 void ControlsOptionsActivity::openEnumOptionPicker(const SettingInfo& setting) {
@@ -178,9 +177,6 @@ void ControlsOptionsActivity::openEnumOptionPicker(const SettingInfo& setting) {
         }
       },
       note);
-  if (setting.valuePtr == &CrossPointSettings::menuNavigation) {
-    menuNavigationNote.apply(optionPopup);
-  }
   requestUpdate();
 }
 

@@ -2655,7 +2655,7 @@ class SimulatorSmokeTest {
     EnableReadingStats,
     AssertReaderMenu,
     AssertSettingsNavigation,
-    AssertMenuNavigation,
+    AssertLastControlsValue,
     CaptureMenuNavigation,
     AssertAboutTopIndex,
     WaitForNavigationHold,
@@ -3324,8 +3324,7 @@ class SimulatorSmokeTest {
     input.setReaderMode(false);
     input.setMenuMode(true);
     SETTINGS.frontButtonOrientationAware = C::FRONT_ORIENTATION_AWARE_OFF;
-    for (const auto mode : {C::MENU_NAV_CLASSIC, C::MENU_NAV_DIRECTIONAL}) {
-      SETTINGS.menuNavigation = mode;
+    {
       for (const auto orientation : {GfxRenderer::LandscapeClockwise, GfxRenderer::LandscapeCounterClockwise}) {
         renderer.setOrientation(orientation);
         SETTINGS.orientation = orientation;
@@ -3361,9 +3360,8 @@ class SimulatorSmokeTest {
         }
         ++checks;
         menu.render(std::move(lock));
-        captureStatusBarScreen((std::string("menu-") + (mode == C::MENU_NAV_CLASSIC ? "classic-" : "directional-") +
-                                (orientation == GfxRenderer::LandscapeClockwise ? "cw" : "ccw"))
-                                   .c_str());
+        captureStatusBarScreen(
+            (std::string("menu-") + (orientation == GfxRenderer::LandscapeClockwise ? "cw" : "ccw")).c_str());
         menu.onExit();
         renderer.setOrientation(orientation);
         input.setMenuMode(true);
@@ -3388,9 +3386,7 @@ class SimulatorSmokeTest {
           checks += 2;
         }
         drawer.render(std::move(lock));
-        captureStatusBarScreen((std::string("reader-menu-") +
-                                (mode == C::MENU_NAV_CLASSIC ? "classic-" : "directional-") + (ccw ? "ccw" : "cw"))
-                                   .c_str());
+        captureStatusBarScreen((std::string("reader-menu-") + (ccw ? "ccw" : "cw")).c_str());
         drawer.onExit();
       }
     }
@@ -3543,7 +3539,6 @@ class SimulatorSmokeTest {
   static void verifyRotateShortcutPickers() {
     JsonDocument original;
     SETTINGS.toJson(original);
-    SETTINGS.menuNavigation = CrossPointSettings::MENU_NAV_DIRECTIONAL;
     {
       std::fill(std::begin(SETTINGS.quickActionSlots), std::end(SETTINGS.quickActionSlots), CrossPointSettings::IGNORE);
       RenderLock lock;
@@ -3718,7 +3713,6 @@ class SimulatorSmokeTest {
     }
     std::filesystem::copy_file("fs_" + path, "fs_" + hidden);
 
-    SETTINGS.menuNavigation = CrossPointSettings::MENU_NAV_DIRECTIONAL;
     APP_STATE.chargePreparationFolder = leaf;
     activityManager.replaceActivity(std::make_unique<SettingsActivity>(renderer, mappedInputManager));
     activityManager.loop();
@@ -3991,7 +3985,6 @@ class SimulatorSmokeTest {
     if (SETTINGS.wifiTransmitPower != 0 || WifiTransmitPower::getLimit() != 0)
       fail("Invalid Wi-Fi transmit power did not fall back to Default");
 
-    SETTINGS.menuNavigation = CrossPointSettings::MENU_NAV_DIRECTIONAL;
     RenderLock lock;
     applyRequestedTheme();
     SettingsActivity editor(renderer, mappedInputManager);
@@ -4177,7 +4170,6 @@ class SimulatorSmokeTest {
     if (SETTINGS.tiltNextPageOnly != 0) fail("Invalid tilt preference did not fall back to Off");
 
     // Activate the actual Controls row, then reload its saved value.
-    SETTINGS.menuNavigation = CrossPointSettings::MENU_NAV_DIRECTIONAL;
     SETTINGS.tiltPageTurn = 1;
     RenderLock lock;
     SettingsActivity editor(renderer, mappedInputManager);
@@ -4233,33 +4225,16 @@ class SimulatorSmokeTest {
   static void verifyReaderControlsSettings() {
     const auto all = getSettingsList();
     const auto controls = buildControlsSettingsParentList(all);
-    if (!deviceHasFrontButtons()) {
-      if (hasSettingByName(all, StrId::STR_MENU_NAVIGATION) || hasSettingByName(controls, StrId::STR_MENU_NAVIGATION))
-        fail("Menu navigation must be hidden on devices without front buttons");
-    } else if (controls.empty() || controls.back().valuePtr != &CrossPointSettings::menuNavigation) {
-      fail("Menu navigation must be the last shared Controls setting on front-button devices");
-    }
+    // Settings saved before Menu Navigation was removed still carry its key: it is ignored and not written back.
     JsonDocument navigationOriginal;
     SETTINGS.toJson(navigationOriginal);
-    SETTINGS.menuNavigation = CrossPointSettings::MENU_NAV_DIRECTIONAL;
     JsonDocument legacyNavigation;
-    SETTINGS.fromJson(legacyNavigation.as<JsonVariantConst>());
-    if (SETTINGS.menuNavigation != CrossPointSettings::MENU_NAV_DIRECTIONAL)
-      fail("Missing menu navigation must preserve the Directional default");
-    for (const uint8_t mode : {CrossPointSettings::MENU_NAV_DIRECTIONAL, CrossPointSettings::MENU_NAV_CLASSIC}) {
-      SETTINGS.menuNavigation = mode;
-      JsonDocument saved;
-      SETTINGS.toJson(saved);
-      if (saved["menuNavigation"].as<uint8_t>() != mode) fail("Menu navigation missing from settings JSON");
-      SETTINGS.menuNavigation = 255;
-      SETTINGS.fromJson(saved.as<JsonVariantConst>());
-      if (SETTINGS.menuNavigation != mode) fail("Menu navigation JSON round trip failed");
-    }
-    SETTINGS.menuNavigation = CrossPointSettings::MENU_NAV_DIRECTIONAL;
-    legacyNavigation["menuNavigation"] = 255;
-    SETTINGS.fromJson(legacyNavigation.as<JsonVariantConst>());
-    if (SETTINGS.menuNavigation != CrossPointSettings::MENU_NAV_DIRECTIONAL)
-      fail("Invalid menu navigation must preserve the default");
+    SETTINGS.toJson(legacyNavigation);
+    legacyNavigation["menuNavigation"] = 1;
+    if (!SETTINGS.fromJson(legacyNavigation.as<JsonVariantConst>())) fail("Settings with menuNavigation did not load");
+    JsonDocument resaved;
+    SETTINGS.toJson(resaved);
+    if (!resaved["menuNavigation"].isNull()) fail("Removed menuNavigation was written back");
     SETTINGS.fromJson(navigationOriginal.as<JsonVariantConst>());
     const auto gestures = buildControlsTapsGesturesSettingsList(all);
     if (!gestures.empty()) {
@@ -8679,40 +8654,30 @@ class SimulatorSmokeTest {
           ++firstControls;
         inputScript.push_back(assertSettingsNavigation(2, firstControls));
         addTap(B::Up);  // wraps to the last row
-        inputScript.push_back(render("Menu navigation last in Controls", 3));
+        inputScript.push_back(render("Up wraps to the last Controls row", 3));
         inputScript.push_back(assertSettingsNavigation(2, controlsCount));
-        inputScript.push_back({ScriptActionType::CaptureMenuNavigation, down, "menu-navigation-controls", 0, 0, 0});
+        // The last row is a switch: 2 flips and saves it; 3/4 flip it in place and save when the row loses focus.
+        if (controls.back().type != SettingType::TOGGLE) fail("The last Controls row is no longer a switch");
+        const int lastValue = SETTINGS.*(controls.back().valuePtr) ? 1 : 0;
         addTap(B::Confirm);
-        inputScript.push_back(render("Menu navigation picker", 3));
-        inputScript.push_back({ScriptActionType::CaptureMenuNavigation, down, "menu-navigation-picker", 0, 0, 0});
-        addTap(B::Down);
-        inputScript.push_back(render("Legacy navigation note", 3));
-        inputScript.push_back(
-            {ScriptActionType::CaptureMenuNavigation, down, "menu-navigation-picker-legacy", 0, 0, 0});
-        addTap(B::Confirm);
-        inputScript.push_back(render("Classic selected without moving the row", 3));
-        inputScript.push_back(
-            {ScriptActionType::AssertMenuNavigation, down, nullptr, 0, CrossPointSettings::MENU_NAV_CLASSIC, 0});
+        inputScript.push_back(render("2 flips the last Controls switch", 3));
+        inputScript.push_back({ScriptActionType::AssertLastControlsValue, down, nullptr, 0, 1 - lastValue, 0});
         inputScript.push_back(assertSettingsNavigation(2, controlsCount));
         addTap(B::Left);  // button 3: previous value, in place
-        inputScript.push_back(render("Button 3 steps back to Directional", 3));
-        inputScript.push_back(
-            {ScriptActionType::AssertMenuNavigation, down, nullptr, 0, CrossPointSettings::MENU_NAV_DIRECTIONAL, 1});
-        addTap(B::Left);  // the first value: wraps back to the last
-        inputScript.push_back(render("Button 3 wraps to Classic", 3));
-        inputScript.push_back(
-            {ScriptActionType::AssertMenuNavigation, down, nullptr, 0, CrossPointSettings::MENU_NAV_CLASSIC, 1});
-        addTap(B::Right);  // the last value: wraps forward to the first
-        inputScript.push_back(render("Button 4 wraps to Directional", 3));
-        inputScript.push_back(
-            {ScriptActionType::AssertMenuNavigation, down, nullptr, 0, CrossPointSettings::MENU_NAV_DIRECTIONAL, 1});
+        inputScript.push_back(render("Button 3 flips it back", 3));
+        inputScript.push_back({ScriptActionType::AssertLastControlsValue, down, nullptr, 0, lastValue, 1});
+        addTap(B::Right);  // button 4: next value, in place
+        inputScript.push_back(render("Button 4 flips it again", 3));
+        inputScript.push_back({ScriptActionType::AssertLastControlsValue, down, nullptr, 0, 1 - lastValue, 1});
+        addTap(B::Right);
+        inputScript.push_back(render("Button 4 wraps back", 3));
+        inputScript.push_back({ScriptActionType::AssertLastControlsValue, down, nullptr, 0, lastValue, 1});
         inputScript.push_back(assertSettingsNavigation(2, controlsCount));
         addTap(B::Back);
         inputScript.push_back(render("Back returns to the category list", 3));
         inputScript.push_back(assertSettingsNavigation(2, -1));
         // The row lost focus: the stepped value is on the card now.
-        inputScript.push_back(
-            {ScriptActionType::AssertMenuNavigation, down, nullptr, 0, CrossPointSettings::MENU_NAV_DIRECTIONAL, 0});
+        inputScript.push_back({ScriptActionType::AssertLastControlsValue, down, nullptr, 0, lastValue, 0});
         // Into the Side Buttons submenu from the first row.
         addTap(B::Confirm);
         const auto sideButtons = std::find_if(controls.begin(), controls.end(), [](const SettingInfo& setting) {
@@ -9071,44 +9036,35 @@ class SimulatorSmokeTest {
     addTap(B::Confirm);
     inputScript.push_back(render("In-reader Controls opened", 5));
     inputScript.push_back(assertActivity("ControlsOptions"));
-    const int controlsCount = static_cast<int>(buildControlsSettingsParentList(getSettingsList()).size());
+    const auto readerControls = buildControlsSettingsParentList(getSettingsList());
+    const int controlsCount = static_cast<int>(readerControls.size());
+    const int lastControlsValue = SETTINGS.*(readerControls.back().valuePtr) ? 1 : 0;
     for (int i = 1; i < controlsCount; ++i) addTap(menuDown);
-    inputScript.push_back(
-        {ScriptActionType::CaptureMenuNavigation, menuDown, "menu-navigation-reader-controls", 0, 0, 0});
-    addTap(B::Confirm);
-    addTap(B::Down);  // popups move with the side buttons
-    addTap(B::Confirm);
-    inputScript.push_back(
-        {ScriptActionType::AssertMenuNavigation, menuDown, nullptr, 0, CrossPointSettings::MENU_NAV_CLASSIC, 0});
+    addTap(B::Confirm);  // flips the last switch
+    inputScript.push_back({ScriptActionType::AssertLastControlsValue, menuDown, nullptr, 0, 1 - lastControlsValue, 0});
     addTap(B::Back);
     inputScript.push_back(render("Reader menu after changing Controls", 5));
     inputScript.push_back(assertReaderMenu(ReaderDrawerTab::Settings, ReaderDrawerPane::Root, 1));
     addTap(B::Back);  // front page, on the Book Settings row
     addTap(B::Down);  // wraps to the first row
     inputScript.push_back(assertReaderMenu(ReaderDrawerTab::More, ReaderDrawerPane::Root, 0));
-    // Classic Menu Navigation changes nothing here: the side buttons still move.
+    // The side buttons move the reader menu rows.
     addTap(B::Down);
     inputScript.push_back(assertReaderMenu(ReaderDrawerTab::More, ReaderDrawerPane::Root, 1));
     addTap(B::Up);
     inputScript.push_back(assertReaderMenu(ReaderDrawerTab::More, ReaderDrawerPane::Root, 0));
-    inputScript.push_back(render("Classic reader menu row navigation", 3));
-    inputScript.push_back(
-        {ScriptActionType::CaptureMenuNavigation, menuDown, "menu-navigation-reader-classic", 0, 0, 0});
-    // Restore Directional through Controls (which still follows the setting: Classic moves with Down).
+    // Restore the switch through Controls.
     addTap(B::Up);
     addTap(B::Confirm);
     addTap(B::Down);
     addTap(B::Confirm);
-    inputScript.push_back(render("In-reader Controls reopened in Classic", 5));
+    inputScript.push_back(render("In-reader Controls reopened", 5));
     inputScript.push_back(assertActivity("ControlsOptions"));
     for (int i = 1; i < controlsCount; ++i) addTap(B::Down);
     addTap(B::Confirm);
-    addTap(B::Up);
-    addTap(B::Confirm);
-    inputScript.push_back(
-        {ScriptActionType::AssertMenuNavigation, menuDown, nullptr, 0, CrossPointSettings::MENU_NAV_DIRECTIONAL, 0});
+    inputScript.push_back({ScriptActionType::AssertLastControlsValue, menuDown, nullptr, 0, lastControlsValue, 0});
     addTap(B::Back);
-    inputScript.push_back(render("Reader menu after restoring Directional", 5));
+    inputScript.push_back(render("Reader menu after restoring Controls", 5));
     addTap(B::Back);
     addTap(B::Down);
     inputScript.push_back(assertReaderMenu(ReaderDrawerTab::More, ReaderDrawerPane::Root, 0));
@@ -9290,13 +9246,14 @@ class SimulatorSmokeTest {
                settings->simulatorSelectedIndex(), action.x, action.y);
         break;
       }
-      case ScriptActionType::AssertMenuNavigation: {
+      case ScriptActionType::AssertLastControlsValue: {
         RenderLock lock;
-        if (SETTINGS.menuNavigation != action.x) fail("Menu navigation selection failed");
+        const auto value = buildControlsSettingsParentList(getSettingsList()).back().valuePtr;
+        if (SETTINGS.*value != action.x) fail("Last Controls switch has the wrong value");
         if (action.y == 1) break;  // A 3/4 step: saved only when the row loses focus (audit 11.1 B2).
-        SETTINGS.menuNavigation = 255;
-        if (!SETTINGS.loadFromFile() || SETTINGS.menuNavigation != action.x)
-          fail("Menu navigation did not survive reloading saved settings");
+        SETTINGS.*value = 255;
+        if (!SETTINGS.loadFromFile() || SETTINGS.*value != action.x)
+          fail("Last Controls switch did not survive reloading saved settings");
         break;
       }
       case ScriptActionType::CaptureMenuNavigation: {

@@ -66,15 +66,6 @@ file while a ledger exists. A missing or unreadable bookmark file is not treated
 as a request to delete server bookmarks. Local deletion of the whole EPUB
 clears its local ledger without sending remote bookmark tombstones.
 
-## Settings: menu navigation
-
-`menuNavigation` in `/.crosspoint/crossink-settings.json` selects Directional
-(`0`, the default) or Classic (`1`) button navigation in global Settings and
-the EPUB reader menu. This is a global preference, shared with the in-reader
-Controls screen. Missing or invalid values retain the current value, which is
-Directional on startup. The setting uses the existing JSON export/import and
-support-preference paths; no binary cache change or cache reset is required.
-
 ## Settings: status bar visibility and text size
 
 `statusBarTextSize` in the settings JSON selects Small (`0`, Inter 8), Medium
