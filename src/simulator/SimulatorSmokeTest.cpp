@@ -4136,18 +4136,23 @@ class SimulatorSmokeTest {
     SettingsActivity editor(renderer, mappedInputManager);
     editor.onEnter();
     const auto press = [&](MappedInputManager::Button button) {
+      mappedInputManager.simulatorInjectPress(button);  // list navigation acts only on a release after its press
+      editor.loop();
+      mappedInputManager.simulatorClearInputFrame();
       mappedInputManager.simulatorInjectRelease(button);
       editor.loop();
       mappedInputManager.simulatorClearInputFrame();
     };
-    for (int i = 0; i < 3; ++i) press(MappedInputManager::Button::Confirm);
+    for (int i = 0; i < 3; ++i) press(MappedInputManager::Button::Down);  // the category list: System is the 4th
+    press(MappedInputManager::Button::Confirm);
     if (editor.simulatorCategoryIndex() != 3) fail("Cannot reach System settings");
     const auto system = buildSystemSettingsParentList(all);
     const auto row = std::find_if(system.begin(), system.end(), [](const SettingInfo& setting) {
       return setting.action == SettingAction::SystemAdvanced;
     });
     if (row == system.end()) fail("Advanced settings submenu is missing");
-    for (size_t i = 0; i <= static_cast<size_t>(row - system.begin()); ++i) press(MappedInputManager::Button::Down);
+    for (int i = 0; i < 64 && editor.simulatorSelectedIndex() != row - system.begin() + 1; ++i)
+      press(MappedInputManager::Button::Down);
     press(MappedInputManager::Button::Confirm);
     if (editor.simulatorActiveSubmenu() != SettingAction::SystemAdvanced) fail("Cannot open Advanced settings");
     editor.render(std::move(lock));
@@ -4317,16 +4322,21 @@ class SimulatorSmokeTest {
     SettingsActivity editor(renderer, mappedInputManager);
     editor.onEnter();
     const auto press = [&](MappedInputManager::Button button) {
+      mappedInputManager.simulatorInjectPress(button);  // list navigation acts only on a release after its press
+      editor.loop();
+      mappedInputManager.simulatorClearInputFrame();
       mappedInputManager.simulatorInjectRelease(button);
       editor.loop();
       mappedInputManager.simulatorClearInputFrame();
     };
-    press(MappedInputManager::Button::Confirm);
+    press(MappedInputManager::Button::Down);  // the category list: Controls is the 3rd
+    press(MappedInputManager::Button::Down);
     press(MappedInputManager::Button::Confirm);
     if (editor.simulatorCategoryIndex() != 2) fail("Cannot reach Controls for tilt preference");
     const auto row = std::find_if(controls.begin(), controls.end(),
                                   [](const SettingInfo& setting) { return settingKeyIs(setting, "tiltNextPageOnly"); });
-    for (size_t i = 0; i <= static_cast<size_t>(row - controls.begin()); ++i) press(MappedInputManager::Button::Down);
+    for (int i = 0; i < 64 && editor.simulatorSelectedIndex() != row - controls.begin() + 1; ++i)
+      press(MappedInputManager::Button::Down);
     editor.render(std::move(lock));
     captureStatusBarScreen("tilt-next-page-only-off");
     press(MappedInputManager::Button::Confirm);
