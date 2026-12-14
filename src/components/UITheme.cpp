@@ -21,12 +21,8 @@
 #include "RecentBooksStore.h"
 #include "components/UIScale.h"
 #include "components/themes/BaseTheme.h"
-#include "components/themes/dashboard/DashboardTheme.h"
-#include "components/themes/lyra/Lyra3CoversTheme.h"
 #include "components/themes/lyra/LyraCarouselTheme.h"
-#include "components/themes/lyra/LyraTheme.h"
 #include "components/themes/minimal/MinimalTheme.h"
-#include "components/themes/roundedraff/RoundedRaffTheme.h"
 #include "fontIds.h"
 
 namespace {
@@ -75,7 +71,7 @@ std::string addBmpSuffix(const std::string& path, const char* suffix) {
 
 UITheme UITheme::instance;
 
-UITheme::UITheme() : currentMetrics(&LyraMetrics::values), currentTheme(std::make_unique<LyraTheme>()) {
+UITheme::UITheme() : currentMetrics(&LyraCarouselMetrics::values), currentTheme(std::make_unique<LyraCarouselTheme>()) {
   // Static construction must not log or depend on cross-TU serial initialization;
   // main.cpp reloads the saved theme after setup.
   rebuildMetricVariants();
@@ -86,58 +82,16 @@ void UITheme::reload() {
   setTheme(themeType);
 }
 
-// The cover grid needs a PSRAM cover cache; the X3 has none.
-bool UITheme::supportsCoverGrid() { return false; }
-
-bool UITheme::hasCoverGridHome() {
-  return SETTINGS.uiTheme == CrossPointSettings::UI_THEME::COVER_GRID && supportsCoverGrid();
-}
-
+// Both Homes use the RoundedRaff style on every screen; only the Home layout differs.
 void UITheme::setTheme(CrossPointSettings::UI_THEME type) {
-  // An old settings file can still name the cover grid; the X3 cannot show it.
-  if (type == CrossPointSettings::UI_THEME::COVER_GRID) type = CrossPointSettings::UI_THEME::LYRA;
-  switch (type) {
-    case CrossPointSettings::UI_THEME::CLASSIC:
-      LOG_DBG("UI", "Using Classic theme");
-      currentTheme = std::make_unique<BaseTheme>();
-      currentMetrics = &BaseMetrics::values;
-      break;
-    case CrossPointSettings::UI_THEME::COVER_GRID:
-    case CrossPointSettings::UI_THEME::LYRA:
-      LOG_DBG("UI", "Using Lyra theme");
-      currentTheme = std::make_unique<LyraTheme>();
-      currentMetrics = &LyraMetrics::values;
-      break;
-    case CrossPointSettings::UI_THEME::ROUNDEDRAFF:
-      LOG_DBG("UI", "Using RoundedRaff theme");
-      currentTheme = std::make_unique<RoundedRaffTheme>();
-      currentMetrics = &RoundedRaffMetrics::values;
-      break;
-    case CrossPointSettings::UI_THEME::LYRA_3_COVERS:
-      LOG_DBG("UI", "Using Lyra 3 Covers theme");
-      currentTheme = std::make_unique<Lyra3CoversTheme>();
-      currentMetrics = &Lyra3CoversMetrics::values;
-      break;
-    case CrossPointSettings::UI_THEME::LYRA_CAROUSEL:
-      LOG_DBG("UI", "Using Lyra Carousel theme");
-      currentTheme = std::make_unique<LyraCarouselTheme>();
-      currentMetrics = &LyraCarouselMetrics::values;
-      break;
-    case CrossPointSettings::UI_THEME::MINIMAL:
-      LOG_DBG("UI", "Using Minimal theme");
-      currentTheme = std::make_unique<MinimalTheme>();
-      currentMetrics = &MinimalMetrics::values;
-      break;
-    case CrossPointSettings::UI_THEME::DASHBOARD:
-      LOG_DBG("UI", "Using Dashboard theme");
-      currentTheme = std::make_unique<DashboardTheme>();
-      currentMetrics = &DashboardMetrics::values;
-      break;
-    default:
-      LOG_ERR("UI", "Unknown theme %d, falling back to Classic", static_cast<int>(type));
-      currentTheme = std::make_unique<BaseTheme>();
-      currentMetrics = &BaseMetrics::values;
-      break;
+  if (type == CrossPointSettings::UI_THEME::MINIMAL) {
+    LOG_DBG("UI", "Using Minimal Home");
+    currentTheme = std::make_unique<MinimalTheme>();
+    currentMetrics = &MinimalMetrics::values;
+  } else {
+    LOG_DBG("UI", "Using Carousel Home");
+    currentTheme = std::make_unique<LyraCarouselTheme>();
+    currentMetrics = &LyraCarouselMetrics::values;
   }
   rebuildMetricVariants();
 }

@@ -295,6 +295,8 @@ class SettingsActivity final : public Activity {
   static std::string settingValueText(const SettingInfo& setting);
   void buildSettingsScreen(UiApp::ScreenType& screen);
   void applyUiSettingChange(uint8_t CrossPointSettings::* valuePtr);
+  // Shows the Swap Library/File Browser row after Home Screen only for the Minimal Home, in place.
+  void syncLibrarySwapRow();
 
   void enterCategory(int categoryIndex);
   void openCategory(int categoryIndex);

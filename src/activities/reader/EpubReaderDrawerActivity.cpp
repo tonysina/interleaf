@@ -858,6 +858,8 @@ void EpubReaderDrawerActivity::buildRows(UiApp::ScreenType& screen) {
     props.state = isReaderDrawerRowFocused(buttonFocusActive, state.selectedIndex, static_cast<int16_t>(top + i))
                       ? fui::StateSelected
                       : fui::StateNormal;
+    // RoundedRaff look: only the selected row is bold (Screen lists do this through ThemeTokens::listBoldSelected).
+    if (props.state == fui::StateSelected) props.labelText.bold = true;
     if (state.pane == ReaderDrawerPane::Root && rowIsToggle(row)) {
       fui::ToggleRowProps toggle;
       toggle.row = props;

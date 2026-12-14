@@ -1,5 +1,20 @@
 ## [Unreleased]
 
+### Changed
+
+- Lyra Carousel and Minimal keep their own Home screen, but every other screen (headers, lists, button hints, popups, keyboard, reader menu) now uses the RoundedRaff look.
+- RoundedRaff look: folder names in the file browser have no square brackets, and only titles, section headers and the selected row are bold.
+- On Lyra Carousel Home, Left and Right switch books or icons. Down jumps to the icons, and Up returns to the highlighted book. Lyra Carousel and Minimal Home details, including Minimal’s Menu popup, use the RoundedRaff look.
+- Settings > Display > Theme is now **Home Screen**, with two choices: Carousel (the default) and Minimal. Both use the RoundedRaff look. A saved Dashboard theme comes up as Minimal; every other old theme comes up as Carousel, and the change is saved.
+
+### Removed
+
+- The Classic, Lyra, Lyra Extended, Dashboard and Cover Grid themes, and RoundedRaff's own list Home. The Dashboard sleep screen stays. The firmware is 43 KB smaller.
+
+### Fixed
+
+- Changing the theme many times in Settings no longer crashes the reader (it ran out of memory after about ten changes).
+
 ## [2026.12.12] - 2026-12-11
 
 ### Changed

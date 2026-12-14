@@ -9,8 +9,8 @@
 #include <cstdint>
 
 #include "CrossPointSettings.h"
+#include "DashboardSleepScreen.h"
 #include "components/UITheme.h"
-#include "components/themes/dashboard/DashboardTheme.h"
 #include "components/themes/minimal/MinimalTheme.h"
 
 namespace {
@@ -111,7 +111,7 @@ bool prepareMinimalCoverForPath(const std::string& bookPath, const GfxRenderer& 
 }
 
 bool prepareDashboardCoverForPath(const std::string& bookPath, const GfxRenderer& renderer) {
-  const auto coverRect = DashboardTheme::getSleepCoverRect(renderer);
+  const auto coverRect = DashboardSleepScreen::coverRect(renderer);
   if (bookPath.empty() || coverRect.width <= 0 || coverRect.height <= 0) {
     return false;
   }
@@ -179,7 +179,7 @@ std::string cachedMinimalCoverPathFor(const std::string& bookPath, const GfxRend
 }
 
 std::string cachedDashboardCoverPathFor(const std::string& bookPath, const GfxRenderer& renderer) {
-  const auto coverRect = DashboardTheme::getSleepCoverRect(renderer);
+  const auto coverRect = DashboardSleepScreen::coverRect(renderer);
   if (coverRect.width <= 0 || coverRect.height <= 0) return {};
   if (FsHelpers::hasEpubExtension(bookPath)) {
     const Epub epub(bookPath, "/.crosspoint");

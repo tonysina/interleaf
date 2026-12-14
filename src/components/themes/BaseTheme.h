@@ -104,7 +104,6 @@ struct ThemeMetrics {
   int homeCoverHeight;
   int homeCoverTileHeight;
   int homeRecentBooksCount;
-  bool homeContinueReadingInMenu;
   int homeMenuTopOffset;
 
   int buttonHintsHeight;
@@ -211,7 +210,6 @@ constexpr ThemeMetrics values = {.batteryWidth = StatusBarMetrics::batteryWidth,
                                  .homeCoverHeight = 370,
                                  .homeCoverTileHeight = 370,
                                  .homeRecentBooksCount = 1,
-                                 .homeContinueReadingInMenu = false,
                                  .homeMenuTopOffset = 10,
                                  .buttonHintsHeight = 40,
                                  .sideButtonHintsWidth = 30,
@@ -296,10 +294,10 @@ class BaseTheme {
                                    bool& bufferRestored, const std::function<bool()>& storeCoverBuffer,
                                    const BookReadingStats* stats = nullptr, float progressPercent = -1.0f,
                                    const GlobalReadingStats* globalStats = nullptr,
-                                   const char* currentChapterTitle = nullptr) const;
+                                   const char* currentChapterTitle = nullptr) const = 0;
   virtual void drawButtonMenu(GfxRenderer& renderer, Rect rect, int buttonCount, int selectedIndex,
                               const std::function<const char*(int index)>& buttonLabel,
-                              const std::function<UIIcon(int index)>& rowIcon) const;
+                              const std::function<UIIcon(int index)>& rowIcon) const = 0;
   // With preserveBackdrop, leave the popup on the display but restore the backing
   // pixels for the next redraw. An empty rect means preservation failed and the
   // popup was skipped. Caller must own RenderLock.
@@ -323,9 +321,6 @@ class BaseTheme {
   virtual void drawHelpText(const GfxRenderer& renderer, Rect rect, const char* label) const;
   virtual void drawTextField(const GfxRenderer& renderer, Rect rect, const int textWidth, bool cursorMode = false,
                              int contentStartX = 0, int contentWidth = 0) const;
-  virtual bool showsFileIcons() const { return false; }
-  virtual bool usesCompactFileBrowserRows() const { return false; }
-  virtual int compactFileBrowserRowHeight(const GfxRenderer&) const { return BaseMetrics::values.listRowHeight; }
   virtual void drawCarouselBorder(GfxRenderer& renderer, Rect coverRect, const std::vector<RecentBook>& recentBooks,
                                   int centerIdx, bool inCarouselRow) const {}
 

@@ -30,19 +30,10 @@ CRASH_PATTERNS = (
     "SIMULATOR DEVICE RULE VIOLATED",
 )
 THEMES = {
-    "classic": 0,
-    "lyra": 1,
-    "lyra-extended": 2,
-    "lyra_extended": 2,
-    "lyra3": 2,
-    "lyra-3-covers": 2,
-    "roundedraff": 3,
-    "rounded-raff": 3,
     "lyra-carousel": 4,
     "lyra_carousel": 4,
     "carousel": 4,
-    "dashboard": 6,
-    "cover-grid": 7,
+    "minimal": 5,
 }
 
 
@@ -581,7 +572,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--chapter-percentage", action="store_true", help="Check chapter percentage slot selection, removal, reload and rendered formats")
     parser.add_argument("--centered-status-bar", action="store_true", help="Check Center Status Bar and Separator rows, popups and persistence")
     parser.add_argument("--status-bar-feature", action="store_true", help="Check status bar visibility, independent sizes, disk reload and rendered theme/orientation matrix")
-    parser.add_argument("--theme-calibration", action="store_true", help="Check Minimal/Dashboard home and sleep artwork against calibrated bounds")
+    parser.add_argument("--theme-calibration", action="store_true", help="Check Minimal home and Minimal/Dashboard sleep artwork against calibrated bounds")
     parser.add_argument("--screen-calibration", action="store_true", help="Check screen calibration button/touch editing, save, cancel, reset and rotations")
     parser.add_argument("--receive-folder", action="store_true", help="Check receive folder selection, navigation and cancellation")
     parser.add_argument("--receive-folder-captures", help="Directory for receive folder picker framebuffer captures (PGM)")
@@ -605,7 +596,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--font-family", help="Exercise custom-font size and dictionary lifecycle")
     parser.add_argument("--timeout", type=int, help="Seconds before the simulator run is treated as hung (default: 120; 180 for about, support export or filename fonts; 300 for frontlight layout)")
     parser.add_argument("--page-turns", type=int, default=2, help="Number of EPUB page-forward taps to run")
-    parser.add_argument("--theme", choices=sorted(THEMES), help="UI theme to use during the smoke test")
+    parser.add_argument("--theme", choices=sorted(THEMES), help="Home screen to use during the smoke test")
     parser.add_argument("--opds-catalog", action="store_true", help="Check OPDS catalog release and download return flows")
     parser.add_argument("--support-export", action="store_true", help="Check support export privacy, scopes, cancellation and failure preservation")
     parser.add_argument("--bookmarks", action="store_true", help="Check long bookmark lists from Home and the reader, scrolling, deletion and jumps; captures via --about-captures")

@@ -61,11 +61,12 @@ constexpr int kMenuLabelBottomGap = 4;
 constexpr int kMenuRowDrop = 31;
 
 constexpr int kFooterLabelToBarGap = 3;
-constexpr int kFooterProgressBarHeight = 5;
+constexpr int kFooterProgressBarHeight = RoundedRaffMetrics::values.popupProgressBarHeight;
+constexpr int kFooterSidePadding = 20;  // Lyra contentSidePadding, so the Home footer keeps its width
 
-constexpr int kCornerRadius = 6;
-constexpr int kThinOutlineW = 1;    // always-visible outline around centre cover
-constexpr int kSelectionLineW = 3;  // thicker outline when centre cover is selected
+constexpr int kCornerRadius = RoundedRaffMetrics::coverRadius;
+constexpr int kThinOutlineW = 1;  // always-visible outline around centre cover
+constexpr int kSelectionLineW = RoundedRaffMetrics::values.popupFrameThickness;
 constexpr int kCenterOutlineW = 4;  // white ring around centre cover
 
 // Icon row — icons are 32×32 bitmaps; drawIcon does NOT scale
@@ -86,7 +87,7 @@ struct MenuLayoutMetrics {
 
 MenuLayoutMetrics computeMenuLayout(const GfxRenderer& renderer, int buttonCount) {
   const int tileH = kMenuIconPad + kMenuIconSize + kMenuIconPad;
-  const int labelLineHeight = renderer.getLineHeight(uiScaleSpec().hintFontId);
+  const int labelLineHeight = renderer.getLineHeight(uiScaledFontId(RoundedRaffMetrics::titleFontId));
   const auto safe = UITheme::getInstance().getScreenSafeArea(renderer, true, false);
   const int rowY = safe.y + safe.height - tileH - kMenuLabelTopGap - labelLineHeight - kMenuLabelBottomGap +
                    std::min(kMenuRowDrop, kMenuLabelTopGap + labelLineHeight + kMenuLabelBottomGap);
@@ -99,6 +100,48 @@ MenuLayoutMetrics computeMenuLayout(const GfxRenderer& renderer, int buttonCount
       rowY,
       rowY - kMenuLabelTopGap - labelLineHeight,
   };
+}
+
+// The 32 px icons of the Home icon row (from the deleted Lyra theme).
+const freeink::Icon* menuIcon32(const UIIcon icon) {
+  switch (icon) {
+    case UIIcon::Chart:
+      return &icon_reading_stats_32;
+    case UIIcon::Folder:
+      return &icon_folder_32;
+    case UIIcon::Book:
+      return &icon_book_marked_32;
+    case UIIcon::BookmarkIcon:
+      return &icon_bookmark_32;
+    case UIIcon::Recent:
+      return &icon_history_32;
+    case UIIcon::Settings:
+      return &icon_lyra_settings_32;
+    case UIIcon::Transfer:
+      return &icon_lyra_transfer_32;
+    case UIIcon::Library:
+      return &icon_landmark_32;
+    case UIIcon::Opds:
+      return &icon_lyra_library_32;
+    case UIIcon::Wifi:
+      return &icon_wifi_32;
+    case UIIcon::Hotspot:
+      return &icon_radio_tower_32;
+    case UIIcon::Notes:
+      return &icon_notebook_pen_32;
+    default:
+      return nullptr;
+  }
+}
+
+// From the deleted Lyra theme's drawEmptyRecents.
+void drawEmptyRecents(const GfxRenderer& renderer, const Rect rect) {
+  constexpr int padding = 48;
+  const auto scale = uiScaleSpec();
+  renderer.drawText(scale.bodyFontId, rect.x + padding,
+                    rect.y + rect.height / 2 - renderer.getLineHeight(scale.bodyFontId) - 2, tr(STR_NO_OPEN_BOOK), true,
+                    EpdFontFamily::BOLD);
+  renderer.drawText(scale.hintFontId, rect.x + padding, rect.y + rect.height / 2 + 2, tr(STR_START_READING), true);
 }
 
 std::atomic<int> lastCarouselSelectorIndex{-1};
@@ -430,12 +473,12 @@ void LyraCarouselTheme::drawReadingProgress(GfxRenderer& renderer, Rect rect,
   const Rect centerCoverRect = shrinkCenterCoverRect(centerCoverSlotRect);
   const int dotsY = centerCoverSlotRect.y + centerCoverSlotRect.height + 8;
   // Share the dots' line with the progress labels to leave room for the menu label.
-  const int footerLabelFontId = uiScaledFontId(SMALL_FONT_ID);
+  const int footerLabelFontId = uiScaledFontId(RoundedRaffMetrics::subtitleFontId);
   const int footerLabelLineHeight = renderer.getLineHeight(footerLabelFontId);
   const bool hasStats = (stats != nullptr && stats->sessionCount > 0);
   const bool hasProgress = progressPercent >= 0.0f;
   const int infoY = dotsY + (kDotSize - footerLabelLineHeight) / 2;
-  const int footerMaxWidth = std::max(0, screenW - 2 * LyraCarouselMetrics::values.contentSidePadding);
+  const int footerMaxWidth = std::max(0, screenW - 2 * kFooterSidePadding);
   const int footerWidth = std::min(footerMaxWidth, centerCoverRect.width);
   const int footerX = centerCoverRect.x + (centerCoverRect.width - footerWidth) / 2;
 
@@ -484,12 +527,12 @@ void LyraCarouselTheme::drawButtonMenu(GfxRenderer& renderer, Rect rect, int but
     if (selected) {
       const int highlightSize = kMenuIconSize + 2 * kHighlightPad;
       const int highlightY = metrics.rowY + (metrics.tileH - highlightSize) / 2;
-      renderer.fillRoundedRect(iconX - kHighlightPad, highlightY, highlightSize, highlightSize, kCornerRadius,
-                               Color::Black);
+      renderer.fillRoundedRect(iconX - kHighlightPad, highlightY, highlightSize, highlightSize,
+                               RoundedRaffMetrics::values.listRowRadius, Color::Black);
     }
 
     if (rowIcon != nullptr) {
-      const freeink::Icon* bmp = iconForName(rowIcon(i), kMenuIconSize);
+      const freeink::Icon* bmp = menuIcon32(rowIcon(i));
       if (bmp != nullptr) {
         drawLucideIcon(renderer, *bmp, iconX, iconY, !selected);
       }
@@ -498,28 +541,15 @@ void LyraCarouselTheme::drawButtonMenu(GfxRenderer& renderer, Rect rect, int but
 
   renderer.fillRect(metrics.x, metrics.labelY, metrics.width, metrics.labelLineHeight, false);
   if (selectedIndex >= 0 && selectedIndex < buttonCount && buttonLabel != nullptr) {
-    const int fontId = uiScaleSpec().hintFontId;
+    const int fontId = uiScaledFontId(RoundedRaffMetrics::titleFontId);
     const char* label = buttonLabel(selectedIndex);
     if (label != nullptr) {
-      const auto visible = renderer.truncatedText(fontId, label, std::max(0, metrics.width - 40));
-      const int labelWidth = renderer.getTextWidth(fontId, visible.c_str());
-      renderer.drawText(fontId, metrics.x + (metrics.width - labelWidth) / 2, metrics.labelY, visible.c_str());
+      const auto weight = EpdFontFamily::BOLD;
+      const auto visible =
+          renderer.truncatedText(fontId, label, std::max(0, metrics.width - 2 * kFooterSidePadding), weight);
+      const int labelWidth = renderer.getTextWidth(fontId, visible.c_str(), weight);
+      renderer.drawText(fontId, metrics.x + (metrics.width - labelWidth) / 2, metrics.labelY, visible.c_str(), true,
+                        weight);
     }
   }
-}
-
-// ---------------------------------------------------------------------------
-// List — solid black highlight, inverted text and icons on selected row
-// ---------------------------------------------------------------------------
-void LyraCarouselTheme::drawList(const GfxRenderer& renderer, Rect rect, int itemCount, int selectedIndex,
-                                 const std::function<std::string(int index)>& rowTitle,
-                                 const std::function<std::string(int index)>& rowSubtitle,
-                                 const std::function<UIIcon(int index)>& rowIcon,
-                                 const std::function<std::string(int index)>& rowValue, bool highlightValue,
-                                 const std::function<bool(int index)>& rowDimmed,
-                                 const std::function<bool(int index)>& isHeader, const int rowHeightScale,
-                                 const bool showSelection) const {
-  drawListWithMetrics(renderer, rect, itemCount, selectedIndex, rowTitle, rowSubtitle, rowIcon, rowValue,
-                      highlightValue, rowDimmed, isHeader, LyraCarouselMetrics::values, true, rowHeightScale,
-                      showSelection);
 }

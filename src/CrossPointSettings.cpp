@@ -558,6 +558,10 @@ bool CrossPointSettings::fromJson(JsonVariantConst doc, bool importingCrossPoint
       value = 0;
       needsResave = true;
     }
+    if (info.valuePtr == &CrossPointSettings::uiTheme && migrateHomeScreen(value) != value) {
+      value = migrateHomeScreen(value);
+      needsResave = true;
+    }
     if (info.valuePtr == &CrossPointSettings::uiScale && migrateUiScale(value) != value) {
       value = migrateUiScale(value);
       needsResave = true;
@@ -1076,14 +1080,10 @@ bool CrossPointSettings::loadFromBinaryFile() {
     readAndValidate(inputFile, sleepScreenCoverFilter, SLEEP_SCREEN_COVER_FILTER_COUNT);
     if (++settingsRead >= fileSettingsCount) break;
     {
-      // Older builds wrote uiTheme via raw readPod, so any byte (including
-      // values that were briefly assigned to themes that are not currently
-      // exposed) may be on disk. Map anything outside the active theme count
-      // to LYRA so the migration is deterministic instead of leaning on
-      // readAndValidate's no-op-on-invalid behaviour.
-      uint8_t rawTheme = LYRA;
+      // Older builds wrote uiTheme via raw readPod, so any byte may be on disk.
+      uint8_t rawTheme = LYRA_CAROUSEL;
       serialization::readPod(inputFile, rawTheme);
-      uiTheme = (rawTheme < UI_THEME_COUNT) ? rawTheme : static_cast<uint8_t>(LYRA);
+      uiTheme = migrateHomeScreen(rawTheme);
     }
     if (++settingsRead >= fileSettingsCount) break;
     readAndValidate(inputFile, frontButtonBack, FRONT_BUTTON_HARDWARE_COUNT);

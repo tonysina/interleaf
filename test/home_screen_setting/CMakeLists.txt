@@ -1,0 +1,7 @@
+cmake_minimum_required(VERSION 3.16)
+project(HomeScreenSetting LANGUAGES CXX)
+enable_testing()
+add_executable(home_screen_setting HomeScreenSettingTest.cpp)
+target_compile_features(home_screen_setting PRIVATE cxx_std_20)
+target_compile_options(home_screen_setting PRIVATE -UNDEBUG)
+add_test(NAME home_screen_setting COMMAND home_screen_setting)

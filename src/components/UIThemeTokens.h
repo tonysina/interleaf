@@ -53,8 +53,6 @@ inline uint16_t configureUiList(freeink::ui::ListProps& props, const freeink::ui
 }
 
 inline void configureUiListSectionHeaders(freeink::ui::ListProps& props, const freeink::ui::ThemeTokens& tokens) {
-  if (SETTINGS.uiTheme != CrossPointSettings::UI_THEME::ROUNDEDRAFF) return;
-
   props.headerText = tokens.titleText;
   props.headerText.bold = true;
   props.sectionGap = halTiltSensor.isAvailable() ? 10 : 20;
@@ -69,8 +67,6 @@ inline void configureUiListSectionHeaders(freeink::ui::ListProps& props, Screen&
 }
 
 inline const char* uiListSectionHeaderLabel(std::string& storage, const char* label) {
-  if (SETTINGS.uiTheme != CrossPointSettings::UI_THEME::ROUNDEDRAFF) return label;
-
   storage = label != nullptr ? label : "";
   std::transform(storage.begin(), storage.end(), storage.begin(),
                  [](const unsigned char c) { return static_cast<char>(std::toupper(c)); });
@@ -97,5 +93,6 @@ inline freeink::ui::ThemeTokens uiThemeTokens(const freeink::ui::GfxRendererTarg
   tokens.headerUnderline = static_cast<uint8_t>(metrics.headerUnderlineSize);
   tokens.headerTitleAlign = static_cast<fui::TextAlign>(metrics.headerTitleAlign);
   tokens.bodyText.bold = metrics.listTitleBold;
+  tokens.listBoldSelected = true;
   return tokens;
 }

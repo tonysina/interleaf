@@ -42,7 +42,7 @@ Only the X3 is supported. Other boards were removed from this fork.
 
 **Look**
 
-- Themes (Classic, Minimal, Dashboard and others) and UI Scale (12, 14 and 16 pt, default 14).
+- Two Home screens (Carousel and Minimal) in one RoundedRaff style, and UI Scale (12, 14 and 16 pt, default 14).
 - Sleep screens: cover, custom images, and reading stats.
 
 Full details: [User Guide](docs/user-guide.md) and [Reader Features](docs/reader-features.md).

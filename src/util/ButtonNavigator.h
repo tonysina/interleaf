@@ -36,8 +36,8 @@ class ButtonNavigator final {
 
   static void setMappedInputManager(const MappedInputManager& mappedInputManager) { mappedInput = &mappedInputManager; }
 
-  void onNext(const ListCallback& callback);
-  void onPrevious(const ListCallback& callback);
+  void onNext(const ListCallback& callback, MappedInputManager::Button button = MappedInputManager::Button::Down);
+  void onPrevious(const ListCallback& callback, MappedInputManager::Button button = MappedInputManager::Button::Up);
   void onPressAndContinuous(const Buttons& buttons, const Callback& callback);
 
   void onNextPress(const Callback& callback);

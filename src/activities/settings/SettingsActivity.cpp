@@ -1091,7 +1091,7 @@ void SettingsActivity::toggleCurrentSetting() {
 // What every in-place value change does next (button 2 on a toggle/choice/number, or 3/4 stepping it).
 // A 3/4 step passes save = false: one SD write when the row loses focus or Settings exits, not one per press.
 void SettingsActivity::settingValueChanged(const SettingInfo& setting, const bool save) {
-  const auto valuePtr = setting.valuePtr;  // `setting` dies in rebuildSettingsLists() below
+  const auto valuePtr = setting.valuePtr;  // `setting` dies in rebuildSettingsLists() or syncLibrarySwapRow() below
   syncQuickResumeTimeoutForSleepScreen(valuePtr == &CrossPointSettings::sleepScreen,
                                        valuePtr == &CrossPointSettings::quickResumeSleepScreen);
   QuickActions::settingChanged(SETTINGS, valuePtr);
@@ -1102,8 +1102,32 @@ void SettingsActivity::settingValueChanged(const SettingInfo& setting, const boo
     steppedSettingsUnsaved = true;
   }
   applyUiSettingChange(valuePtr);
+  if (valuePtr == &CrossPointSettings::uiTheme || valuePtr == &CrossPointSettings::uiScale) {
+    // No list depends on these but the Swap row. A full rebuild per step (101 descriptors while 17 lists stay
+    // reserved) fragmented the heap until `new` aborted after ~10 theme steps (checkpoints/w18-theme-oom-spec.md).
+    syncLibrarySwapRow();
+    return;
+  }
   rebuildSettingsLists();
   selectedSettingIndex = std::min(selectedSettingIndex, settingsCount);
+}
+
+void SettingsActivity::syncLibrarySwapRow() {
+  auto& rows = displaySettings;
+  const auto home =
+      std::find_if(rows.begin(), rows.end(), [](const SettingInfo& s) { return s.nameId == StrId::STR_HOME_SCREEN; });
+  if (home == rows.end()) return;
+  const auto next = home + 1;
+  const bool shown = next != rows.end() && next->nameId == StrId::STR_SWAP_LIBRARY_FILE_BROWSER;
+  if (SETTINGS.supportsLibraryFileBrowserSwap() && !shown) {
+    // Same descriptor as SettingsList.cpp; buildGroupedDisplaySettingsList reserves room for it.
+    rows.insert(next,
+                SettingInfo::Toggle(StrId::STR_SWAP_LIBRARY_FILE_BROWSER, &CrossPointSettings::swapLibraryFileBrowser,
+                                    "swapLibraryFileBrowser", StrId::STR_CAT_DISPLAY));
+  } else if (!SETTINGS.supportsLibraryFileBrowserSwap() && shown) {
+    rows.erase(next);
+  }
+  if (currentSettings == &rows) settingsCount = static_cast<int>(rows.size());
 }
 
 // 2 on Prepare Books While Charging: the folder picker, at the chosen folder or the SD root.
