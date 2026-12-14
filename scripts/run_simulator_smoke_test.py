@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import copy
 import json
 import os
 import re
@@ -79,6 +80,43 @@ def prepare_fs(temp_root: Path, book: Path) -> str:
     return f"/books/{book.name}"
 
 
+def prepare_css_retry_fixtures(temp_root: Path, book: Path) -> tuple[Path, Path, str]:
+    """Make a source-read failure fixture and its repaired version for partial CSS retries."""
+    with zipfile.ZipFile(book) as source:
+        css_names = [name for name in source.namelist() if name.lower().endswith(".css")]
+        opf_names = [name for name in source.namelist() if name.lower().endswith(".opf")]
+        if not css_names or not opf_names:
+            raise ValueError("--css-toggle needs an EPUB with a stylesheet and package document")
+        opf_name = opf_names[0]
+        css_href = "styles/smoke-retry-extra.css"
+        css_path = (Path(opf_name).parent / css_href).as_posix()
+        package = source.read(opf_name).decode("utf-8")
+        if "</manifest>" not in package:
+            raise ValueError("--css-toggle package document has no manifest")
+        package = package.replace(
+            "</manifest>",
+            f'<item id="smoke-retry-extra" href="{css_href}" media-type="text/css"/>\n  </manifest>',
+            1,
+        ).encode("utf-8")
+        extra_rules = "".join(
+            f".smoke-retry-{index:04d} {{ font-size: 12px; }}\n" for index in range(900)
+        ).encode("ascii")
+
+        def write_fixture(path: Path, include_extra_css: bool) -> None:
+            with zipfile.ZipFile(path, "w") as target:
+                for info in source.infolist():
+                    payload = package if info.filename == opf_name else source.read(info.filename)
+                    target.writestr(copy.copy(info), payload)
+                if include_extra_css:
+                    target.writestr(css_path, extra_rules)
+
+        failed_path = temp_root / "css-retry-failed.epub"
+        repaired_path = temp_root / "css-retry-repaired.epub"
+        write_fixture(failed_path, include_extra_css=False)
+        write_fixture(repaired_path, include_extra_css=True)
+    return failed_path, repaired_path, css_path
+
+
 def run_smoke(args: argparse.Namespace) -> int:
     book = Path(args.book).resolve()
     if not book.exists():
@@ -96,7 +134,15 @@ def run_smoke(args: argparse.Namespace) -> int:
 
     with tempfile.TemporaryDirectory(prefix="crossink-sim-smoke-") as temp_dir_name:
         temp_root = Path(temp_dir_name)
-        simulator_book_path = prepare_fs(temp_root, book)
+        repaired_css_retry_book = None
+        if args.css_toggle:
+            simulator_book, repaired_css_retry_book, css_retry_member = prepare_css_retry_fixtures(temp_root, book)
+        else:
+            simulator_book = book
+        simulator_book_path = prepare_fs(temp_root, simulator_book)
+        repaired_css_retry_book_path = (
+            prepare_fs(temp_root, repaired_css_retry_book) if repaired_css_retry_book else None
+        )
 
         if args.custom_sleep_images:
             # Small square with black/white halves: Fit needs centered margins,
@@ -110,6 +156,9 @@ def run_smoke(args: argparse.Namespace) -> int:
         if args.font_dir:
             shutil.copytree(Path(args.font_dir), temp_root / "fs_" / "fonts", dirs_exist_ok=True)
         env = os.environ.copy()
+        if args.css_toggle:
+            env["CROSSINK_SIMULATOR_SMOKE_CSS_TOGGLE"] = "1"
+            env["CROSSINK_SIMULATOR_SMOKE_CSS_RETRY_REPAIRED_BOOK"] = repaired_css_retry_book_path
         if args.ruled_lines:
             env["CROSSINK_SIMULATOR_SMOKE_RULED_LINES"] = "1"
         if args.sleep_screen_colors:
@@ -390,6 +439,19 @@ def run_smoke(args: argparse.Namespace) -> int:
         print("Simulator did not complete the font recovery checks", file=sys.stderr)
         return 2
 
+
+    if args.css_toggle and "Simulator smoke test passed: CSS toggle" not in proc.stdout:
+        print("Simulator did not complete CSS-toggle checks", file=sys.stderr)
+        return 2
+    if args.css_toggle and f"Could not read CSS file: {css_retry_member}" not in proc.stdout:
+        print("Simulator did not exercise the injected stylesheet read failure", file=sys.stderr)
+        return 2
+    if args.css_toggle and "CSS completion retry stopped; keeping the existing partial rules cache" not in proc.stdout:
+        print("Simulator did not exercise a failed warm CSS completion retry", file=sys.stderr)
+        return 2
+    if args.css_toggle and "Partial CSS retry preserved cache/layout bytes" not in proc.stdout:
+        print("Simulator did not verify CSS cache/layout preservation and completion", file=sys.stderr)
+
     if args.c3_font_sizes and "Simulator smoke test passed: bitmap font sizes" not in proc.stdout:
         print("Simulator did not complete the bitmap font-size checks", file=sys.stderr)
         return 2
@@ -458,6 +520,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--font-size-book", action="store_true", help="Also render every page of --book with C3 fonts, checking its opening drop cap")
     parser.add_argument("--font-size-initial", default="R", help="Expected drop-cap text in --font-size-book (default: R)")
     parser.add_argument("--font-dir", help="Font fixtures copied into isolated /fonts")
+    parser.add_argument("--css-toggle", action="store_true",
+                        help="Build CSS and full/incremental sections, then verify partial-cache retry preservation")
     parser.add_argument("--ruled-lines", action="store_true", help="Check line shades on the same EPUB or TXT page; captures via --about-captures")
     parser.add_argument("--font-recovery", action="store_true", help="Check reader selection recovery after font catalog memory pressure")
     parser.add_argument("--font-browser-return", action="store_true", help="Check SD font lookup and book rendering after leaving a minimal-network font browser boot")

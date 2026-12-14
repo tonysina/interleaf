@@ -7923,6 +7923,12 @@ class SimulatorSmokeTest {
           step = SmokeStep::ReaderInput;
           break;
         }
+        if (std::getenv("CROSSINK_SIMULATOR_SMOKE_CSS_TOGGLE")) {
+          verifyCssToggle();
+          verifyCssPartialRetry();
+          LOG_INF("SMOKE", "Simulator smoke test passed: CSS toggle");
+          std::_Exit(0);
+        }
         if (std::getenv("CROSSINK_SIMULATOR_SMOKE_FONT_RECOVERY")) {
           // A catalog-only fixture: the detail allocation fails before the
           // deliberately invalid font bytes are opened.
