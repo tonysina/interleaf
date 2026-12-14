@@ -14,6 +14,7 @@
 ### Fixed
 
 - Changing the theme many times in Settings no longer crashes the reader (it ran out of memory after about ten changes).
+- A UI Scale or Home Screen value chosen from its popup in Settings now applies at once, not only after leaving Settings.
 
 ## [2026.12.12] - 2026-12-11
 

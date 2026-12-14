@@ -535,16 +535,13 @@ void SettingsActivity::openEnumOptionPicker(const SettingInfo& setting) {
         if (selectedSetting.valuePtr != nullptr) {
           SETTINGS.*(selectedSetting.valuePtr) =
               enumRawValueForDisplayIndex(selectedSetting, static_cast<uint8_t>(selectedIndex));
-          QuickActions::settingChanged(SETTINGS, selectedSetting.valuePtr);
+          // Same path as a 3/4 step, so UI Scale and Home Screen restyle Settings at once.
+          settingValueChanged(selectedSetting);
         } else if (selectedSetting.valueSetter) {
           selectedSetting.valueSetter(static_cast<uint8_t>(selectedIndex));
+          SETTINGS.saveToFile();
+          rebuildSettingsLists();
         }
-
-        const bool sleepScreenChanged = selectedSetting.valuePtr == &CrossPointSettings::sleepScreen;
-        const bool quickResumeTimeoutChanged = selectedSetting.valuePtr == &CrossPointSettings::quickResumeSleepScreen;
-        syncQuickResumeTimeoutForSleepScreen(sleepScreenChanged, quickResumeTimeoutChanged);
-        SETTINGS.saveToFile();
-        rebuildSettingsLists();
         requestUpdate();
       },
       note);
