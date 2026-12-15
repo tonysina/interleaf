@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [2026.12.14] - 2026-12-15
+
 ### Added
 
 - Undo an accidental chapter jump in EPUB books: right after holding a button to skip a chapter, and before you turn a page, hold the opposite button or press Back to return to the page you left. At any other time Back works as before.
