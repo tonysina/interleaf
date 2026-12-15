@@ -4993,23 +4993,30 @@ class SimulatorSmokeTest {
     LOG_INF("SMOKE", "drawUiList bolds only the selected row for array, window and provider lists");
   }
 
-  // UI Text Darkness thickens black UI text but leaves white UI text (a selected row) as drawn.
+  // UI Text Darkness thickens black UI text, caps bold text at Dark, and leaves white UI text (a selected row) as
+  // drawn.
   static void verifyUiTextDarknessInk() {
     RenderLock lock;
-    const auto inkPixels = [](const uint8_t level, const bool black) {
+    const auto inkPixels = [](const uint8_t level, const bool black, const EpdFontFamily::Style style) {
       renderer.setUiTextDarkness(level);
       renderer.fillRect(0, 0, 320, 80, !black);
-      renderer.drawText(UI_12_FONT_ID, 20, 20, "Darkness", black);
+      renderer.drawText(UI_12_FONT_ID, 20, 20, "Darkness", black, style);
       int ink = 0;
       for (int y = 0; y < 80; ++y)
         for (int x = 0; x < 320; ++x) ink += renderer.isPixelBlack(x, y) == black;
       return ink;
     };
-    const bool thickerBlack = inkPixels(2, true) > inkPixels(0, true);
-    const bool sameWhite = inkPixels(2, false) == inkPixels(0, false);
+    constexpr auto R = EpdFontFamily::REGULAR;
+    constexpr auto B = EpdFontFamily::BOLD;
+    const bool thickerBlack =
+        inkPixels(2, true, R) > inkPixels(1, true, R) && inkPixels(1, true, R) > inkPixels(0, true, R);
+    const bool boldCapped =
+        inkPixels(2, true, B) == inkPixels(1, true, B) && inkPixels(1, true, B) > inkPixels(0, true, B);
+    const bool sameWhite = inkPixels(2, false, R) == inkPixels(0, false, R);
     renderer.setUiTextDarkness(SETTINGS.uiTextDarkness);
-    if (!thickerBlack || !sameWhite) fail("UI Text Darkness: black text not thicker or white text thickened");
-    LOG_INF("SMOKE", "UI Text Darkness thickens black UI text only");
+    if (!thickerBlack || !boldCapped || !sameWhite)
+      fail("UI Text Darkness: black text not thicker, bold not capped at Dark, or white text thickened");
+    LOG_INF("SMOKE", "UI Text Darkness thickens black UI text, caps bold at Dark, leaves white text");
   }
 
   static void renderCurrentStep(const char* name) {

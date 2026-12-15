@@ -17,7 +17,7 @@
 - Changing the theme many times in Settings no longer crashes the reader (it ran out of memory after about ten changes).
 - A UI Scale or Home Screen value chosen from its popup in Settings now applies at once, not only after leaving Settings.
 - Dictionary word selection, a dictionary definition shown over the page, and footnote previews no longer blank the book text around the button hints (#914 had come back).
-- UI Text Darkness (Dark or Darker) no longer thickens white text on a highlighted row until it is hard to read; black interface text and reader text are unchanged.
+- UI Text Darkness no longer fills in letters: white text (a highlighted row, the dark sleep screens) is not thickened, and bold interface text stops at the Dark amount under Darker. Regular black interface text and reader text are unchanged.
 
 ## [2026.12.12] - 2026-12-11
 

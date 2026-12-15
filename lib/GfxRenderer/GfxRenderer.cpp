@@ -1420,6 +1420,7 @@ void GfxRenderer::drawOrMeasureText(const int fontId, const int x, const int y, 
                                     const EpdFontFamily::Style style, const BidiUtils::BidiBaseDir baseDir,
                                     const int8_t characterSpacing, TextVerticalBounds* bounds, const char* display,
                                     LetterInk* letters) const {
+  const BoldTextScope boldText(*this, style & EpdFontFamily::BOLD);
   EpdGlyph decoded;
   // cannot draw a NULL / empty string
   if (text == nullptr || *text == '\0') {
@@ -3548,6 +3549,7 @@ int GfxRenderer::getTextHeight(const int fontId) const { return getFontAscenderS
 
 void GfxRenderer::drawTextRotated90CW(const int fontId, const int x, const int y, const char* text, const bool black,
                                       const EpdFontFamily::Style style) const {
+  const BoldTextScope boldText(*this, style & EpdFontFamily::BOLD);
   EpdGlyph decoded;
   // Cannot draw a NULL / empty string
   if (text == nullptr || *text == '\0') {

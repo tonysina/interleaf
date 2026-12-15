@@ -86,6 +86,15 @@ class GfxRenderer {
   bool textSmear_ = false;   // B/W glyphs also take textDarkness_ as a smear (reader text, AA off)
   bool textScoped_ = false;  // inside a TextDarknessScope; else UI text takes uiTextDarkness_, smeared in B/W
   uint8_t uiTextDarkness_ = 0;
+  mutable bool uiBoldText_ = false;  // drawing a bold string: UI smear capped at Dark (Darker fills bold letters in)
+  struct BoldTextScope {
+    const GfxRenderer& renderer;
+    const bool previous;
+    BoldTextScope(const GfxRenderer& r, const bool bold) : renderer(r), previous(r.uiBoldText_) {
+      r.uiBoldText_ = bold;
+    }
+    ~BoldTextScope() { renderer.uiBoldText_ = previous; }
+  };
   mutable bool absoluteGrayPlanes = false;
   bool scaledGlyphGrayscaleBase_ = false;
   DropCapStrikeCache* dropCapStrikes_ = nullptr;
@@ -389,7 +398,8 @@ class GfxRenderer {
   void forEachTextInkOffset(const RenderMode mode, const bool state, Blit&& blit) const {
     blit(0, 0);
     if (mode != BW || (textScoped_ && !textSmear_) || (!textScoped_ && !state)) return;
-    for (uint8_t i = 0; i < textDarkness::smearOffsetCount(getTextDarkness()); ++i) {
+    const uint8_t level = !textScoped_ && uiBoldText_ && getTextDarkness() > 1 ? 1 : getTextDarkness();
+    for (uint8_t i = 0; i < textDarkness::smearOffsetCount(level); ++i) {
       blit(textDarkness::kSmearOffsets[i].dx, textDarkness::kSmearOffsets[i].dy);
     }
   }
