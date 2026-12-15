@@ -1040,7 +1040,7 @@ __attribute__((always_inline)) static inline glyphBitmap::Target glyphTarget(
 void GfxRenderer::drawGlyphBitmap(const uint8_t* bitmap, const int width, const int height,
                                   const glyphBitmap::Frame& frame, const bool twoBit, const RenderMode mode,
                                   const bool state) const {
-  forEachTextInkOffset(mode, [&](const int dx, const int dy) {
+  forEachTextInkOffset(mode, state, [&](const int dx, const int dy) {
     const glyphBitmap::Frame shifted{frame.x + dx, frame.y + dy, frame.dxX, frame.dxY, frame.dyX, frame.dyY};
     // Apply the logical clip rectangle before rotating, in glyph-local pixels.
     glyphBitmap::Clip clip{0, 0, width, height};
@@ -3500,7 +3500,7 @@ int GfxRenderer::drawScaledCodepoint(int fontId, const uint32_t cp, const EpdFon
   }
   if (!bitmap) bitmap = getGlyphBitmap(resolved);
   if (!bitmap) return advance;
-  forEachTextInkOffset(renderMode, [&](const int dx, const int dy) {
+  forEachTextInkOffset(renderMode, pixelState, [&](const int dx, const int dy) {
     const glyphBitmap::Frame frame{paintX + dx, paintY + dy, 1, 0, 0, 1};
     glyphBitmap::Clip clip{0, 0, glyphBitmap::scaledExtent(srcW, paintScale),
                            glyphBitmap::scaledExtent(srcH, paintScale)};
