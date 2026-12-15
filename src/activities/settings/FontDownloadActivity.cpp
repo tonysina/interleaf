@@ -150,7 +150,7 @@ void FontDownloadActivity::onEnter() {
   applySharedUiTheme(app_, uiTarget_);
   app_.setScreen(&FontDownloadActivity::listScreen, this);
   WiFi.mode(WIFI_STA);
-  startActivityForResult(std::make_unique<WifiSelectionActivity>(renderer, mappedInput),
+  startActivityForResult(makeUniqueNoThrow<WifiSelectionActivity>(renderer, mappedInput),
                          [this](const ActivityResult& result) { onWifiSelectionComplete(!result.isCancelled); });
 }
 
@@ -732,6 +732,13 @@ void FontDownloadActivity::returnToFamilyList() {
     }
 
     manifestReloadNeeded_ = false;
+  } else if (!rebuildListItems()) {
+    // A download changed installed/hasUpdate: the drawn rows must match the row logic (Update all row).
+    clearManifestFamilies();  // next Back leaves the screen instead of retrying
+    RenderLock lock(*this);
+    errorMessage_ = tr(STR_MEMORY_ERROR);
+    state_ = ERROR;
+    return;
   }
 
   {
@@ -949,7 +956,7 @@ void FontDownloadActivity::promptDeleteSelectedFamily() {
   std::string heading = tr(STR_DELETE);
   const auto& family = manifestFamilies_[pendingDeleteFamilyIndex];
   std::string body = family.installName;
-  startActivityForResult(std::make_unique<ConfirmationActivity>(renderer, mappedInput, heading, body),
+  startActivityForResult(makeUniqueNoThrow<ConfirmationActivity>(renderer, mappedInput, heading, body),
                          [this](const ActivityResult& result) { onDeleteConfirmationResult(result); });
 }
 
@@ -1079,10 +1086,7 @@ void FontDownloadActivity::loop() {
   } else if (state_ == COMPLETE) {
     if (mappedInput.wasPressed(MappedInputManager::Button::Back) ||
         mappedInput.wasPressed(MappedInputManager::Button::Confirm)) {
-      {
-        RenderLock lock(*this);
-        state_ = FAMILY_LIST;
-      }
+      returnToFamilyList();  // reloads after Update all, else rebuilds the rows
       requestUpdate();
     }
   } else if (state_ == ERROR) {
@@ -1101,8 +1105,7 @@ void FontDownloadActivity::loop() {
       if (manifestFamilyCount_ == 0) {
         finishAfterBackPress();
       } else {
-        RenderLock lock(*this);
-        state_ = FAMILY_LIST;
+        returnToFamilyList();
       }
       requestUpdate();
     } else {

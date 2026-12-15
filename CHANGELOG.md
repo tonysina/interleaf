@@ -1,5 +1,19 @@
 ## [Unreleased]
 
+### Fixed
+
+- A chapter with a table inside a table cell opens again; before, it always failed to open on the X3.
+- A very long image description or attribute (over 4 KB) no longer cuts the chapter off at that point when the cut fell inside a character or `&quot;`.
+- Ruby (furigana) stays on its own word when an earlier word on the line is hyphenated or broken.
+- Manage Fonts: after updating or failing to download one font, the list no longer acts on the row next to the one highlighted, and a retried Update all no longer leaves the list empty.
+- Deleting a book from the Library hides the Bookmarks & Clippings row when that book held the last ones.
+- Choosing a book's dictionary reports no change when it could not be saved, instead of acting as if it was.
+- Status bar settings save once when you leave the screen, not on every press of buttons 3 and 4.
+- Auto Sync on sleep uploads a book's clippings only after you add or delete one, instead of re-sending all of them every time. Books with many highlights no longer run out of sleep-sync time before bookmarks and new clippings from other devices sync.
+- Bookmark sync keeps working after you change the sync server or username: each book starts afresh with the new account. If a bookmark deletion was still unsent to the old account, that book waits until you switch back, so the deletion is not lost.
+- Opening a settings screen (a keyboard, a picker, a confirmation, a submenu) when memory is very low now stays on Settings instead of restarting the reader.
+- Pages using a font style that falls back to another style (e.g. UI italic) no longer slow down glyph drawing.
+
 ## [2026.12.13] - 2026-12-15
 
 ### Changed

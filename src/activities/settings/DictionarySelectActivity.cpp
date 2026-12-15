@@ -213,11 +213,15 @@ bool DictionarySelectActivity::applySelection() {
     // Per-book mode: save to book cache.
     if (currentBookDictPath == folder) return false;
     HalFile f;
-    if (Storage.openFileForWrite("DSEL", bookCachePath + "/dictionary.bin", f)) {
-      f.write(reinterpret_cast<const uint8_t*>(folder.c_str()), folder.size());
-      f.close();
-    } else {
+    if (!Storage.openFileForWrite("DSEL", bookCachePath + "/dictionary.bin", f)) {
       LOG_ERR("DSEL", "Could not save per-book dictionary");
+      return false;
+    }
+    const size_t written = f.write(reinterpret_cast<const uint8_t*>(folder.c_str()), folder.size());
+    f.close();
+    if (written != folder.size()) {
+      LOG_ERR("DSEL", "Short write saving per-book dictionary (%zu of %zu)", written, folder.size());
+      return false;
     }
     currentBookDictPath = folder;
   }

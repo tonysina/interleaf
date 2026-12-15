@@ -160,7 +160,10 @@ void StatusBarSettingsActivity::onEnter() {
   requestUpdate();
 }
 
-void StatusBarSettingsActivity::onExit() { Activity::onExit(); }
+void StatusBarSettingsActivity::onExit() {
+  if (settingsUnsaved) SETTINGS.saveToFile();  // one write per visit, not per 3/4 step
+  Activity::onExit();
+}
 
 bool StatusBarSettingsActivity::handleHomeGesture() {
   goBack();
@@ -272,7 +275,7 @@ void StatusBarSettingsActivity::openOptionPicker(const int direction) {
   const int item = selectedIndex;
   const auto config = SETTINGS.readerStatusBar(position);
   const auto refresh = [this] {
-    SETTINGS.saveToFile();
+    settingsUnsaved = true;
     refreshItemCount();
     listNav.requestSelection(selectedIndex);
     requestUpdate();

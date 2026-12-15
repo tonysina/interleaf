@@ -1670,6 +1670,11 @@ bool ParsedText::hyphenateWordAtIndex(const size_t wordIndex, const int availabl
   const uint32_t prefixCharacters = remainderOffset - visibleOffsetAt(wordIndex);
   const uint32_t sourceCharacters = sourceLengthAt(wordIndex, prefixCharacters);
   const uint32_t remainderSourceOffset = wordSourceOffsets[wordIndex] + sourceCharacters;
+  // Take the width slot first: an OOM here leaves every parallel array untouched.
+  if (!wordWidths.insert(wordIndex + 1, 0)) {
+    LOG_ERR("PTX", "OOM inserting hyphenated word width");
+    return false;
+  }
   splitSourceCorrections(wordIndex, prefixCharacters);
   words[wordIndex].resize(chosenOffset);
   if (chosenNeedsHyphen) {
@@ -1725,18 +1730,12 @@ bool ParsedText::hyphenateWordAtIndex(const size_t wordIndex, const int availabl
   // wordContinues[wordIndex] is intentionally left unchanged — the prefix keeps its original attachment.
   wordContinues.insert(wordContinues.begin() + wordIndex + 1, false);
   wordNoSpaceBefore.insert(wordNoSpaceBefore.begin() + wordIndex + 1, false);
-  if (!rubyTexts.empty()) {
-    rubyTexts.insert(rubyTexts.begin() + wordIndex + 1, "");
-  }
 
   // Update cached widths to reflect the new prefix/remainder pairing.
   wordWidths[wordIndex] = static_cast<uint16_t>(chosenWidth);
   const uint16_t remainderWidth = measureTokenWidth(renderer, fontId, remainder, remainderFocus.style,
                                                     remainderFocus.boundary, false, characterSpacing);
-  if (!wordWidths.insert(wordIndex + 1, remainderWidth)) {
-    LOG_ERR("PTX", "OOM inserting hyphenated word width");
-    return false;
-  }
+  wordWidths[wordIndex + 1] = remainderWidth;
   return true;
 }
 
@@ -1810,6 +1809,11 @@ bool ParsedText::splitTokenAtCodepointBoundary(const size_t wordIndex, const int
   const uint32_t prefixCharacters = remainderOffset - visibleOffsetAt(wordIndex);
   const uint32_t sourceCharacters = sourceLengthAt(wordIndex, prefixCharacters);
   const uint32_t remainderSourceOffset = wordSourceOffsets[wordIndex] + sourceCharacters;
+  // Take the width slot first: an OOM here leaves every parallel array untouched.
+  if (!wordWidths.insert(wordIndex + 1, 0)) {
+    LOG_ERR("PTX", "OOM inserting split token width");
+    return false;
+  }
   splitSourceCorrections(wordIndex, prefixCharacters);
   words[wordIndex].resize(chosenOffset);
   const FocusTokenMetadata prefixFocus = computeFocusMetadata(words[wordIndex], style, focusReadingEnabled);
@@ -1835,16 +1839,16 @@ bool ParsedText::splitTokenAtCodepointBoundary(const size_t wordIndex, const int
   wordBackgroundBlack[wordIndex + 1] &= static_cast<uint8_t>(~TextBlock::WORD_FLAG_INSERTED_HYPHEN);
   wordContinues.insert(wordContinues.begin() + wordIndex + 1, false);
   wordNoSpaceBefore.insert(wordNoSpaceBefore.begin() + wordIndex + 1, true);
+  if (wordIndex + 1 <= rubyTexts.size()) {
+    rubyTexts.insert(rubyTexts.begin() + wordIndex + 1, "");
+  }
 
   wordWidths[wordIndex] = static_cast<uint16_t>(chosenWidth);
   const uint16_t remainderWidth = remainder.size() >= PATHOLOGICAL_TOKEN_MIN_BYTES
                                       ? std::numeric_limits<uint16_t>::max()
                                       : measureTokenWidth(renderer, fontId, remainder, remainderFocus.style,
                                                           remainderFocus.boundary, false, characterSpacing);
-  if (!wordWidths.insert(wordIndex + 1, remainderWidth)) {
-    LOG_ERR("PTX", "OOM inserting split token width");
-    return false;
-  }
+  wordWidths[wordIndex + 1] = remainderWidth;
   return true;
 }
 

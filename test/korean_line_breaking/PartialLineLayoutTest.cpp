@@ -352,3 +352,29 @@ TEST(SourceAnchors, FocusReadingDoesNotExpandAnAnchoredSemanticFragment) {
   }));
   EXPECT_EQ(selected, 1U);
 }
+
+// Splitting an earlier word (hyphen or codepoint split) must keep ruby on its own word.
+TEST(PartialLineLayout, WordSplitKeepsRubyOnItsWord) {
+  Hyphenator::setPreferredLanguage("en");
+  for (const char* longWord : {"extraordinarily", "abcdefghijklmnopqrstuvwxyz"}) {
+    SCOPED_TRACE(longWord);
+    GfxRenderer renderer;
+    ParsedText text(false, false, true);
+    text.addWord(longWord, EpdFontFamily::REGULAR);
+    text.addWord("b", EpdFontFamily::REGULAR);
+    text.addWord("c", EpdFontFamily::REGULAR);
+    text.addWord("d", EpdFontFamily::REGULAR);
+    text.setRubyForWordAt(2, "r");
+    std::vector<std::pair<std::string, std::string>> words;
+    size_t lines = 0;
+    ASSERT_TRUE(text.layoutAndExtractLines(renderer, 0, 80, [&](std::shared_ptr<TextBlock> line, uint32_t, uint32_t) {
+      ++lines;
+      const auto& ruby = line->getRubyTexts();
+      for (uint16_t i = 0; i < line->wordCount(); ++i) {
+        words.emplace_back(line->wordText(i), i < ruby.size() ? ruby[i] : std::string());
+      }
+    }));
+    ASSERT_GT(lines, 1u);  // the long word was split
+    for (const auto& [word, ruby] : words) EXPECT_EQ(ruby, word == "c" ? "r" : "") << word;
+  }
+}

@@ -144,8 +144,8 @@ void OpdsSettingsActivity::handleSelection(const int direction) {
         requestUpdate();
       }
     };
-    startActivityForResult(std::make_unique<KeyboardEntryActivity>(renderer, mappedInput, tr(STR_SERVER_NAME),
-                                                                   editServer.name, 63, InputType::Text),
+    startActivityForResult(makeUniqueNoThrow<KeyboardEntryActivity>(renderer, mappedInput, tr(STR_SERVER_NAME),
+                                                                    editServer.name, 63, InputType::Text),
                            handler);
   } else if (selectedIndex == 1) {
     // Server URL
@@ -158,8 +158,8 @@ void OpdsSettingsActivity::handleSelection(const int direction) {
         requestUpdate();
       }
     };
-    startActivityForResult(std::make_unique<KeyboardEntryActivity>(renderer, mappedInput, tr(STR_OPDS_SERVER_URL),
-                                                                   prefillUrl, 127, InputType::Url),
+    startActivityForResult(makeUniqueNoThrow<KeyboardEntryActivity>(renderer, mappedInput, tr(STR_OPDS_SERVER_URL),
+                                                                    prefillUrl, 127, InputType::Url),
                            handler);
   } else if (selectedIndex == 2) {
     // Username
@@ -171,8 +171,8 @@ void OpdsSettingsActivity::handleSelection(const int direction) {
         requestUpdate();
       }
     };
-    startActivityForResult(std::make_unique<KeyboardEntryActivity>(renderer, mappedInput, tr(STR_USERNAME),
-                                                                   editServer.username, 63, InputType::Text),
+    startActivityForResult(makeUniqueNoThrow<KeyboardEntryActivity>(renderer, mappedInput, tr(STR_USERNAME),
+                                                                    editServer.username, 63, InputType::Text),
                            handler);
   } else if (selectedIndex == 3) {
     // Password
@@ -184,8 +184,8 @@ void OpdsSettingsActivity::handleSelection(const int direction) {
         requestUpdate();
       }
     };
-    startActivityForResult(std::make_unique<KeyboardEntryActivity>(renderer, mappedInput, tr(STR_PASSWORD),
-                                                                   editServer.password, 63, InputType::Text),
+    startActivityForResult(makeUniqueNoThrow<KeyboardEntryActivity>(renderer, mappedInput, tr(STR_PASSWORD),
+                                                                    editServer.password, 63, InputType::Text),
                            handler);
   } else if (selectedIndex == 4) {
     const auto previous = editServer.filenameFormat;

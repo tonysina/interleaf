@@ -1450,6 +1450,7 @@ void LibraryActivity::promptDeleteBook(const RecentBook& book) {
     // The card changed, so a cancelled scan must not keep showing this book.
     scanCancelledThisVisit = false;
     RECENT_BOOKS.removeByPath(path);
+    refreshSavedItems();  // the book's bookmarks/clippings went with it
     reloadAfterBookAction();
   };
 

@@ -553,7 +553,7 @@ void SettingsActivity::openScreenMarginPicker(const SettingInfo& setting) {
 
   const SettingInfo selectedSetting = setting;
   startActivityForResult(
-      std::make_unique<IntervalSelectionActivity>(
+      makeUniqueNoThrow<IntervalSelectionActivity>(
           renderer, mappedInput, "ScreenMarginInterval", selectedSetting.nameId, SETTINGS.*(selectedSetting.valuePtr),
           CrossPointSettings::MIN_SCREEN_MARGIN, CrossPointSettings::MAX_SCREEN_MARGIN,
           CrossPointSettings::SCREEN_MARGIN_SMALL_STEP, CrossPointSettings::SCREEN_MARGIN_LARGE_STEP,
@@ -577,7 +577,7 @@ void SettingsActivity::openScreenMarginPicker(const SettingInfo& setting) {
 
 void SettingsActivity::openWordSpacingPicker() {
   startActivityForResult(
-      std::make_unique<IntervalSelectionActivity>(
+      makeUniqueNoThrow<IntervalSelectionActivity>(
           renderer, mappedInput, "WordSpacingInterval", StrId::STR_WORD_SPACING,
           WordSpacing::sliderValue(SETTINGS.wordSpacing), 0, CrossPointSettings::MAX_WORD_SPACING, 1, 1,
           StrId::STR_NONE_OPT,
@@ -597,7 +597,7 @@ void SettingsActivity::openWordSpacingPicker() {
 
 void SettingsActivity::openCharacterSpacingPicker() {
   startActivityForResult(
-      std::make_unique<IntervalSelectionActivity>(
+      makeUniqueNoThrow<IntervalSelectionActivity>(
           renderer, mappedInput, "CharacterSpacingInterval", StrId::STR_CHARACTER_SPACING, SETTINGS.characterSpacing, 0,
           CrossPointSettings::MAX_CHARACTER_SPACING, 1, 1, StrId::STR_NONE_OPT,
           /*readerActivity=*/false, /*allowPowerAsConfirm=*/false, /*ignoreInitialConfirmRelease=*/false,
@@ -630,8 +630,8 @@ void SettingsActivity::openStringEditor(const SettingInfo& setting) {
   const size_t maxLength = setting.stringMaxLen > 0 ? setting.stringMaxLen - 1 : 0;
   const size_t minLength = setting.nameId == StrId::STR_DEVICE_NAME ? CrossPointSettings::MIN_DEVICE_NAME_LENGTH : 0;
   const SettingInfo selectedSetting = setting;
-  startActivityForResult(std::make_unique<KeyboardEntryActivity>(renderer, mappedInput, I18N.get(setting.nameId),
-                                                                 initialText, maxLength, InputType::Text, minLength),
+  startActivityForResult(makeUniqueNoThrow<KeyboardEntryActivity>(renderer, mappedInput, I18N.get(setting.nameId),
+                                                                  initialText, maxLength, InputType::Text, minLength),
                          [this, selectedSetting](const ActivityResult& result) {
                            if (result.isCancelled) {
                              requestUpdate();
@@ -877,10 +877,11 @@ void SettingsActivity::toggleCurrentSetting() {
     return;
   }
   if (setting.valuePtr == &CrossPointSettings::clockUtcOffsetQ) {
-    startActivityForResult(std::make_unique<ClockOffsetActivity>(renderer, mappedInput), [this](const ActivityResult&) {
-      SETTINGS.saveToFile();
-      requestUpdate();
-    });
+    startActivityForResult(makeUniqueNoThrow<ClockOffsetActivity>(renderer, mappedInput),
+                           [this](const ActivityResult&) {
+                             SETTINGS.saveToFile();
+                             requestUpdate();
+                           });
     return;
   }
   if (setting.type == SettingType::STRING) {
@@ -888,7 +889,7 @@ void SettingsActivity::toggleCurrentSetting() {
     return;
   }
   if (setting.nameId == StrId::STR_FONT_FAMILY && setting.type == SettingType::ENUM) {
-    startActivityForResult(std::make_unique<FontSelectionActivity>(renderer, mappedInput, &sdFontSystem.registry()),
+    startActivityForResult(makeUniqueNoThrow<FontSelectionActivity>(renderer, mappedInput, &sdFontSystem.registry()),
                            [this](const ActivityResult&) {
                              SETTINGS.saveToFile();
                              rebuildSettingsLists();
@@ -916,7 +917,7 @@ void SettingsActivity::toggleCurrentSetting() {
   } else if (setting.type == SettingType::ENUM && setting.valueGetter && setting.valueSetter) {
     if (setting.nameId == StrId::STR_FONT_FAMILY) {
       // Launch font selection submenu instead of cycling
-      startActivityForResult(std::make_unique<FontSelectionActivity>(renderer, mappedInput, &sdFontSystem.registry()),
+      startActivityForResult(makeUniqueNoThrow<FontSelectionActivity>(renderer, mappedInput, &sdFontSystem.registry()),
                              [this](const ActivityResult&) {
                                SETTINGS.saveToFile();
                                rebuildSettingsLists();
@@ -973,10 +974,10 @@ void SettingsActivity::toggleCurrentSetting() {
         break;
       }
       case SettingAction::RemapFrontButtons:
-        startActivityForResult(std::make_unique<ButtonRemapActivity>(renderer, mappedInput, false), resultHandler);
+        startActivityForResult(makeUniqueNoThrow<ButtonRemapActivity>(renderer, mappedInput, false), resultHandler);
         break;
       case SettingAction::RemapFrontButtonsReader:
-        startActivityForResult(std::make_unique<ButtonRemapActivity>(renderer, mappedInput, true), resultHandler);
+        startActivityForResult(makeUniqueNoThrow<ButtonRemapActivity>(renderer, mappedInput, true), resultHandler);
         break;
       case SettingAction::DisplayStatusBar: {
         auto activity = makeUniqueNoThrow<StatusBarSettingsActivity>(renderer, mappedInput, false, false, true);
@@ -988,10 +989,10 @@ void SettingsActivity::toggleCurrentSetting() {
         break;
       }
       case SettingAction::CustomiseStatusBar:
-        startActivityForResult(std::make_unique<StatusBarSettingsActivity>(renderer, mappedInput), resultHandler);
+        startActivityForResult(makeUniqueNoThrow<StatusBarSettingsActivity>(renderer, mappedInput), resultHandler);
         break;
       case SettingAction::KOReaderSync:
-        startActivityForResult(std::make_unique<KOReaderSettingsActivity>(renderer, mappedInput), resultHandler);
+        startActivityForResult(makeUniqueNoThrow<KOReaderSettingsActivity>(renderer, mappedInput), resultHandler);
         break;
       case SettingAction::BluetoothKeyboard:
         // The stack needs the minimal-boot heap, so this is a silent restart
@@ -1002,10 +1003,10 @@ void SettingsActivity::toggleCurrentSetting() {
         openChargePreparationPicker();
         return;
       case SettingAction::OPDSBrowser:
-        startActivityForResult(std::make_unique<OpdsServerListActivity>(renderer, mappedInput), resultHandler);
+        startActivityForResult(makeUniqueNoThrow<OpdsServerListActivity>(renderer, mappedInput), resultHandler);
         break;
       case SettingAction::Network:
-        startActivityForResult(std::make_unique<WifiSelectionActivity>(renderer, mappedInput, false),
+        startActivityForResult(makeUniqueNoThrow<WifiSelectionActivity>(renderer, mappedInput, false),
                                [](const ActivityResult&) {
                                  SETTINGS.saveToFile();
                                  // Settings only manages credentials; no parent needs the connection.
@@ -1019,12 +1020,12 @@ void SettingsActivity::toggleCurrentSetting() {
                                });
         break;
       case SettingAction::BackupStats:
-        startActivityForResult(std::make_unique<BackupStatsActivity>(renderer, mappedInput), resultHandler);
+        startActivityForResult(makeUniqueNoThrow<BackupStatsActivity>(renderer, mappedInput), resultHandler);
         break;
       case SettingAction::ResetGlobalStats:
         startActivityForResult(
-            std::make_unique<ConfirmationActivity>(renderer, mappedInput, tr(STR_RESET_ALL_TIME_STATS),
-                                                   tr(STR_RESET_ALL_TIME_STATS_CONFIRM)),
+            makeUniqueNoThrow<ConfirmationActivity>(renderer, mappedInput, tr(STR_RESET_ALL_TIME_STATS),
+                                                    tr(STR_RESET_ALL_TIME_STATS_CONFIRM)),
             [this](const ActivityResult& result) {
               if (!result.isCancelled && !GlobalReadingStats::resetLocal()) {
                 LOG_ERR("SET", "Failed to reset all-time reading stats");
@@ -1033,7 +1034,7 @@ void SettingsActivity::toggleCurrentSetting() {
             });
         break;
       case SettingAction::ClearCache:
-        startActivityForResult(std::make_unique<ClearCacheActivity>(renderer, mappedInput), resultHandler);
+        startActivityForResult(makeUniqueNoThrow<ClearCacheActivity>(renderer, mappedInput), resultHandler);
         break;
       case SettingAction::DownloadFonts:
         silentRestartToManageFonts();
@@ -1046,13 +1047,13 @@ void SettingsActivity::toggleCurrentSetting() {
         }
         break;
       case SettingAction::KeyboardLayouts:
-        startActivityForResult(std::make_unique<KeyboardLayoutsActivity>(renderer, mappedInput), resultHandler);
+        startActivityForResult(makeUniqueNoThrow<KeyboardLayoutsActivity>(renderer, mappedInput), resultHandler);
         break;
       case SettingAction::ClockSync:
-        startActivityForResult(std::make_unique<ClockSyncActivity>(renderer, mappedInput), resultHandler);
+        startActivityForResult(makeUniqueNoThrow<ClockSyncActivity>(renderer, mappedInput), resultHandler);
         break;
       case SettingAction::QuickActions:
-        startActivityForResult(std::make_unique<QuickActionsActivity>(renderer, mappedInput), resultHandler);
+        startActivityForResult(makeUniqueNoThrow<QuickActionsActivity>(renderer, mappedInput), resultHandler);
         break;
       case SettingAction::ReaderFontOptions:
       case SettingAction::ReaderPageLayout:
@@ -1228,7 +1229,7 @@ void SettingsActivity::syncQuickResumeTimeoutForSleepScreen(bool sleepScreenChan
 
 void SettingsActivity::openSleepTimeoutPicker() {
   startActivityForResult(
-      std::make_unique<IntervalSelectionActivity>(
+      makeUniqueNoThrow<IntervalSelectionActivity>(
           renderer, mappedInput, "SleepTimeoutInterval", StrId::STR_TIME_TO_SLEEP, SETTINGS.sleepTimeoutMinutes,
           CrossPointSettings::MIN_SLEEP_TIMEOUT_MINUTES, CrossPointSettings::MAX_SLEEP_TIMEOUT_MINUTES, 1, 5,
           StrId::STR_SLEEP_TIMER_VALUE_FORMAT,
@@ -1247,7 +1248,7 @@ void SettingsActivity::openSleepTimeoutPicker() {
 
 void SettingsActivity::openLineHeightPicker() {
   startActivityForResult(
-      std::make_unique<IntervalSelectionActivity>(
+      makeUniqueNoThrow<IntervalSelectionActivity>(
           renderer, mappedInput, "LineHeightInterval", StrId::STR_LINE_SPACING, SETTINGS.lineHeightPercent,
           CrossPointSettings::MIN_LINE_HEIGHT_PERCENT, CrossPointSettings::MAX_LINE_HEIGHT_PERCENT, 1, 5,
           StrId::STR_NONE_OPT, /*readerActivity=*/false,
@@ -1267,7 +1268,7 @@ void SettingsActivity::openLineHeightPicker() {
 
 void SettingsActivity::openIdleTimeThresholdPicker() {
   startActivityForResult(
-      std::make_unique<IntervalSelectionActivity>(
+      makeUniqueNoThrow<IntervalSelectionActivity>(
           renderer, mappedInput, "IdleTimeThresholdInterval", StrId::STR_IDLE_TIME_THRESHOLD,
           SETTINGS.getReadingIdleTimeThresholdSeconds(), CrossPointSettings::MIN_READING_IDLE_TIME_THRESHOLD_SECONDS,
           CrossPointSettings::MAX_READING_IDLE_TIME_THRESHOLD_SECONDS,

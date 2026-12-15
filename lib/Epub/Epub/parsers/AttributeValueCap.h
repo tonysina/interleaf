@@ -33,6 +33,8 @@ class AttributeValueCap {
           if (c == '"' || c == '\'') {
             quote_ = c;
             valueBytes_ = 0;
+            pendingContinuation_ = 0;
+            inEntity_ = false;
             state_ = State::Value;
           } else if (c != ' ' && c != '\t' && c != '\n' && c != '\r') {
             state_ = c == '>' ? State::Text : State::Tag;  // unquoted value
@@ -41,9 +43,11 @@ class AttributeValueCap {
         case State::Value:
           if (c == quote_) {
             state_ = State::Tag;
-          } else if (++valueBytes_ > kMaxValueBytes) {
+          } else if (++valueBytes_ > kMaxValueBytes && !finishesOpenToken(c)) {
             ++dropped_;
             continue;  // drop this byte
+          } else {
+            track(c);
           }
           break;
       }
@@ -55,9 +59,39 @@ class AttributeValueCap {
   uint32_t droppedBytes() const { return dropped_; }
 
  private:
+  static constexpr uint8_t kMaxEntityBytes = 32;
+
+  // Past the limit, a byte is kept only to finish the UTF-8 character or entity the cut fell inside: a lone
+  // lead byte or a partial `&quot;` before the closing quote makes expat stop the chapter there.
+  bool finishesOpenToken(const char c) const {
+    const auto u = static_cast<uint8_t>(c);
+    return (pendingContinuation_ > 0 && (u & 0xC0) == 0x80) || (inEntity_ && entityBytes_ < kMaxEntityBytes);
+  }
+
+  void track(const char c) {
+    const auto u = static_cast<uint8_t>(c);
+    if ((u & 0xC0) == 0x80) {
+      if (pendingContinuation_ > 0) --pendingContinuation_;
+    } else {
+      pendingContinuation_ = u >= 0xF0 ? 3 : u >= 0xE0 ? 2 : u >= 0xC0 ? 1 : 0;
+    }
+    if (inEntity_) {
+      if (c == ';')
+        inEntity_ = false;
+      else
+        ++entityBytes_;
+    } else if (c == '&') {
+      inEntity_ = true;
+      entityBytes_ = 0;
+    }
+  }
+
   enum class State : uint8_t { Text, Tag, AfterEquals, Value };
   State state_ = State::Text;
   char quote_ = '"';
   size_t valueBytes_ = 0;
   uint32_t dropped_ = 0;
+  uint8_t pendingContinuation_ = 0;
+  uint8_t entityBytes_ = 0;
+  bool inEntity_ = false;
 };
