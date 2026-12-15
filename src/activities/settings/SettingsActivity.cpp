@@ -311,10 +311,10 @@ void SettingsActivity::rebuildSettingsLists() {
   }
   controlsSideButtonSettings = buildControlsSideButtonSettingsList(allSettings);
 
-  // Front Buttons and Menu Navigation appear only on devices with front buttons.
+  // Front Buttons appears only on devices with front buttons.
   const size_t expectedControlsCount = controlsParentBaseCount + SLIDE_SWITCH_SETTINGS_COUNT +
                                        // cppcheck-suppress knownConditionTrueFalse
-                                       (hasFrontButtons ? 2u : 0u) +
+                                       (hasFrontButtons ? 1u : 0u) +
                                        (hasSettingByName(allSettings, StrId::STR_TILT_PAGE_TURN) ? 1u : 0u) +
                                        (hasSettingByName(allSettings, StrId::STR_TILT_PAGE_TURN_DIRECTION) ? 1u : 0u) +
                                        (hasSettingByName(allSettings, StrId::STR_TILT_NEXT_PAGE_ONLY) ? 1u : 0u) +
