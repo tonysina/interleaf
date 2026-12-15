@@ -8,17 +8,17 @@ Reference figures for the Xteink X3 (ESP32-C3 rev v0.4, 160 MHz single-core, 16 
 - **Build sizes, InterLeaf 2026.12.11** (release build of `f4ce643d4`, `pio run -e default`, 2026-12-11): static RAM
   `83,452 B` (down from `84,184 B` in 2026.12.10), flash `7,373,177 B` of the 8 MB slot (87.9 %).
 - **Display framebuffer**: `792 × 528` 1-bit = `52,272 B` internal RAM (`PLAN.md`, 2026-11-28).
-- **Total usable heap**: `240,968 B` on InterLeaf 2026.12.11 (`device-data/logs/interleaf_2026.12.11_calib_20261211-1004.log`, 2026-12-11), down from `249,088 B` in the CrossInk baseline (`PLAN.md`, 2026-11-28) as static RAM grew (e.g. `83,540 B` noted in `device/tools/sim_x3.sh` after phase 4b/Screen Cleanup).
+- **Total usable heap**: `243,352 B` on InterLeaf 2026.12.13 (`device-data/logs/interleaf_2026.12.13_calib_20261215.log`, 2026-12-15; `240,968 B` on 2026.12.11), down from `249,088 B` in the CrossInk baseline (`PLAN.md`, 2026-11-28) as static RAM grew (e.g. `83,540 B` noted in `device/tools/sim_x3.sh` after phase 4b/Screen Cleanup).
 
 ## Measured heap by state
 
 | State | Free (B) | Largest block (B) | Date | Source |
 | --- | --- | --- | --- | --- |
-| Boot (`[MEM] Boot`) | 194,948 | 114,676 | 2026-12-11 | `device-data/logs/interleaf_2026.12.11_calib_20261211-1004.log` |
-| Home (`[MEM] Periodic`) | 97,796 | 73,716 | 2026-12-11 | `device-data/logs/interleaf_2026.12.11_calib_20261211-1004.log` |
-| Reader enter (`[EPS]`) | 115,848 | 94,196 | 2026-12-11 | `device-data/logs/interleaf_2026.12.11_calib_20261211-1004.log` |
-| Reading (`[MEM] Periodic`) | 114,500 | 94,196 | 2026-12-11 | `device-data/logs/interleaf_2026.12.11_calib_20261211-1004.log` |
-| Reader exit (`[EPS]`) | 113,108 | 94,196 | 2026-12-11 | `device-data/logs/interleaf_2026.12.11_calib_20261211-1004.log` |
+| Boot (`[MEM] Boot`) | 197,332 | 114,676 | 2026-12-15 | `device-data/logs/interleaf_2026.12.13_calib_20261215.log` |
+| Home after reading (`[MEM] Periodic`) | 118,740 | 94,196 | 2026-12-15 | `device-data/logs/interleaf_2026.12.13_calib_20261215.log` |
+| Reader enter (`[EPS]`) | 118,684 | 94,196 | 2026-12-15 | `device-data/logs/interleaf_2026.12.13_calib_20261215.log` |
+| Reading (`[MEM] Periodic`) | 115,800 | 94,196 | 2026-12-15 | `device-data/logs/interleaf_2026.12.13_calib_20261215.log` |
+| Reader exit (`[EPS]`) | 115,024 | 94,196 | 2026-12-15 | `device-data/logs/interleaf_2026.12.13_calib_20261215.log` |
 | Opening uncached chapter | 70,048 | 65,524 | 2026-11-28 | `PLAN.md` (CrossInk era) |
 | Wi-Fi sync | 59,000–66,000 | 51,000–59,000 | 2026-11-28 | `PLAN.md` (CrossInk era) |
 | File Transfer web server | 52,824–57,248 | 53,236 | 2026-11-28 | `PLAN.md` (CrossInk era) |
@@ -78,7 +78,7 @@ Reference figures for the Xteink X3 (ESP32-C3 rev v0.4, 160 MHz single-core, 16 
 ## How to measure and simulator limits
 
 - **Device serial logs**: Look for `[MEM] Boot`, `[MEM] Periodic`, `[EPS]`, and `[CPRO]` lines. Capture across sleep/wake without resetting the C3 using `device/tools/serial_capture.py`.
-- **Calibrated simulator**: Run `device/tools/sim_x3.sh`, which sets `CROSSINK_SIMULATOR_INTERNAL_POOLS=130828,62000,2044` (calibrated 2026-12-11 against `interleaf_2026.12.11_calib_20261211-1004.log`).
+- **Calibrated simulator**: Run `device/tools/sim_x3.sh`, which sets `CROSSINK_SIMULATOR_INTERNAL_POOLS=130828,64384,2044` (calibrated 2026-12-15 against `interleaf_2026.12.13_calib_20261215.log`; compare with the open book's chapter fully cached on the simulator card, see the `sim_x3.sh` comment).
 - **Automated comparison**: Run `device/tools/sim_compare.py DEVICE_LOG SIM_LOG`.
 - **Known simulator limits** (`device/tools/sim_x3.sh`, `PLAN.md`):
   - **Home largest block (parked, issue #15)**: the simulator reads `77,812 B` vs the device's `73,716 B`, about 4 KB
