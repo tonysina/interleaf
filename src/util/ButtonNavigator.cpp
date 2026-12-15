@@ -2,12 +2,12 @@
 
 const MappedInputManager* ButtonNavigator::mappedInput = nullptr;
 
-void ButtonNavigator::onNext(const ListCallback& callback) {
-  onListNavigation(getNextButtons(), callback, nextPressed);
+void ButtonNavigator::onNext(const ListCallback& callback, MappedInputManager::Button button) {
+  onListNavigation(button, callback, nextPressed);
 }
 
-void ButtonNavigator::onPrevious(const ListCallback& callback) {
-  onListNavigation(getPreviousButtons(), callback, previousPressed);
+void ButtonNavigator::onPrevious(const ListCallback& callback, MappedInputManager::Button button) {
+  onListNavigation(button, callback, previousPressed);
 }
 
 void ButtonNavigator::onListNavigation(const Buttons& buttons, const ListCallback& callback, bool& pressed) {

@@ -325,7 +325,7 @@ anything you have saved. Turn it back on and your history returns and recording
 resumes. Reading done while tracking was off is not added afterwards.
 
 While tracking is off, the menus and Home screens that show stats hide them. The
-Dashboard can still show a saved Time Left estimate. The **Reading Stats** and
+Dashboard sleep screen can still show a saved Time Left estimate. The **Reading Stats** and
 **Minimal Stats** sleep screens fall back to the regular **Minimal** sleep
 screen. The switch itself always stays in Settings so you can turn tracking back
 on.

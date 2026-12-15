@@ -14,7 +14,6 @@
 #include "activities/Activity.h"
 #include "activities/reader/BookReadingStats.h"
 #include "activities/reader/GlobalReadingStats.h"
-#include "components/CoverGridHomeUi.h"
 #include "components/OptionPopup.h"
 #include "util/ButtonNavigator.h"
 
@@ -35,8 +34,6 @@ class HomeActivity final : public Activity {
   friend struct ScreenCalibrationSmokeTest;
 #endif
   ButtonNavigator buttonNavigator;
-  std::unique_ptr<CoverGridHomeUi> coverGridUi;
-  bool gridHasContinueReading = false;
   int selectorIndex = 0;
   int lastCarouselBookIndex = 0;  // remembered position when leaving carousel row
   bool recentsLoading = false;
@@ -70,7 +67,6 @@ class HomeActivity final : public Activity {
   int coverRectW = 0;
   int coverRectH = 0;
   float currentBookProgressPercent = -1.0f;
-  std::string currentBookChapterTitle;
   BookReadingStats currentBookStats;
   GlobalReadingStats globalStats;
   GlobalReadingStats allDevicesGlobalStats;
@@ -99,7 +95,6 @@ class HomeActivity final : public Activity {
   void onFileTransferOpen();
   void onReadingStatsOpen();
 
-  int getMenuItemCount() const;
   bool storeCoverBuffer();    // Store frame buffer for cover image
   bool restoreCoverBuffer();  // Restore frame buffer from stored cover
   void freeCoverBuffer();     // Free the stored cover buffer
@@ -118,11 +113,9 @@ class HomeActivity final : public Activity {
   int getVisibleRecentBookCount() const;
   bool canSwapHomeBook() const;
   void showNextRecentBookOnHome();
-  void updateHighlightedBookContext(bool allowChapterTitleRead = true);
+  void updateHighlightedBookContext();
   void loadRecentBooks(int maxBooks);
   // Returns true when Home needs a repaint for new artwork or to clear progress.
-  bool loadCoverGridThumbnails();
-  void activateCoverGridSelection();
   void loadAllBookStats();
   void loadRecentCovers(int coverHeight);
 

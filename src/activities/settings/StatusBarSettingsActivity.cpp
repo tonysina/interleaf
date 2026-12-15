@@ -526,7 +526,7 @@ void StatusBarSettingsActivity::buildSettingsScreen(UiApp::ScreenType& screen) {
   if (listNav.selected.load() != selectedIndex) listNav.requestSelection(selectedIndex);
   listNav.top = topIndex;
   screen.syncListViewport(listNav, props, visibleItemCount);
-  screen.list(props);
+  drawUiList(screen, props);
 #ifdef SIMULATOR
   simulatorSelectedRowVisible = selectedIndex >= listNav.top && selectedIndex < listNav.top + listNav.drawnRows;
 #endif

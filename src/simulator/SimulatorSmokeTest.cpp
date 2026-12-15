@@ -54,6 +54,7 @@
 #include "activities/Activity.h"
 #include "activities/ActivityManager.h"
 #include "activities/boot_sleep/ChargingBookPreparation.h"
+#include "activities/boot_sleep/DashboardSleepScreen.h"
 #include "activities/boot_sleep/SleepActivity.h"
 #include "activities/boot_sleep/SleepCoverAssets.h"
 #include "activities/home/AlertActivity.h"
@@ -108,11 +109,10 @@
 #include "activities/util/KeyboardEntryActivity.h"
 #include "activities/util/OptionSelectionActivity.h"
 #include "components/CompactHeader.h"
-#include "components/CoverGridHomeUi.h"
 #include "components/HeaderDate.h"
 #include "components/TouchHeaderBackButton.h"
 #include "components/UITheme.h"
-#include "components/themes/dashboard/DashboardTheme.h"
+#include "components/UIThemeTokens.h"
 #include "components/themes/minimal/MinimalTheme.h"
 #include "sync/BookSyncFile.h"
 #include "sync/SyncIds.h"
@@ -602,7 +602,7 @@ struct SliderOrientationSmokeTest {
     drawer.openPane(pane);
     drawer.buttonSliderState.focus = focus;
     drawer.draft.lineHeightPercent = 100;
-    drawer.draft.wordSpacing = WordSpacing::fromLevel(0);
+    drawer.draft.wordSpacing = WordSpacing::fromLevel(WordSpacing::MIN_LEVEL);  // a 5-step from 0 wraps (c3729c501)
     drawer.draft.characterSpacing = 5;
     drawer.draft.screenMarginVertical = 20;
     drawer.draft.screenMarginHorizontal = 20;
@@ -816,6 +816,9 @@ struct StatusBarFeatureSmokeTest {
     editor.render(std::move(lock));
     // Start from the current option, and move through the real menu mapping.
     for (int i = 0; i < index; ++i) {
+      mappedInputManager.simulatorInjectPress(MappedInputManager::Button::Down);  // a release counts after its press
+      editor.loop();
+      mappedInputManager.simulatorClearInputFrame();
       mappedInputManager.simulatorInjectRelease(MappedInputManager::Button::Down);
       editor.loop();
       mappedInputManager.simulatorClearInputFrame();
@@ -835,7 +838,7 @@ struct StatusBarFeatureSmokeTest {
       for (size_t i = 0; i < renderer.getBufferSize(); ++i) hash = (hash ^ pixels[i]) * 1099511628211ull;
       return hash;
     };
-    const int chapterIndex = halClock.isAvailable() ? 8 : 6;
+    const int chapterIndex = halClock.isAvailable() ? 9 : 7;  // Book Page Count sits before it (03bcdf7e8)
     const int emptyIndex = chapterIndex + 3;
     for (const auto position : {ReaderStatusBarPosition::Top, ReaderStatusBarPosition::Bottom}) {
       auto config = ReaderStatusBarConfig{};
@@ -963,6 +966,9 @@ struct StatusBarFeatureSmokeTest {
         // Reach the final Hide row through actual button navigation, including
         // the variable-height list's scrolling and section boundaries.
         for (int i = 0; i < 11; ++i) {
+          mappedInputManager.simulatorInjectPress(MappedInputManager::Button::Down);
+          editor.loop();
+          mappedInputManager.simulatorClearInputFrame();
           mappedInputManager.simulatorInjectRelease(MappedInputManager::Button::Down);
           editor.loop();
           mappedInputManager.simulatorClearInputFrame();
@@ -993,6 +999,9 @@ struct StatusBarFeatureSmokeTest {
       editor.onEnter();
       editor.render(std::move(lock));
       for (int i = 0; i < 4; ++i) {
+        mappedInputManager.simulatorInjectPress(MappedInputManager::Button::Down);
+        editor.loop();
+        mappedInputManager.simulatorClearInputFrame();
         mappedInputManager.simulatorInjectRelease(MappedInputManager::Button::Down);
         editor.loop();
         mappedInputManager.simulatorClearInputFrame();
@@ -1380,7 +1389,7 @@ struct ScreenCalibrationSmokeTest {
     Epub epub(book.path, "/.crosspoint");
     Storage.mkdir(epub.getCachePath().c_str());
     if (!themeCoverFixture(epub, MinimalMetrics::homeCoverImageWidth, MinimalMetrics::homeCoverImageHeight) ||
-        !themeCoverFixture(epub, DashboardMetrics::homeCoverImageWidth, DashboardMetrics::homeCoverImageHeight))
+        !themeCoverFixture(epub, 296, 444))
       return false;
     BookReadingStats stats{};
     stats.totalReadingSeconds = 123456789;
@@ -1390,8 +1399,8 @@ struct ScreenCalibrationSmokeTest {
     global.totalReadingSeconds = 123456789;
     global.completedBooks = 12345;
     MinimalTheme minimal;
-    DashboardTheme dashboard;
-    for (const auto theme : {CrossPointSettings::MINIMAL, CrossPointSettings::DASHBOARD}) {
+    // Dashboard is a sleep screen only now; it is checked with Minimal's Home.
+    for (const auto theme : {CrossPointSettings::MINIMAL}) {
       SETTINGS.uiTheme = theme;
       UITheme::getInstance().reload();
       for (unsigned index = 0; index < 4; ++index) {
@@ -1414,15 +1423,14 @@ struct ScreenCalibrationSmokeTest {
             }
             return ink > 100;
           };
-          const auto homeCover = theme == CrossPointSettings::DASHBOARD ? DashboardTheme::getHomeCoverRect(renderer)
-                                                                        : MinimalTheme::getHomeCoverRect(renderer);
-          const auto sleepCover = theme == CrossPointSettings::DASHBOARD ? DashboardTheme::getSleepCoverRect(renderer)
-                                                                         : MinimalTheme::getSleepCoverRect(renderer);
+          const auto homeCover = MinimalTheme::getHomeCoverRect(renderer);
+          const auto sleepCover = MinimalTheme::getSleepCoverRect(renderer);
           const auto statsCover = MinimalTheme::getSleepCoverRect(renderer, true);
+          const auto dashboardCover = DashboardSleepScreen::coverRect(renderer);
           if (!themeCoverFixture(epub, homeCover.width, homeCover.height, true) ||
               !themeCoverFixture(epub, sleepCover.width, sleepCover.height, true) ||
-              (theme == CrossPointSettings::MINIMAL &&
-               !themeCoverFixture(epub, statsCover.width, statsCover.height, true)))
+              !themeCoverFixture(epub, statsCover.width, statsCover.height, true) ||
+              !themeCoverFixture(epub, dashboardCover.width, dashboardCover.height, true))
             return false;
           for (const bool tracking : {false, true}) {
             SETTINGS.trackReadingStats = tracking;
@@ -1454,24 +1462,22 @@ struct ScreenCalibrationSmokeTest {
             }
             book.coverBmpPath = "/calibration-cover.bmp";
             for (const bool inverted : {false, true}) {
-              if (theme == CrossPointSettings::MINIMAL) {
-                minimal.drawSleepScreen(renderer, book, &stats, 42.0f, inverted);
-                valid &= check("minimal-sleep", !inverted, false);
-                valid &= coverPixels(sleepCover);
-                minimal.drawStatsSleepScreen(renderer, book, &stats, &global, 42.0f, inverted);
-                valid &= check("minimal-stats-sleep", !inverted, false);
-                valid &= coverPixels(statsCover);
-              } else {
-                dashboard.drawSleepScreen(renderer, book, &stats, &global, 42.0f, "Chapter title", inverted);
-                valid &= check("dashboard-sleep", !inverted, false);
-                valid &= coverPixels(sleepCover);
-              }
+              minimal.drawSleepScreen(renderer, book, &stats, 42.0f, inverted);
+              valid &= check("minimal-sleep", !inverted, false);
+              valid &= coverPixels(sleepCover);
+              minimal.drawStatsSleepScreen(renderer, book, &stats, &global, 42.0f, inverted);
+              valid &= check("minimal-stats-sleep", !inverted, false);
+              valid &= coverPixels(statsCover);
               if (tracking && rotation == 0 && index == 2)
                 capture("calibrated-sleep-" + std::to_string(theme) + (inverted ? "-inverted" : ""));
-              if (tracking && !inverted && index == 2 &&
-                  ((theme == CrossPointSettings::MINIMAL && rotation == 3) ||
-                   (theme == CrossPointSettings::DASHBOARD && rotation == 2)))
+              if (tracking && !inverted && index == 2 && rotation == 3)
                 capture("calibrated-sleep-rotated-" + std::to_string(theme));
+              DashboardSleepScreen::draw(renderer, book, &stats, &global, 42.0f, "Chapter title", inverted);
+              valid &= check("dashboard-sleep", !inverted, false);
+              valid &= coverPixels(dashboardCover);
+              if (tracking && rotation == 0 && index == 2)
+                capture(std::string("calibrated-sleep-dashboard") + (inverted ? "-inverted" : ""));
+              if (tracking && !inverted && index == 2 && rotation == 2) capture("calibrated-sleep-rotated-dashboard");
             }
           }
         }
@@ -1484,8 +1490,7 @@ struct ScreenCalibrationSmokeTest {
       const auto& metrics = UITheme::getInstance().getMetrics();
       const int top = metrics.homeTopPadding + UITheme::getHeaderRect(renderer, 0).y - metrics.topPadding;
       const Rect content{safe.x, top, safe.width, metrics.homeCoverTileHeight};
-      const auto cover = theme == CrossPointSettings::DASHBOARD ? DashboardTheme::getHomeCoverRect(renderer)
-                                                                : MinimalTheme::getHomeCoverRect(renderer);
+      const auto cover = MinimalTheme::getHomeCoverRect(renderer);
       if (!themeCoverFixture(epub, cover.width, cover.height, true)) return false;
       std::vector<uint8_t> coverBuffer(renderer.getBufferSize());
       bool rendered = false, stored = false, restored = false;
@@ -1543,15 +1548,13 @@ struct ScreenCalibrationSmokeTest {
     book.coverBmpPath = epub.getThumbBmpPath();
     HomeActivity home(renderer, mappedInputManager);
     home.recentBooks = {book};
-    for (const auto theme : {CrossPointSettings::MINIMAL, CrossPointSettings::DASHBOARD}) {
-      SETTINGS.uiTheme = theme;
-      UITheme::getInstance().reload();
-      const bool dashboard = theme == CrossPointSettings::DASHBOARD;
+    SETTINGS.uiTheme = CrossPointSettings::MINIMAL;
+    UITheme::getInstance().reload();
+    {
       for (const auto orientation : {GfxRenderer::Portrait, GfxRenderer::LandscapeClockwise}) {
         renderer.setOrientation(orientation);
         renderer.setViewableInsets(ScreenInsets{{{32, 0, 32, 32}}});
-        const auto cover =
-            dashboard ? DashboardTheme::getHomeCoverRect(renderer) : MinimalTheme::getHomeCoverRect(renderer);
+        const auto cover = MinimalTheme::getHomeCoverRect(renderer);
         const auto path = epub.getAdaptiveThumbBmpPath(cover.width, cover.height);
         Storage.remove(path.c_str());
         const auto& metrics = UITheme::getInstance().getMetrics();
@@ -1563,23 +1566,19 @@ struct ScreenCalibrationSmokeTest {
         renderer.clearScreen();
         GUI.drawRecentBookCover(renderer, Rect{safe.x, top, safe.width, metrics.homeCoverTileHeight}, {book}, 0,
                                 rendered, stored, restored, [] { return false; });
-        capture(std::string(dashboard ? "dashboard" : "minimal") + "-generated-" +
-                (orientation == GfxRenderer::Portrait ? "portrait" : "landscape"));
-        // Sleep and Stats Sleep can reserve different amounts of space.
-        if (dashboard) {
-          const auto sleep = DashboardTheme::getSleepCoverRect(renderer);
-          if (!SleepCoverAssets::prepareDashboardCoverForPath(book.path, renderer) ||
-              SleepCoverAssets::cachedDashboardCoverPathFor(book.path, renderer).empty() ||
+        capture(std::string("minimal-generated-") + (orientation == GfxRenderer::Portrait ? "portrait" : "landscape"));
+        // Sleep and Stats Sleep can reserve different amounts of space; Dashboard is a sleep screen of its own.
+        const auto dashboardSleep = DashboardSleepScreen::coverRect(renderer);
+        if (!SleepCoverAssets::prepareDashboardCoverForPath(book.path, renderer) ||
+            SleepCoverAssets::cachedDashboardCoverPathFor(book.path, renderer).empty() ||
+            !thumbnailFits(epub.getAdaptiveThumbBmpPath(dashboardSleep.width, dashboardSleep.height), dashboardSleep))
+          return false;
+        for (const bool statsSleep : {false, true}) {
+          const auto sleep = MinimalTheme::getSleepCoverRect(renderer, statsSleep);
+          if (!SleepCoverAssets::prepareMinimalCoverForPath(book.path, renderer, statsSleep) ||
+              SleepCoverAssets::cachedMinimalCoverPathFor(book.path, renderer, statsSleep).empty() ||
               !thumbnailFits(epub.getAdaptiveThumbBmpPath(sleep.width, sleep.height), sleep))
             return false;
-        } else {
-          for (const bool statsSleep : {false, true}) {
-            const auto sleep = MinimalTheme::getSleepCoverRect(renderer, statsSleep);
-            if (!SleepCoverAssets::prepareMinimalCoverForPath(book.path, renderer, statsSleep) ||
-                SleepCoverAssets::cachedMinimalCoverPathFor(book.path, renderer, statsSleep).empty() ||
-                !thumbnailFits(epub.getAdaptiveThumbBmpPath(sleep.width, sleep.height), sleep))
-              return false;
-          }
         }
       }
     }
@@ -1617,13 +1616,12 @@ struct ScreenCalibrationSmokeTest {
     Storage.mkdir(book.coverBmpPath.substr(0, book.coverBmpPath.find_last_of('/')).c_str());
     renderer.setOrientation(GfxRenderer::LandscapeClockwise);
     renderer.setViewableInsets(ScreenInsets{{{32, 0, 32, 32}}});
-    for (const auto theme : {CrossPointSettings::MINIMAL, CrossPointSettings::DASHBOARD}) {
-      SETTINGS.uiTheme = theme;
+    for (const bool dashboard : {false, true}) {
+      // Minimal Home, then the Dashboard sleep screen (no Home of its own now).
+      SETTINGS.uiTheme = CrossPointSettings::MINIMAL;
       UITheme::getInstance().reload();
-      const bool dashboard = theme == CrossPointSettings::DASHBOARD;
       const auto& metrics = UITheme::getInstance().getMetrics();
-      const auto cover =
-          dashboard ? DashboardTheme::getHomeCoverRect(renderer) : MinimalTheme::getHomeCoverRect(renderer);
+      const auto cover = MinimalTheme::getHomeCoverRect(renderer);
       const auto exact = xtc.getThumbBmpPath(cover.width, cover.height);
       std::string legacy = xtc.getThumbBmpPath();
       legacy.replace(legacy.find("[HEIGHT]"), 8, std::to_string(cover.height));
@@ -1652,7 +1650,7 @@ struct ScreenCalibrationSmokeTest {
       if (!thumbnailFits(exact, cover)) return false;
       for (const bool statsSleep : {false, true}) {
         if (dashboard && statsSleep) continue;
-        const auto sleep = dashboard ? DashboardTheme::getSleepCoverRect(renderer)
+        const auto sleep = dashboard ? DashboardSleepScreen::coverRect(renderer)
                                      : MinimalTheme::getSleepCoverRect(renderer, statsSleep);
         const auto sleepExact = xtc.getThumbBmpPath(sleep.width, sleep.height);
         legacy = xtc.getThumbBmpPath();
@@ -1677,21 +1675,21 @@ struct ScreenCalibrationSmokeTest {
     const auto theme = SETTINGS.uiTheme;
     bool valid = true;
     renderer.setViewableInsets(ScreenInsets{});
-    for (const auto variant : {CrossPointSettings::CLASSIC, CrossPointSettings::LYRA, CrossPointSettings::MINIMAL}) {
+    for (const auto variant : {CrossPointSettings::LYRA_CAROUSEL, CrossPointSettings::MINIMAL}) {
       SETTINGS.uiTheme = variant;
       UITheme::getInstance().reload();
       for (unsigned rotation = 0; rotation < 4; ++rotation) {
         renderer.setOrientation(GfxRenderer::Portrait);
-        const int x = variant == CrossPointSettings::CLASSIC ? (renderer.getScreenWidth() >= 528 ? 43 : 30)
-                                                             : (renderer.getScreenWidth() >= 528 ? 70 : 63);
-        const int y = renderer.getScreenHeight() - UITheme::getButtonHintsBottomInset(renderer) - 30;
+        const int x = renderer.getScreenWidth() >= 528 ? 70 : 63;
+        const int y =
+            renderer.getScreenHeight() - UITheme::getButtonHintsReserve(renderer) - 3;  // just above the hints
         renderer.clearScreen();
         renderer.fillRect(x, y, 2, 2);
         renderer.setOrientation(static_cast<GfxRenderer::Orientation>(rotation));
         GUI.drawButtonHints(renderer, "", nullptr, nullptr, nullptr);
         valid &= renderer.getOrientation() == static_cast<GfxRenderer::Orientation>(rotation);
         renderer.setOrientation(GfxRenderer::Portrait);
-        valid &= renderer.isPixelBlack(x, y);  // Above the inactive marker, inside the old full-size clear.
+        valid &= renderer.isPixelBlack(x, y);  // Hints never erase book text above their strip.
       }
 
       // Exercise both entry paths with a real selectable word and ink between the hints.
@@ -1780,7 +1778,7 @@ struct ScreenCalibrationSmokeTest {
     std::vector<FootnoteEntry> entries(40);
     for (auto& entry : entries) std::strcpy(entry.number, "Calibration boundary row");
     bool valid = true;
-    for (int variant = 0; variant < CrossPointSettings::UI_THEME_COUNT; ++variant) {
+    for (const int variant : {CrossPointSettings::LYRA_CAROUSEL, CrossPointSettings::MINIMAL}) {
       SETTINGS.uiTheme = variant;
       UITheme::getInstance().reload();
       for (unsigned index = 0; index < std::size(cases); ++index) {
@@ -1834,8 +1832,7 @@ struct ScreenCalibrationSmokeTest {
           for (int y = titleHeader.y + titleHeader.height - 4; y < titleHeader.y + titleHeader.height; ++y) {
             separatorSpansScreen |= solidRow(y, 0, renderer.getScreenWidth());
           }
-          const bool hasSeparator = metrics.headerUnderlineSize > 0 || variant == CrossPointSettings::MINIMAL ||
-                                    variant == CrossPointSettings::DASHBOARD;
+          const bool hasSeparator = metrics.headerUnderlineSize > 0;
           valid &= (!hasSeparator || separatorSpansScreen) && checkInk("Header content");
           if (index == std::size(cases) - 1) {
             capture("header-a4-theme-" + std::to_string(variant) + "-rotation-" + std::to_string(rotation));
@@ -1873,7 +1870,7 @@ struct ScreenCalibrationSmokeTest {
               nullptr);
           valid &= labelsValid;
           // Exercise direct activity renderers that bypass the SDK's normal list layout.
-          if ((variant == CrossPointSettings::CLASSIC || variant == CrossPointSettings::ROUNDEDRAFF) && index >= 2) {
+          if (variant == CrossPointSettings::LYRA_CAROUSEL && index >= 2) {
             auto download = std::make_unique<FontDownloadActivity>(renderer, mappedInputManager);
             download->state_ = FontDownloadActivity::DOWNLOADING;
             download->activeDownloadFamilyName_ = "Long font family name for download feedback";
@@ -1937,8 +1934,7 @@ struct ScreenCalibrationSmokeTest {
     std::strcpy(entries[0].number, "1. Calibration first footnote");
     std::strcpy(entries[1].number, "2. Calibration second footnote");
     bool valid = true;
-    for (const auto variant :
-         {CrossPointSettings::CLASSIC, CrossPointSettings::LYRA, CrossPointSettings::ROUNDEDRAFF}) {
+    for (const auto variant : {CrossPointSettings::LYRA_CAROUSEL, CrossPointSettings::MINIMAL}) {
       SETTINGS.uiTheme = variant;
       UITheme::getInstance().reload();
       for (unsigned rotation = 0; rotation < 4; ++rotation) {
@@ -2066,70 +2062,6 @@ struct ScreenCalibrationSmokeTest {
             valid ? "passed" : "failed");
     return valid;
   }
-  static bool coverGridCorners(const StatusBarFeatureSmokeTest::Capture& capture) {
-    const auto original = renderer.getViewableInsets();
-    const auto orientation = renderer.getOrientation();
-    const auto originalTheme = SETTINGS.uiTheme;
-    SETTINGS.uiTheme = CrossPointSettings::COVER_GRID;
-    UITheme::getInstance().reload();
-    bool valid = true;
-    for (const bool empty : {false, true}) {
-      std::vector<RecentBook> books(empty ? 0 : CoverGridHomeUi::MAX_BOOKS);
-      for (auto& book : books) {
-        book.title = "Corner calibration";
-        book.author = "Book rows keep their width";
-      }
-      auto ui = makeUniqueNoThrow<CoverGridHomeUi>(renderer);
-      if (!ui) return false;
-      ui->begin(books, !empty, 35);
-      for (unsigned rotation = 0; rotation < 4; ++rotation) {
-        renderer.setOrientation(static_cast<GfxRenderer::Orientation>(rotation));
-        std::array<freeink::ui::Rect, CoverGridHomeUi::MAX_BOOKS + 4> baseline{};
-        for (const auto& corners : {std::array<uint8_t, 2>{{0, 0}}, std::array<uint8_t, 2>{{96, 0}},
-                                    std::array<uint8_t, 2>{{0, 96}}, std::array<uint8_t, 2>{{96, 96}}}) {
-          ScreenInsets insets{{{16, 8, 16, 8}}};
-          insets.cornerInsets = corners;
-          renderer.setViewableInsets(insets);
-          renderer.clearScreen();
-          ui->render();
-          std::array<bool, CoverGridHomeUi::MAX_BOOKS + 4> seen{};
-          const bool initial = corners[0] == 0 && corners[1] == 0;
-          const auto rotated = insets.corners(rotation);
-          for (int y = 0; y < renderer.getScreenHeight(); y += 4) {
-            for (int x = 0; x < renderer.getScreenWidth(); x += 4) {
-              freeink::ui::Interaction hit;
-              if (!ui->app.hitPublished(x, y, 1, hit)) continue;
-              if (hit.value < 0 || hit.value >= static_cast<int>(books.size() + 4)) {
-                valid = false;
-                continue;
-              }
-              if (seen[hit.value]) continue;
-              seen[hit.value] = true;
-              if (initial) baseline[hit.value] = hit.rect;
-              const auto& before = baseline[hit.value];
-              if (hit.value < static_cast<int>(books.size())) {
-                valid &= hit.rect.x == before.x && hit.rect.y == before.y && hit.rect.width == before.width &&
-                         hit.rect.height == before.height;
-              } else {
-                valid &= hit.rect.x >= rotated[3] && hit.rect.right() <= renderer.getScreenWidth() - rotated[2];
-                valid &= hit.rect.y == before.y && hit.rect.height == before.height;
-              }
-            }
-          }
-          for (size_t i = 0; i < books.size() + 4; ++i) valid &= seen[i];
-          capture(std::string("cover-grid-corners-") + (empty ? "empty-" : "books-") + std::to_string(rotation) + "-" +
-                  std::to_string(corners[0]) + "-" + std::to_string(corners[1]));
-        }
-      }
-    }
-    renderer.setViewableInsets(original);
-    renderer.setOrientation(orientation);
-    SETTINGS.uiTheme = originalTheme;
-    UITheme::getInstance().reload();
-    LOG_INF("SMOKE", "Cover Grid corner clearance preserves book bounds and protects tab targets: %s",
-            valid ? "passed" : "failed");
-    return valid;
-  }
   static bool cornerClearance(const StatusBarFeatureSmokeTest::Capture& capture) {
     const auto original = renderer.getViewableInsets();
     const auto orientation = renderer.getOrientation();
@@ -2182,8 +2114,7 @@ struct ScreenCalibrationSmokeTest {
     for (const auto& insets :
          {ScreenInsets{}, ScreenInsets{{{0, 0, 0, 0}}}, ScreenInsets{{{15, 6, 3, 3}}}, ScreenInsets{{{4, 3, 3, 3}}}}) {
       renderer.setViewableInsets(insets);
-      for (const auto variant :
-           {CrossPointSettings::CLASSIC, CrossPointSettings::LYRA, CrossPointSettings::ROUNDEDRAFF}) {
+      for (const auto variant : {CrossPointSettings::LYRA_CAROUSEL, CrossPointSettings::MINIMAL}) {
         SETTINGS.uiTheme = variant;
         UITheme::getInstance().reload();
         for (const auto rotation :
@@ -2245,14 +2176,13 @@ struct ScreenCalibrationSmokeTest {
     const auto orientation = renderer.getOrientation();
     const auto theme = SETTINGS.uiTheme;
     bool valid = true;
-    for (const auto variant : {CrossPointSettings::CLASSIC, CrossPointSettings::LYRA, CrossPointSettings::ROUNDEDRAFF,
-                               CrossPointSettings::MINIMAL}) {
+    for (const auto variant : {CrossPointSettings::LYRA_CAROUSEL, CrossPointSettings::MINIMAL}) {
       SETTINGS.uiTheme = variant;
       UITheme::getInstance().reload();
       for (const bool custom : {false, true}) {
         renderer.setViewableInsets(custom ? ScreenInsets{{{32, 32, 32, 32}}} : ScreenInsets{});
         const int reserve = UITheme::getButtonHintsReserve(renderer);
-        valid &= reserve == (custom ? 72 : 43);
+        valid &= reserve == (custom ? 72 : 43) + uiScaleSpec().hintBarGrowth;  // the bar grows with UI Scale
         for (unsigned rotation = 0; rotation < 4; ++rotation) {
           renderer.setOrientation(static_cast<GfxRenderer::Orientation>(rotation));
           renderer.clearScreen();
@@ -2726,7 +2656,7 @@ class SimulatorSmokeTest {
     EnableReadingStats,
     AssertReaderMenu,
     AssertSettingsNavigation,
-    AssertMenuNavigation,
+    AssertLastControlsValue,
     CaptureMenuNavigation,
     AssertAboutTopIndex,
     WaitForNavigationHold,
@@ -2879,8 +2809,8 @@ class SimulatorSmokeTest {
     }
 
     const int theme = std::atoi(raw);
-    if (theme < 0 || theme >= CrossPointSettings::UI_THEME_COUNT) {
-      fail("Invalid smoke test theme index: %d", theme);
+    if (theme != CrossPointSettings::LYRA_CAROUSEL && theme != CrossPointSettings::MINIMAL) {
+      fail("Invalid smoke test Home screen: %d", theme);
     }
 
     SETTINGS.uiTheme = static_cast<uint8_t>(theme);
@@ -3310,19 +3240,7 @@ class SimulatorSmokeTest {
       if (!input.isMenuMode()) fail("Embedded reader popup did not request menu mapping");
       popup.processRender(renderer, input);
       const int initial = popup.simulatorSelectedIndex();
-      edge(HalGPIO::BTN_LEFT, true);
-      popup.handleInput(input, [] {});
-      edge(HalGPIO::BTN_LEFT, false);
-      const bool nextReleased = input.wasReleased(B::Right);
-      popup.handleInput(input, [] {});
-      if (popup.simulatorSelectedIndex() != initial + 1)
-        fail("Popup lower button did not move down (%d -> %d, mapped release=%d)", initial,
-             popup.simulatorSelectedIndex(), nextReleased);
-      edge(HalGPIO::BTN_RIGHT, true);
-      popup.handleInput(input, [] {});
-      edge(HalGPIO::BTN_RIGHT, false);
-      popup.handleInput(input, [] {});
-      if (popup.simulatorSelectedIndex() != initial) fail("Popup upper button did not move up");
+      // Front buttons 3/4 never move lists (f66daa08b); only the side buttons do.
       const bool oppositeEdges = deviceUsesHorizontalSideButtonsForMenus(gpio);
       const uint8_t bottom = oppositeEdges ? HalGPIO::BTN_UP : HalGPIO::BTN_DOWN;
       const uint8_t top = oppositeEdges ? HalGPIO::BTN_DOWN : HalGPIO::BTN_UP;
@@ -3343,7 +3261,7 @@ class SimulatorSmokeTest {
       input.setMenuMode(reader.usesMenuButtonOrientation());
       if (input.isMenuMode()) fail("Closing reader popup did not restore page mapping");
       input.update();
-      checks += 6;
+      checks += 4;
     };
     {
       EpubReaderActivity reader(renderer, input, nullptr, {}, 0);
@@ -3407,8 +3325,7 @@ class SimulatorSmokeTest {
     input.setReaderMode(false);
     input.setMenuMode(true);
     SETTINGS.frontButtonOrientationAware = C::FRONT_ORIENTATION_AWARE_OFF;
-    for (const auto mode : {C::MENU_NAV_CLASSIC, C::MENU_NAV_DIRECTIONAL}) {
-      SETTINGS.menuNavigation = mode;
+    {
       for (const auto orientation : {GfxRenderer::LandscapeClockwise, GfxRenderer::LandscapeCounterClockwise}) {
         renderer.setOrientation(orientation);
         SETTINGS.orientation = orientation;
@@ -3427,49 +3344,25 @@ class SimulatorSmokeTest {
         const uint8_t frontNext = ccw ? SETTINGS.frontButtonLeft : SETTINGS.frontButtonRight;
         const uint8_t frontPrevious = ccw ? SETTINGS.frontButtonRight : SETTINGS.frontButtonLeft;
         const int category = menu.simulatorCategoryIndex();
+        // Settings opens on its category list, and front 3/4 never move lists (f66daa08b); side buttons do.
         tapPhysical(frontNext);
-        tapPhysical(frontNext);
-        if (menu.simulatorSelectedIndex() != 2 || menu.simulatorCategoryIndex() != category)
-          fail("Front Down changed tabs instead of moving rows");
         tapPhysical(frontPrevious);
-        if (menu.simulatorSelectedIndex() != 1 || menu.simulatorCategoryIndex() != category)
-          fail("Front Up changed tabs instead of moving rows");
+        if (menu.simulatorSelectedIndex() != -1 || menu.simulatorCategoryIndex() != category)
+          fail("Front buttons moved the Settings list");
         if (oppositeEdges) {
           if (input.menuButton(B::Up) != B::Left) fail("Front hints must remain Up/Down in landscape");
           const uint8_t bottom = ccw ? HalGPIO::BTN_UP : HalGPIO::BTN_DOWN;
           const uint8_t top = ccw ? HalGPIO::BTN_DOWN : HalGPIO::BTN_UP;
           tapPhysical(bottom);
-          if (mode == C::MENU_NAV_DIRECTIONAL) {
-            if (menu.simulatorCategoryIndex() == category) fail("Bottom side button did not advance Settings tabs");
-          } else if (menu.simulatorSelectedIndex() != 2 || menu.simulatorCategoryIndex() != category) {
-            fail("Classic side tap did not move down a row");
-          }
+          if (menu.simulatorCategoryIndex() != category + 1) fail("Bottom side button did not move down a category");
           tapPhysical(top);
-          if (menu.simulatorSelectedIndex() != 1 || menu.simulatorCategoryIndex() != category)
-            fail("Top side button did not restore Settings selection");
-          gpio.beginFrame();
-          input.update();
-          input.simulatorInjectPress(B::Down);
-          menu.loop();
-          input.simulatorClearInputFrame();
-          delay(510);
-          menu.loop();
-          const int heldCategory = menu.simulatorCategoryIndex();
-          if (heldCategory == category) fail("Held side button did not advance Settings tabs");
-          input.simulatorInjectRelease(B::Down);
-          menu.loop();
-          input.simulatorClearInputFrame();
-          if (menu.simulatorCategoryIndex() != heldCategory) fail("Side hold release changed an extra tab");
-          tapPhysical(top);
-          if (mode == C::MENU_NAV_DIRECTIONAL && menu.simulatorCategoryIndex() != category)
-            fail("Previous side key did not restore Settings tab after hold");
-          checks += 5;
+          if (menu.simulatorCategoryIndex() != category) fail("Top side button did not restore Settings selection");
+          checks += 3;
         }
-        checks += 2;
+        ++checks;
         menu.render(std::move(lock));
-        captureStatusBarScreen((std::string("menu-") + (mode == C::MENU_NAV_CLASSIC ? "classic-" : "directional-") +
-                                (orientation == GfxRenderer::LandscapeClockwise ? "cw" : "ccw"))
-                                   .c_str());
+        captureStatusBarScreen(
+            (std::string("menu-") + (orientation == GfxRenderer::LandscapeClockwise ? "cw" : "ccw")).c_str());
         menu.onExit();
         renderer.setOrientation(orientation);
         input.setMenuMode(true);
@@ -3483,53 +3376,18 @@ class SimulatorSmokeTest {
           edge(physical, false);
           drawer.loop();
         };
-        const auto initialTab = drawer.simulatorState().tab;
-        tapDrawer(SETTINGS.frontButtonConfirm);
-        if (drawer.simulatorState().tab == initialTab) fail("Confirm can no longer navigate reader tabs");
-        const auto tab = drawer.simulatorState().tab;
-        tapDrawer(frontNext);  // Focus the first row from the tab band.
-        tapDrawer(frontNext);
-        if (drawer.simulatorState().selectedIndex != 1 || drawer.simulatorState().tab != tab)
-          fail("Reader front Down changed tabs instead of moving rows");
-        tapDrawer(frontPrevious);
-        if (drawer.simulatorState().selectedIndex != 0 || drawer.simulatorState().tab != tab)
-          fail("Reader front Up changed tabs instead of moving rows");
+        // No tabs since phase 9: the side buttons move the list (front 3/4 step the row's value instead).
+        const int row = drawer.simulatorState().selectedIndex;
         if (oppositeEdges) {
           tapDrawer(ccw ? HalGPIO::BTN_UP : HalGPIO::BTN_DOWN);
-          if (mode == C::MENU_NAV_DIRECTIONAL) {
-            if (drawer.simulatorState().tab != adjacentReaderDrawerTab(tab, true))
-              fail("Reader bottom side button did not advance tabs");
-          } else if (drawer.simulatorState().selectedIndex != 1 || drawer.simulatorState().tab != tab) {
-            fail("Classic reader side tap did not move down a row");
-          }
+          if (drawer.simulatorState().selectedIndex != row + 1)
+            fail("Reader bottom side button did not move down a row");
           tapDrawer(ccw ? HalGPIO::BTN_DOWN : HalGPIO::BTN_UP);
-          if (drawer.simulatorState().selectedIndex != 0 || drawer.simulatorState().tab != tab)
-            fail("Reader top side button did not restore selection");
-          if (mode == C::MENU_NAV_DIRECTIONAL) {
-            gpio.beginFrame();
-            input.update();
-            input.simulatorInjectPress(B::Down);
-            drawer.loop();
-            input.simulatorClearInputFrame();
-            delay(510);
-            drawer.loop();
-            const auto heldTab = drawer.simulatorState().tab;
-            if (heldTab != adjacentReaderDrawerTab(tab, true)) fail("Held reader side button did not advance tabs");
-            input.simulatorInjectRelease(B::Down);
-            drawer.loop();
-            input.simulatorClearInputFrame();
-            if (drawer.simulatorState().tab != heldTab) fail("Reader side hold release changed an extra tab");
-            tapDrawer(ccw ? HalGPIO::BTN_DOWN : HalGPIO::BTN_UP);
-            if (drawer.simulatorState().tab != tab) fail("Reader previous side key did not restore tab after hold");
-            checks += 3;
-          }
+          if (drawer.simulatorState().selectedIndex != row) fail("Reader top side button did not restore selection");
           checks += 2;
         }
-        checks += 3;
         drawer.render(std::move(lock));
-        captureStatusBarScreen((std::string("reader-menu-") +
-                                (mode == C::MENU_NAV_CLASSIC ? "classic-" : "directional-") + (ccw ? "ccw" : "cw"))
-                                   .c_str());
+        captureStatusBarScreen((std::string("reader-menu-") + (ccw ? "ccw" : "cw")).c_str());
         drawer.onExit();
       }
     }
@@ -3682,7 +3540,6 @@ class SimulatorSmokeTest {
   static void verifyRotateShortcutPickers() {
     JsonDocument original;
     SETTINGS.toJson(original);
-    SETTINGS.menuNavigation = CrossPointSettings::MENU_NAV_DIRECTIONAL;
     {
       std::fill(std::begin(SETTINGS.quickActionSlots), std::end(SETTINGS.quickActionSlots), CrossPointSettings::IGNORE);
       RenderLock lock;
@@ -3857,7 +3714,6 @@ class SimulatorSmokeTest {
     }
     std::filesystem::copy_file("fs_" + path, "fs_" + hidden);
 
-    SETTINGS.menuNavigation = CrossPointSettings::MENU_NAV_DIRECTIONAL;
     APP_STATE.chargePreparationFolder = leaf;
     activityManager.replaceActivity(std::make_unique<SettingsActivity>(renderer, mappedInputManager));
     activityManager.loop();
@@ -4130,24 +3986,28 @@ class SimulatorSmokeTest {
     if (SETTINGS.wifiTransmitPower != 0 || WifiTransmitPower::getLimit() != 0)
       fail("Invalid Wi-Fi transmit power did not fall back to Default");
 
-    SETTINGS.menuNavigation = CrossPointSettings::MENU_NAV_DIRECTIONAL;
     RenderLock lock;
     applyRequestedTheme();
     SettingsActivity editor(renderer, mappedInputManager);
     editor.onEnter();
     const auto press = [&](MappedInputManager::Button button) {
+      mappedInputManager.simulatorInjectPress(button);  // list navigation acts only on a release after its press
+      editor.loop();
+      mappedInputManager.simulatorClearInputFrame();
       mappedInputManager.simulatorInjectRelease(button);
       editor.loop();
       mappedInputManager.simulatorClearInputFrame();
     };
-    for (int i = 0; i < 3; ++i) press(MappedInputManager::Button::Confirm);
+    for (int i = 0; i < 3; ++i) press(MappedInputManager::Button::Down);  // the category list: System is the 4th
+    press(MappedInputManager::Button::Confirm);
     if (editor.simulatorCategoryIndex() != 3) fail("Cannot reach System settings");
     const auto system = buildSystemSettingsParentList(all);
     const auto row = std::find_if(system.begin(), system.end(), [](const SettingInfo& setting) {
       return setting.action == SettingAction::SystemAdvanced;
     });
     if (row == system.end()) fail("Advanced settings submenu is missing");
-    for (size_t i = 0; i <= static_cast<size_t>(row - system.begin()); ++i) press(MappedInputManager::Button::Down);
+    for (int i = 0; i < 64 && editor.simulatorSelectedIndex() != row - system.begin() + 1; ++i)
+      press(MappedInputManager::Button::Down);
     press(MappedInputManager::Button::Confirm);
     if (editor.simulatorActiveSubmenu() != SettingAction::SystemAdvanced) fail("Cannot open Advanced settings");
     editor.render(std::move(lock));
@@ -4311,22 +4171,26 @@ class SimulatorSmokeTest {
     if (SETTINGS.tiltNextPageOnly != 0) fail("Invalid tilt preference did not fall back to Off");
 
     // Activate the actual Controls row, then reload its saved value.
-    SETTINGS.menuNavigation = CrossPointSettings::MENU_NAV_DIRECTIONAL;
     SETTINGS.tiltPageTurn = 1;
     RenderLock lock;
     SettingsActivity editor(renderer, mappedInputManager);
     editor.onEnter();
     const auto press = [&](MappedInputManager::Button button) {
+      mappedInputManager.simulatorInjectPress(button);  // list navigation acts only on a release after its press
+      editor.loop();
+      mappedInputManager.simulatorClearInputFrame();
       mappedInputManager.simulatorInjectRelease(button);
       editor.loop();
       mappedInputManager.simulatorClearInputFrame();
     };
-    press(MappedInputManager::Button::Confirm);
+    press(MappedInputManager::Button::Down);  // the category list: Controls is the 3rd
+    press(MappedInputManager::Button::Down);
     press(MappedInputManager::Button::Confirm);
     if (editor.simulatorCategoryIndex() != 2) fail("Cannot reach Controls for tilt preference");
     const auto row = std::find_if(controls.begin(), controls.end(),
                                   [](const SettingInfo& setting) { return settingKeyIs(setting, "tiltNextPageOnly"); });
-    for (size_t i = 0; i <= static_cast<size_t>(row - controls.begin()); ++i) press(MappedInputManager::Button::Down);
+    for (int i = 0; i < 64 && editor.simulatorSelectedIndex() != row - controls.begin() + 1; ++i)
+      press(MappedInputManager::Button::Down);
     editor.render(std::move(lock));
     captureStatusBarScreen("tilt-next-page-only-off");
     press(MappedInputManager::Button::Confirm);
@@ -4362,33 +4226,16 @@ class SimulatorSmokeTest {
   static void verifyReaderControlsSettings() {
     const auto all = getSettingsList();
     const auto controls = buildControlsSettingsParentList(all);
-    if (!deviceHasFrontButtons()) {
-      if (hasSettingByName(all, StrId::STR_MENU_NAVIGATION) || hasSettingByName(controls, StrId::STR_MENU_NAVIGATION))
-        fail("Menu navigation must be hidden on devices without front buttons");
-    } else if (controls.empty() || controls.back().valuePtr != &CrossPointSettings::menuNavigation) {
-      fail("Menu navigation must be the last shared Controls setting on front-button devices");
-    }
+    // Settings saved before Menu Navigation was removed still carry its key: it is ignored and not written back.
     JsonDocument navigationOriginal;
     SETTINGS.toJson(navigationOriginal);
-    SETTINGS.menuNavigation = CrossPointSettings::MENU_NAV_DIRECTIONAL;
     JsonDocument legacyNavigation;
-    SETTINGS.fromJson(legacyNavigation.as<JsonVariantConst>());
-    if (SETTINGS.menuNavigation != CrossPointSettings::MENU_NAV_DIRECTIONAL)
-      fail("Missing menu navigation must preserve the Directional default");
-    for (const uint8_t mode : {CrossPointSettings::MENU_NAV_DIRECTIONAL, CrossPointSettings::MENU_NAV_CLASSIC}) {
-      SETTINGS.menuNavigation = mode;
-      JsonDocument saved;
-      SETTINGS.toJson(saved);
-      if (saved["menuNavigation"].as<uint8_t>() != mode) fail("Menu navigation missing from settings JSON");
-      SETTINGS.menuNavigation = 255;
-      SETTINGS.fromJson(saved.as<JsonVariantConst>());
-      if (SETTINGS.menuNavigation != mode) fail("Menu navigation JSON round trip failed");
-    }
-    SETTINGS.menuNavigation = CrossPointSettings::MENU_NAV_DIRECTIONAL;
-    legacyNavigation["menuNavigation"] = 255;
-    SETTINGS.fromJson(legacyNavigation.as<JsonVariantConst>());
-    if (SETTINGS.menuNavigation != CrossPointSettings::MENU_NAV_DIRECTIONAL)
-      fail("Invalid menu navigation must preserve the default");
+    SETTINGS.toJson(legacyNavigation);
+    legacyNavigation["menuNavigation"] = 1;
+    if (!SETTINGS.fromJson(legacyNavigation.as<JsonVariantConst>())) fail("Settings with menuNavigation did not load");
+    JsonDocument resaved;
+    SETTINGS.toJson(resaved);
+    if (!resaved["menuNavigation"].isNull()) fail("Removed menuNavigation was written back");
     SETTINGS.fromJson(navigationOriginal.as<JsonVariantConst>());
     const auto gestures = buildControlsTapsGesturesSettingsList(all);
     if (!gestures.empty()) {
@@ -5087,6 +4934,91 @@ class SimulatorSmokeTest {
     std::_Exit(2);
   }
 
+  // drawUiList bolds only the selected row, for array, windowed-array and provider lists, and restores the caller's
+  // rows and provider afterwards.
+  static void verifyDrawUiListBold() {
+    namespace fui = freeink::ui;
+    struct RecordingScreen {
+      bool bold[8]{};
+      void list(const fui::ListProps& props) {
+        for (uint16_t i = 0; i < props.count; ++i) {
+          if (props.rowProvider) {
+            fui::ListItem item;
+            props.rowProvider(props.rowProviderCtx, i, item);
+            bold[i] = item.bold;
+          } else {
+            const int local = i - props.itemsWindowFirst;
+            const int supplied = props.itemsWindowCount ? props.itemsWindowCount : props.count;
+            bold[i] = local >= 0 && local < supplied && props.items[local].bold;
+          }
+        }
+      }
+    };
+    const auto onlySelectedBold = [](const RecordingScreen& screen, const int count, const int selected) {
+      for (int i = 0; i < count; ++i)
+        if (screen.bold[i] != (i == selected)) return false;
+      return true;
+    };
+    fui::ListItem rows[4]{};
+    fui::ListProps props;
+    props.items = rows;
+    props.count = 4;
+    props.selectedIndex = 2;
+    RecordingScreen arrayScreen;
+    drawUiList(arrayScreen, props);
+    if (!onlySelectedBold(arrayScreen, 4, 2) || rows[2].bold) fail("drawUiList array list: wrong bold rows");
+
+    props.count = 8;  // rows 4..7 live in a two-row window; selection 5 is its second row
+    props.itemsWindowFirst = 4;
+    props.itemsWindowCount = 2;
+    props.selectedIndex = 5;
+    RecordingScreen windowScreen;
+    drawUiList(windowScreen, props);
+    if (!windowScreen.bold[5] || windowScreen.bold[4] || rows[1].bold) fail("drawUiList window list: wrong bold rows");
+    props.selectedIndex = 7;  // outside the window: nothing to flag, nothing written
+    RecordingScreen outsideScreen;
+    drawUiList(outsideScreen, props);
+    for (const auto& row : rows)
+      if (row.bold) fail("drawUiList wrote outside the supplied window");
+
+    fui::ListProps provided;
+    provided.count = 4;
+    provided.selectedIndex = 1;
+    provided.rowProvider = [](void*, uint16_t, fui::ListItem& item) { item.label = "row"; };
+    const auto provider = provided.rowProvider;
+    RecordingScreen providerScreen;
+    drawUiList(providerScreen, provided);
+    if (!onlySelectedBold(providerScreen, 4, 1) || provided.rowProvider != provider || provided.rowProviderCtx)
+      fail("drawUiList provider list: wrong bold rows or provider not restored");
+    LOG_INF("SMOKE", "drawUiList bolds only the selected row for array, window and provider lists");
+  }
+
+  // UI Text Darkness thickens black UI text, caps bold text at Dark, and leaves white UI text (a selected row) as
+  // drawn.
+  static void verifyUiTextDarknessInk() {
+    RenderLock lock;
+    const auto inkPixels = [](const uint8_t level, const bool black, const EpdFontFamily::Style style) {
+      renderer.setUiTextDarkness(level);
+      renderer.fillRect(0, 0, 320, 80, !black);
+      renderer.drawText(UI_12_FONT_ID, 20, 20, "Darkness", black, style);
+      int ink = 0;
+      for (int y = 0; y < 80; ++y)
+        for (int x = 0; x < 320; ++x) ink += renderer.isPixelBlack(x, y) == black;
+      return ink;
+    };
+    constexpr auto R = EpdFontFamily::REGULAR;
+    constexpr auto B = EpdFontFamily::BOLD;
+    const bool thickerBlack =
+        inkPixels(2, true, R) > inkPixels(1, true, R) && inkPixels(1, true, R) > inkPixels(0, true, R);
+    const bool boldCapped =
+        inkPixels(2, true, B) == inkPixels(1, true, B) && inkPixels(1, true, B) > inkPixels(0, true, B);
+    const bool sameWhite = inkPixels(2, false, R) == inkPixels(0, false, R);
+    renderer.setUiTextDarkness(SETTINGS.uiTextDarkness);
+    if (!thickerBlack || !boldCapped || !sameWhite)
+      fail("UI Text Darkness: black text not thicker, bold not capped at Dark, or white text thickened");
+    LOG_INF("SMOKE", "UI Text Darkness thickens black UI text, caps bold at Dark, leaves white text");
+  }
+
   static void renderCurrentStep(const char* name) {
     LOG_INF("SMOKE", "Rendering %s", name);
     if (activityManager.requestUpdateAndWait() != RequestUpdateResult::Rendered) {
@@ -5189,8 +5121,7 @@ class SimulatorSmokeTest {
       GUI.drawReaderStatusBar(renderer, ReaderStatusBarPosition::Bottom, content, &centeredBar);
       capture("centered-long-title-bookmarked");
     }
-    for (uint8_t theme = 0; theme < CrossPointSettings::UI_THEME_COUNT; ++theme) {
-      if (theme == CrossPointSettings::COVER_GRID && !UITheme::supportsCoverGrid()) continue;
+    for (const uint8_t theme : {CrossPointSettings::LYRA_CAROUSEL, CrossPointSettings::MINIMAL}) {
       SETTINGS.uiTheme = theme;
       UITheme::getInstance().reload();
       for (const auto orientation : {GfxRenderer::Portrait, GfxRenderer::PortraitInverted,
@@ -5259,8 +5190,7 @@ class SimulatorSmokeTest {
       }
     }
     const auto language = I18N.getLanguage();
-    for (uint8_t theme = 0; theme < CrossPointSettings::UI_THEME_COUNT; ++theme) {
-      if (theme == CrossPointSettings::COVER_GRID && !UITheme::supportsCoverGrid()) continue;
+    for (const uint8_t theme : {CrossPointSettings::LYRA_CAROUSEL, CrossPointSettings::MINIMAL}) {
       SETTINGS.uiTheme = theme;
       UITheme::getInstance().reload();
       for (const auto orientation : {GfxRenderer::Portrait, GfxRenderer::PortraitInverted,
@@ -5278,7 +5208,7 @@ class SimulatorSmokeTest {
       }
     }
 
-    SETTINGS.uiTheme = CrossPointSettings::LYRA;
+    SETTINGS.uiTheme = CrossPointSettings::LYRA_CAROUSEL;
     UITheme::getInstance().reload();
     SETTINGS.uiScale = uint8_t{16};
     for (const auto orientation : {GfxRenderer::Portrait, GfxRenderer::PortraitInverted,
@@ -5587,7 +5517,7 @@ class SimulatorSmokeTest {
     scriptIndex = 0;
     inputCompletionStep = SmokeStep::CarouselHome;
     {
-      addTap(next ? MappedInputManager::Button::Down : MappedInputManager::Button::Up);  // side buttons move
+      addTap(next ? MappedInputManager::Button::Right : MappedInputManager::Button::Left);  // Left/Right switch books
     }
     inputScript.push_back(render("Carousel viewed position", 8));
     step = SmokeStep::ReaderInput;
@@ -6354,7 +6284,9 @@ class SimulatorSmokeTest {
           return setting.action == SettingAction::ScreenCalibration;
         });
         if (it == settings.end()) fail("Calibration missing from Display Settings");
-        for (auto i = settings.begin(); i <= it; ++i) addTap(MappedInputManager::Button::Down);
+        // Settings opens on its category list with Display selected: open it, then walk to the row.
+        addTap(MappedInputManager::Button::Confirm);
+        for (auto i = settings.begin(); i < it; ++i) addTap(MappedInputManager::Button::Down);
         addTap(MappedInputManager::Button::Confirm);
         inputScript.push_back(render("Calibration opened from Settings", 4));
         inputScript.push_back(assertActivity("ScreenCalibration"));
@@ -6520,9 +6452,6 @@ class SimulatorSmokeTest {
         if (!ScreenCalibrationSmokeTest::calibrationEditor(
                 lock, [this](const std::string& name) { captureStatusBarScreen(name.c_str()); }))
           fail("Calibration responsive controls or draft preview failed");
-        if (!ScreenCalibrationSmokeTest::coverGridCorners(
-                [this](const std::string& name) { captureStatusBarScreen(name.c_str()); }))
-          fail("Cover Grid corner clearance narrowed book rows or missed bottom tabs");
         if (!ScreenCalibrationSmokeTest::cornerClearance(
                 [this](const std::string& name) { captureStatusBarScreen(name.c_str()); }))
           fail("Corner clearance changed status bar vertical position");
@@ -6636,7 +6565,7 @@ class SimulatorSmokeTest {
         Storage.mkdir("/receive/empty");
         {
           RenderLock lock;
-          SETTINGS.uiTheme = receiveFolderPass < 8 ? CrossPointSettings::CLASSIC : CrossPointSettings::LYRA;
+          SETTINGS.uiTheme = receiveFolderPass < 8 ? CrossPointSettings::MINIMAL : CrossPointSettings::LYRA_CAROUSEL;
           SETTINGS.uiScale = receiveFolderPass % 2 ? uint8_t{16} : uint8_t{12};
           renderer.setOrientation(static_cast<GfxRenderer::Orientation>((receiveFolderPass / 2) % 4));
           renderer.setViewableInsets(ScreenInsets{{{32, 32, 32, 32}}});
@@ -6976,7 +6905,7 @@ class SimulatorSmokeTest {
         {
           RenderLock lock;
           SETTINGS.uiScale = aboutPass % 2 ? uint8_t{16} : uint8_t{12};
-          SETTINGS.uiTheme = aboutPass < 2 ? CrossPointSettings::LYRA : CrossPointSettings::CLASSIC;
+          SETTINGS.uiTheme = aboutPass < 2 ? CrossPointSettings::LYRA_CAROUSEL : CrossPointSettings::MINIMAL;
           static constexpr GfxRenderer::Orientation orientations[] = {
               GfxRenderer::Orientation::Portrait, GfxRenderer::Orientation::LandscapeClockwise,
               GfxRenderer::Orientation::PortraitInverted, GfxRenderer::Orientation::LandscapeCounterClockwise};
@@ -6990,9 +6919,11 @@ class SimulatorSmokeTest {
       case 1: {
         const auto settings = buildSystemSettingsParentList(getSettingsList());
         if (settings.back().action != SettingAction::About) fail("About missing from System");
-        for (int i = 0; i < 3; ++i) addTap(MappedInputManager::Button::Confirm);
+        for (int i = 0; i < 3; ++i) addTap(MappedInputManager::Button::Down);  // the category list: System is the 4th
+        addTap(MappedInputManager::Button::Confirm);
         inputScript.push_back(render("About System tab", 3));
-        for (size_t i = 0; i < settings.size(); ++i) addTap(MappedInputManager::Button::Down);
+        // Rows count from 1 on the System page, so About (the last row) is size - 1 steps down.
+        for (size_t i = 0; i + 1 < settings.size(); ++i) addTap(MappedInputManager::Button::Down);
         inputScript.push_back(assertSettingsNavigation(3, static_cast<int>(settings.size())));
         addTap(MappedInputManager::Button::Confirm);
         inputScript.push_back(render("About opened from Settings", 4));
@@ -7710,6 +7641,8 @@ class SimulatorSmokeTest {
         if (std::getenv("CROSSINK_SYNC_DIAGNOSTICS_CAPTURES") || std::getenv("CROSSINK_PROGRESS_DISCOVERY_TEST"))
           verifySyncDiagnosticsScreens(renderer, mappedInputManager);
         verifyStatsUploadContract();
+        verifyDrawUiListBold();
+        verifyUiTextDarknessInk();
         if (prepareReadingUploadSmokeTest()) {
           WiFi.mode(WIFI_STA);
           WiFi.begin("reading-smoke");
@@ -7975,6 +7908,12 @@ class SimulatorSmokeTest {
           inputScript.push_back(assertActivity("Home"));
           step = SmokeStep::ReaderInput;
           break;
+        }
+        if (std::getenv("CROSSINK_SIMULATOR_SMOKE_CSS_TOGGLE")) {
+          verifyCssToggle();
+          verifyCssPartialRetry();
+          LOG_INF("SMOKE", "Simulator smoke test passed: CSS toggle");
+          std::_Exit(0);
         }
         if (std::getenv("CROSSINK_SIMULATOR_SMOKE_FONT_RECOVERY")) {
           // A catalog-only fixture: the detail allocation fails before the
@@ -8762,8 +8701,7 @@ class SimulatorSmokeTest {
       case SmokeStep::StatusBarPicker: {
         RenderLock lock;
         captureStatusBarScreen("display-picker");
-        for (const uint8_t theme : {CrossPointSettings::CLASSIC, CrossPointSettings::MINIMAL, CrossPointSettings::LYRA,
-                                    CrossPointSettings::ROUNDEDRAFF, CrossPointSettings::DASHBOARD}) {
+        for (const uint8_t theme : {CrossPointSettings::LYRA_CAROUSEL, CrossPointSettings::MINIMAL}) {
           SETTINGS.uiTheme = theme;
           UITheme::getInstance().reload();
           const auto& metrics = UITheme::getInstance().getMetrics();
@@ -8804,40 +8742,30 @@ class SimulatorSmokeTest {
           ++firstControls;
         inputScript.push_back(assertSettingsNavigation(2, firstControls));
         addTap(B::Up);  // wraps to the last row
-        inputScript.push_back(render("Menu navigation last in Controls", 3));
+        inputScript.push_back(render("Up wraps to the last Controls row", 3));
         inputScript.push_back(assertSettingsNavigation(2, controlsCount));
-        inputScript.push_back({ScriptActionType::CaptureMenuNavigation, down, "menu-navigation-controls", 0, 0, 0});
+        // The last row is a switch: 2 flips and saves it; 3/4 flip it in place and save when the row loses focus.
+        if (controls.back().type != SettingType::TOGGLE) fail("The last Controls row is no longer a switch");
+        const int lastValue = SETTINGS.*(controls.back().valuePtr) ? 1 : 0;
         addTap(B::Confirm);
-        inputScript.push_back(render("Menu navigation picker", 3));
-        inputScript.push_back({ScriptActionType::CaptureMenuNavigation, down, "menu-navigation-picker", 0, 0, 0});
-        addTap(B::Down);
-        inputScript.push_back(render("Legacy navigation note", 3));
-        inputScript.push_back(
-            {ScriptActionType::CaptureMenuNavigation, down, "menu-navigation-picker-legacy", 0, 0, 0});
-        addTap(B::Confirm);
-        inputScript.push_back(render("Classic selected without moving the row", 3));
-        inputScript.push_back(
-            {ScriptActionType::AssertMenuNavigation, down, nullptr, 0, CrossPointSettings::MENU_NAV_CLASSIC, 0});
+        inputScript.push_back(render("2 flips the last Controls switch", 3));
+        inputScript.push_back({ScriptActionType::AssertLastControlsValue, down, nullptr, 0, 1 - lastValue, 0});
         inputScript.push_back(assertSettingsNavigation(2, controlsCount));
         addTap(B::Left);  // button 3: previous value, in place
-        inputScript.push_back(render("Button 3 steps back to Directional", 3));
-        inputScript.push_back(
-            {ScriptActionType::AssertMenuNavigation, down, nullptr, 0, CrossPointSettings::MENU_NAV_DIRECTIONAL, 1});
-        addTap(B::Left);  // the first value: wraps back to the last
-        inputScript.push_back(render("Button 3 wraps to Classic", 3));
-        inputScript.push_back(
-            {ScriptActionType::AssertMenuNavigation, down, nullptr, 0, CrossPointSettings::MENU_NAV_CLASSIC, 1});
-        addTap(B::Right);  // the last value: wraps forward to the first
-        inputScript.push_back(render("Button 4 wraps to Directional", 3));
-        inputScript.push_back(
-            {ScriptActionType::AssertMenuNavigation, down, nullptr, 0, CrossPointSettings::MENU_NAV_DIRECTIONAL, 1});
+        inputScript.push_back(render("Button 3 flips it back", 3));
+        inputScript.push_back({ScriptActionType::AssertLastControlsValue, down, nullptr, 0, lastValue, 1});
+        addTap(B::Right);  // button 4: next value, in place
+        inputScript.push_back(render("Button 4 flips it again", 3));
+        inputScript.push_back({ScriptActionType::AssertLastControlsValue, down, nullptr, 0, 1 - lastValue, 1});
+        addTap(B::Right);
+        inputScript.push_back(render("Button 4 wraps back", 3));
+        inputScript.push_back({ScriptActionType::AssertLastControlsValue, down, nullptr, 0, lastValue, 1});
         inputScript.push_back(assertSettingsNavigation(2, controlsCount));
         addTap(B::Back);
         inputScript.push_back(render("Back returns to the category list", 3));
         inputScript.push_back(assertSettingsNavigation(2, -1));
         // The row lost focus: the stepped value is on the card now.
-        inputScript.push_back(
-            {ScriptActionType::AssertMenuNavigation, down, nullptr, 0, CrossPointSettings::MENU_NAV_DIRECTIONAL, 0});
+        inputScript.push_back({ScriptActionType::AssertLastControlsValue, down, nullptr, 0, lastValue, 0});
         // Into the Side Buttons submenu from the first row.
         addTap(B::Confirm);
         const auto sideButtons = std::find_if(controls.begin(), controls.end(), [](const SettingInfo& setting) {
@@ -9196,44 +9124,35 @@ class SimulatorSmokeTest {
     addTap(B::Confirm);
     inputScript.push_back(render("In-reader Controls opened", 5));
     inputScript.push_back(assertActivity("ControlsOptions"));
-    const int controlsCount = static_cast<int>(buildControlsSettingsParentList(getSettingsList()).size());
+    const auto readerControls = buildControlsSettingsParentList(getSettingsList());
+    const int controlsCount = static_cast<int>(readerControls.size());
+    const int lastControlsValue = SETTINGS.*(readerControls.back().valuePtr) ? 1 : 0;
     for (int i = 1; i < controlsCount; ++i) addTap(menuDown);
-    inputScript.push_back(
-        {ScriptActionType::CaptureMenuNavigation, menuDown, "menu-navigation-reader-controls", 0, 0, 0});
-    addTap(B::Confirm);
-    addTap(B::Down);  // popups move with the side buttons
-    addTap(B::Confirm);
-    inputScript.push_back(
-        {ScriptActionType::AssertMenuNavigation, menuDown, nullptr, 0, CrossPointSettings::MENU_NAV_CLASSIC, 0});
+    addTap(B::Confirm);  // flips the last switch
+    inputScript.push_back({ScriptActionType::AssertLastControlsValue, menuDown, nullptr, 0, 1 - lastControlsValue, 0});
     addTap(B::Back);
     inputScript.push_back(render("Reader menu after changing Controls", 5));
     inputScript.push_back(assertReaderMenu(ReaderDrawerTab::Settings, ReaderDrawerPane::Root, 1));
     addTap(B::Back);  // front page, on the Book Settings row
     addTap(B::Down);  // wraps to the first row
     inputScript.push_back(assertReaderMenu(ReaderDrawerTab::More, ReaderDrawerPane::Root, 0));
-    // Classic Menu Navigation changes nothing here: the side buttons still move.
+    // The side buttons move the reader menu rows.
     addTap(B::Down);
     inputScript.push_back(assertReaderMenu(ReaderDrawerTab::More, ReaderDrawerPane::Root, 1));
     addTap(B::Up);
     inputScript.push_back(assertReaderMenu(ReaderDrawerTab::More, ReaderDrawerPane::Root, 0));
-    inputScript.push_back(render("Classic reader menu row navigation", 3));
-    inputScript.push_back(
-        {ScriptActionType::CaptureMenuNavigation, menuDown, "menu-navigation-reader-classic", 0, 0, 0});
-    // Restore Directional through Controls (which still follows the setting: Classic moves with Down).
+    // Restore the switch through Controls.
     addTap(B::Up);
     addTap(B::Confirm);
     addTap(B::Down);
     addTap(B::Confirm);
-    inputScript.push_back(render("In-reader Controls reopened in Classic", 5));
+    inputScript.push_back(render("In-reader Controls reopened", 5));
     inputScript.push_back(assertActivity("ControlsOptions"));
     for (int i = 1; i < controlsCount; ++i) addTap(B::Down);
     addTap(B::Confirm);
-    addTap(B::Up);
-    addTap(B::Confirm);
-    inputScript.push_back(
-        {ScriptActionType::AssertMenuNavigation, menuDown, nullptr, 0, CrossPointSettings::MENU_NAV_DIRECTIONAL, 0});
+    inputScript.push_back({ScriptActionType::AssertLastControlsValue, menuDown, nullptr, 0, lastControlsValue, 0});
     addTap(B::Back);
-    inputScript.push_back(render("Reader menu after restoring Directional", 5));
+    inputScript.push_back(render("Reader menu after restoring Controls", 5));
     addTap(B::Back);
     addTap(B::Down);
     inputScript.push_back(assertReaderMenu(ReaderDrawerTab::More, ReaderDrawerPane::Root, 0));
@@ -9415,13 +9334,14 @@ class SimulatorSmokeTest {
                settings->simulatorSelectedIndex(), action.x, action.y);
         break;
       }
-      case ScriptActionType::AssertMenuNavigation: {
+      case ScriptActionType::AssertLastControlsValue: {
         RenderLock lock;
-        if (SETTINGS.menuNavigation != action.x) fail("Menu navigation selection failed");
+        const auto value = buildControlsSettingsParentList(getSettingsList()).back().valuePtr;
+        if (SETTINGS.*value != action.x) fail("Last Controls switch has the wrong value");
         if (action.y == 1) break;  // A 3/4 step: saved only when the row loses focus (audit 11.1 B2).
-        SETTINGS.menuNavigation = 255;
-        if (!SETTINGS.loadFromFile() || SETTINGS.menuNavigation != action.x)
-          fail("Menu navigation did not survive reloading saved settings");
+        SETTINGS.*value = 255;
+        if (!SETTINGS.loadFromFile() || SETTINGS.*value != action.x)
+          fail("Last Controls switch did not survive reloading saved settings");
         break;
       }
       case ScriptActionType::CaptureMenuNavigation: {

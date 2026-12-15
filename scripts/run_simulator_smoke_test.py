@@ -30,19 +30,10 @@ CRASH_PATTERNS = (
     "SIMULATOR DEVICE RULE VIOLATED",
 )
 THEMES = {
-    "classic": 0,
-    "lyra": 1,
-    "lyra-extended": 2,
-    "lyra_extended": 2,
-    "lyra3": 2,
-    "lyra-3-covers": 2,
-    "roundedraff": 3,
-    "rounded-raff": 3,
     "lyra-carousel": 4,
     "lyra_carousel": 4,
     "carousel": 4,
-    "dashboard": 6,
-    "cover-grid": 7,
+    "minimal": 5,
 }
 
 
@@ -123,49 +114,6 @@ def run_smoke(args: argparse.Namespace) -> int:
         print(f"Smoke test book not found: {book}", file=sys.stderr)
         return 2
 
-    key_change_book = Path(args.publisher_font_key_change_book).resolve() if args.publisher_font_key_change_book else None
-    if key_change_book:
-        if not args.publisher_fonts:
-            print("--publisher-font-key-change-book requires --publisher-fonts", file=sys.stderr)
-            return 2
-        if not key_change_book.is_file():
-            print(f"Publisher font key-change fixture not found: {key_change_book}", file=sys.stderr)
-            return 2
-        with zipfile.ZipFile(book) as original, zipfile.ZipFile(key_change_book) as changed:
-            original_info = original.getinfo("OEBPS/body.ttf")
-            changed_info = changed.getinfo("OEBPS/body.ttf")
-            if (original_info.CRC, original_info.compress_size, original_info.file_size) != (
-                    changed_info.CRC, changed_info.compress_size, changed_info.file_size):
-                print("Adobe key-change fixtures must keep the body font ZIP member identical", file=sys.stderr)
-                return 2
-            if original.read("OEBPS/body.ttf") != changed.read("OEBPS/body.ttf"):
-                print("Adobe key-change fixtures contain different body font bytes", file=sys.stderr)
-                return 2
-            if original.read("OEBPS/content.opf") == changed.read("OEBPS/content.opf"):
-                print("Adobe key-change fixtures must have different package identifiers", file=sys.stderr)
-                return 2
-
-    recovery_initial = (Path(args.publisher_font_recovery_initial_book).resolve()
-                        if args.publisher_font_recovery_initial_book else None)
-    recovery_book = Path(args.publisher_font_recovery_book).resolve() if args.publisher_font_recovery_book else None
-    if bool(recovery_initial) != bool(recovery_book):
-        print("Publisher font recovery requires both initial and repaired EPUBs", file=sys.stderr)
-        return 2
-    if recovery_initial:
-        if not args.publisher_fonts:
-            print("Publisher font recovery requires --publisher-fonts", file=sys.stderr)
-            return 2
-        if not recovery_initial.is_file() or not recovery_book.is_file():
-            print("Publisher font recovery fixture not found", file=sys.stderr)
-            return 2
-        with zipfile.ZipFile(recovery_initial) as initial, zipfile.ZipFile(recovery_book) as repaired:
-            if (initial.read("OEBPS/content.opf") != repaired.read("OEBPS/content.opf") or
-                    initial.read("OEBPS/style.css") != repaired.read("OEBPS/style.css") or
-                    initial.read("OEBPS/body-bold.ttf") != repaired.read("OEBPS/body-bold.ttf") or
-                    initial.read("OEBPS/body.ttf") == repaired.read("OEBPS/body.ttf")):
-                print("Publisher recovery fixtures must only repair the regular body font", file=sys.stderr)
-                return 2
-
     if args.build:
         build_simulator(args.env)
 
@@ -199,20 +147,11 @@ def run_smoke(args: argparse.Namespace) -> int:
         if args.font_dir:
             shutil.copytree(Path(args.font_dir), temp_root / "fs_" / "fonts", dirs_exist_ok=True)
         env = os.environ.copy()
-        if args.publisher_fonts:
-            env["CROSSINK_SIMULATOR_SMOKE_PUBLISHER_FONTS"] = "1"
         if args.css_toggle:
             env["CROSSINK_SIMULATOR_SMOKE_CSS_TOGGLE"] = "1"
             env["CROSSINK_SIMULATOR_SMOKE_CSS_RETRY_REPAIRED_BOOK"] = repaired_css_retry_book_path
-        if key_change_book:
-            env["CROSSINK_SIMULATOR_SMOKE_ADOBE_KEY_CHANGE_BOOK"] = str(key_change_book)
-        if recovery_initial:
-            env["CROSSINK_SIMULATOR_SMOKE_PUBLISHER_RECOVERY_INITIAL_BOOK"] = str(recovery_initial)
-            env["CROSSINK_SIMULATOR_SMOKE_PUBLISHER_RECOVERY_BOOK"] = str(recovery_book)
         if args.ruled_lines:
             env["CROSSINK_SIMULATOR_SMOKE_RULED_LINES"] = "1"
-        if args.text_darkness:
-            env["CROSSINK_SIMULATOR_SMOKE_TEXT_DARKNESS"] = "1"
         if args.sleep_screen_colors:
             env["CROSSINK_SIMULATOR_SMOKE_SLEEP_SCREEN_COLORS"] = "1"
         if args.sleep_screen_captures:
@@ -390,8 +329,6 @@ def run_smoke(args: argparse.Namespace) -> int:
         if args.receive_folder_captures:
             env["CROSSINK_SIMULATOR_SMOKE_STATUS_BAR_CAPTURES"] = str(Path(args.receive_folder_captures).resolve())
         env["CROSSINK_SIMULATOR_SMOKE_BOOK"] = simulator_book_path
-        if args.next_chapter_prefetch:
-            env["CROSSINK_SIMULATOR_SMOKE_NEXT_CHAPTER_PREFETCH"] = "1"
         env["CROSSINK_SIMULATOR_SMOKE_PAGE_TURNS"] = str(args.page_turns)
         if args.opds_catalog:
             env["CROSSINK_SIMULATOR_SMOKE_OPDS_CATALOG"] = "1"
@@ -451,23 +388,6 @@ def run_smoke(args: argparse.Namespace) -> int:
         print("Simulator did not complete charging preparation and reuse checks", file=sys.stderr)
         return 2
 
-    if args.publisher_fonts and "Simulator smoke test passed: publisher fonts" not in proc.stdout:
-        print("Simulator did not complete publisher-font checks", file=sys.stderr)
-        return 2
-
-    if args.css_toggle and "Simulator smoke test passed: CSS toggle" not in proc.stdout:
-        print("Simulator did not complete CSS-toggle checks", file=sys.stderr)
-        return 2
-    if args.css_toggle and f"Could not read CSS file: {css_retry_member}" not in proc.stdout:
-        print("Simulator did not exercise the injected stylesheet read failure", file=sys.stderr)
-        return 2
-    if args.css_toggle and "CSS completion retry stopped; keeping the existing partial rules cache" not in proc.stdout:
-        print("Simulator did not exercise a failed warm CSS completion retry", file=sys.stderr)
-        return 2
-    if args.css_toggle and "Partial CSS retry preserved cache/layout bytes" not in proc.stdout:
-        print("Simulator did not verify CSS cache/layout preservation and completion", file=sys.stderr)
-        return 2
-
     for pattern in CRASH_PATTERNS:
         if pattern in proc.stdout:
             print(f"Simulator smoke test output contained crash pattern: {pattern}", file=sys.stderr)
@@ -475,14 +395,6 @@ def run_smoke(args: argparse.Namespace) -> int:
 
     if "Simulator smoke test passed" not in proc.stdout:
         print("Simulator smoke test did not print its success marker", file=sys.stderr)
-        return 2
-
-    if args.next_chapter_prefetch and "Simulator smoke test passed: next chapter prefetch" not in proc.stdout:
-        print("Simulator did not complete next chapter prefetch checks", file=sys.stderr)
-        return 2
-
-    if args.text_darkness and "Simulator smoke test passed: text darkness" not in proc.stdout:
-        print("Simulator did not complete text darkness checks", file=sys.stderr)
         return 2
 
     if args.bookmarks and "Simulator smoke test passed: bookmarks" not in proc.stdout:
@@ -517,6 +429,19 @@ def run_smoke(args: argparse.Namespace) -> int:
     if args.font_recovery and "Simulator smoke test passed: font recovery" not in proc.stdout:
         print("Simulator did not complete the font recovery checks", file=sys.stderr)
         return 2
+
+
+    if args.css_toggle and "Simulator smoke test passed: CSS toggle" not in proc.stdout:
+        print("Simulator did not complete CSS-toggle checks", file=sys.stderr)
+        return 2
+    if args.css_toggle and f"Could not read CSS file: {css_retry_member}" not in proc.stdout:
+        print("Simulator did not exercise the injected stylesheet read failure", file=sys.stderr)
+        return 2
+    if args.css_toggle and "CSS completion retry stopped; keeping the existing partial rules cache" not in proc.stdout:
+        print("Simulator did not exercise a failed warm CSS completion retry", file=sys.stderr)
+        return 2
+    if args.css_toggle and "Partial CSS retry preserved cache/layout bytes" not in proc.stdout:
+        print("Simulator did not verify CSS cache/layout preservation and completion", file=sys.stderr)
 
     if args.c3_font_sizes and "Simulator smoke test passed: bitmap font sizes" not in proc.stdout:
         print("Simulator did not complete the bitmap font-size checks", file=sys.stderr)
@@ -555,18 +480,6 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--factory-flash", action="store_true",
                         help="Use the reported 80 KiB factory partition; verify it remains unchanged (S3 profiles)")
     parser.add_argument("--book", default=str(DEFAULT_BOOK), help="EPUB fixture to copy into the isolated simulator fs_")
-    parser.add_argument("--next-chapter-prefetch", action="store_true",
-                        help="Verify PSRAM chapter prefetch yields to input and reuses its saved pages on a turn")
-    parser.add_argument("--publisher-fonts", action="store_true",
-                        help="Run publisher-font cache, registration and extraction checks")
-    parser.add_argument("--css-toggle", action="store_true",
-                        help="Build CSS and full/incremental sections, then verify partial-cache retry preservation")
-    parser.add_argument("--publisher-font-key-change-book",
-                        help="Second Adobe-obfuscated EPUB with the same font member and a changed UUID")
-    parser.add_argument("--publisher-font-recovery-initial-book",
-                        help="Bold-only EPUB whose regular body face initially fails to load")
-    parser.add_argument("--publisher-font-recovery-book",
-                        help="Same EPUB after repairing the regular body face")
     parser.add_argument("--env", choices=("simulator-X3",), default="simulator-X3",
                         help="PlatformIO simulator environment to build and run")
     parser.add_argument("--status-bar-lifecycle", action="store_true", help="Exercise reader settings return and reflow")
@@ -581,7 +494,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--chapter-percentage", action="store_true", help="Check chapter percentage slot selection, removal, reload and rendered formats")
     parser.add_argument("--centered-status-bar", action="store_true", help="Check Center Status Bar and Separator rows, popups and persistence")
     parser.add_argument("--status-bar-feature", action="store_true", help="Check status bar visibility, independent sizes, disk reload and rendered theme/orientation matrix")
-    parser.add_argument("--theme-calibration", action="store_true", help="Check Minimal/Dashboard home and sleep artwork against calibrated bounds")
+    parser.add_argument("--theme-calibration", action="store_true", help="Check Minimal home and Minimal/Dashboard sleep artwork against calibrated bounds")
     parser.add_argument("--screen-calibration", action="store_true", help="Check screen calibration button/touch editing, save, cancel, reset and rotations")
     parser.add_argument("--receive-folder", action="store_true", help="Check receive folder selection, navigation and cancellation")
     parser.add_argument("--receive-folder-captures", help="Directory for receive folder picker framebuffer captures (PGM)")
@@ -598,14 +511,15 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--font-size-book", action="store_true", help="Also render every page of --book with C3 fonts, checking its opening drop cap")
     parser.add_argument("--font-size-initial", default="R", help="Expected drop-cap text in --font-size-book (default: R)")
     parser.add_argument("--font-dir", help="Font fixtures copied into isolated /fonts")
+    parser.add_argument("--css-toggle", action="store_true",
+                        help="Build CSS and full/incremental sections, then verify partial-cache retry preservation")
     parser.add_argument("--ruled-lines", action="store_true", help="Check line shades on the same EPUB or TXT page; captures via --about-captures")
-    parser.add_argument("--text-darkness", action="store_true", help="Check text darkness persistence, reader menu and bitmap/TTF shading (S3); captures via --about-captures")
     parser.add_argument("--font-recovery", action="store_true", help="Check reader selection recovery after font catalog memory pressure")
     parser.add_argument("--font-browser-return", action="store_true", help="Check SD font lookup and book rendering after leaving a minimal-network font browser boot")
     parser.add_argument("--font-family", help="Exercise custom-font size and dictionary lifecycle")
     parser.add_argument("--timeout", type=int, help="Seconds before the simulator run is treated as hung (default: 120; 180 for about, support export or filename fonts; 300 for frontlight layout)")
     parser.add_argument("--page-turns", type=int, default=2, help="Number of EPUB page-forward taps to run")
-    parser.add_argument("--theme", choices=sorted(THEMES), help="UI theme to use during the smoke test")
+    parser.add_argument("--theme", choices=sorted(THEMES), help="Home screen to use during the smoke test")
     parser.add_argument("--opds-catalog", action="store_true", help="Check OPDS catalog release and download return flows")
     parser.add_argument("--support-export", action="store_true", help="Check support export privacy, scopes, cancellation and failure preservation")
     parser.add_argument("--bookmarks", action="store_true", help="Check long bookmark lists from Home and the reader, scrolling, deletion and jumps; captures via --about-captures")
@@ -621,8 +535,6 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--window", dest="headless", action="store_false", help="Show the SDL window instead of using dummy video")
     parser.set_defaults(build=True, headless=True)
     args = parser.parse_args()
-    if args.next_chapter_prefetch and args.book == str(DEFAULT_BOOK):
-        args.book = str(ROOT / "test" / "epubs" / "font-prewarm-benchmark.epub")
     if args.font_browser_return and (not args.font_dir or not args.font_family):
         parser.error("--font-browser-return requires --font-dir and --font-family")
     if args.c3_font_sizes and args.env not in ("simulator", "simulator-X3") and not (args.font_dir and args.font_family):

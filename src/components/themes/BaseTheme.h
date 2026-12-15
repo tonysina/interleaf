@@ -104,7 +104,6 @@ struct ThemeMetrics {
   int homeCoverHeight;
   int homeCoverTileHeight;
   int homeRecentBooksCount;
-  bool homeContinueReadingInMenu;
   int homeMenuTopOffset;
 
   int buttonHintsHeight;
@@ -211,7 +210,6 @@ constexpr ThemeMetrics values = {.batteryWidth = StatusBarMetrics::batteryWidth,
                                  .homeCoverHeight = 370,
                                  .homeCoverTileHeight = 370,
                                  .homeRecentBooksCount = 1,
-                                 .homeContinueReadingInMenu = false,
                                  .homeMenuTopOffset = 10,
                                  .buttonHintsHeight = 40,
                                  .sideButtonHintsWidth = 30,
@@ -270,11 +268,10 @@ class BaseTheme {
                         int fontId = SMALL_FONT_ID) const;  // Right aligned (UI headers)
   virtual void fillBatteryIcon(const GfxRenderer& renderer, Rect rect, uint16_t percentage,
                                bool foregroundBlack = true) const;
-  // Button hint labels use three states: non-empty labels draw an active hint,
-  // an empty string clears an inactive slot, and nullptr preserves the existing
-  // background without drawing or registering a target.
+  // Button hints. By default the whole hint strip is cleared first, so a menu or popup never shows the labels of
+  // the screen beneath; overPage keeps the strip and draws only the hints, for hints over book text (#914).
   virtual void drawButtonHints(GfxRenderer& renderer, const char* btn1, const char* btn2, const char* btn3,
-                               const char* btn4, bool allowInvertedText = false) const;
+                               const char* btn4, bool allowInvertedText = false, bool overPage = false) const = 0;
   virtual void drawSideButtonHints(const GfxRenderer& renderer, const char* topBtn, const char* bottomBtn) const;
   virtual int getMenuRowHeight(const GfxRenderer& renderer) const;
   virtual int getListRowStep(bool hasSubtitle, int rowHeightScale = 1) const;
@@ -296,10 +293,10 @@ class BaseTheme {
                                    bool& bufferRestored, const std::function<bool()>& storeCoverBuffer,
                                    const BookReadingStats* stats = nullptr, float progressPercent = -1.0f,
                                    const GlobalReadingStats* globalStats = nullptr,
-                                   const char* currentChapterTitle = nullptr) const;
+                                   const char* currentChapterTitle = nullptr) const = 0;
   virtual void drawButtonMenu(GfxRenderer& renderer, Rect rect, int buttonCount, int selectedIndex,
                               const std::function<const char*(int index)>& buttonLabel,
-                              const std::function<UIIcon(int index)>& rowIcon) const;
+                              const std::function<UIIcon(int index)>& rowIcon) const = 0;
   // With preserveBackdrop, leave the popup on the display but restore the backing
   // pixels for the next redraw. An empty rect means preservation failed and the
   // popup was skipped. Caller must own RenderLock.
@@ -323,9 +320,6 @@ class BaseTheme {
   virtual void drawHelpText(const GfxRenderer& renderer, Rect rect, const char* label) const;
   virtual void drawTextField(const GfxRenderer& renderer, Rect rect, const int textWidth, bool cursorMode = false,
                              int contentStartX = 0, int contentWidth = 0) const;
-  virtual bool showsFileIcons() const { return false; }
-  virtual bool usesCompactFileBrowserRows() const { return false; }
-  virtual int compactFileBrowserRowHeight(const GfxRenderer&) const { return BaseMetrics::values.listRowHeight; }
   virtual void drawCarouselBorder(GfxRenderer& renderer, Rect coverRect, const std::vector<RecentBook>& recentBooks,
                                   int centerIdx, bool inCarouselRow) const {}
 

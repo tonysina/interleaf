@@ -86,6 +86,15 @@ class GfxRenderer {
   bool textSmear_ = false;   // B/W glyphs also take textDarkness_ as a smear (reader text, AA off)
   bool textScoped_ = false;  // inside a TextDarknessScope; else UI text takes uiTextDarkness_, smeared in B/W
   uint8_t uiTextDarkness_ = 0;
+  mutable bool uiBoldText_ = false;  // drawing a bold string: UI smear capped at Dark (Darker fills bold letters in)
+  struct BoldTextScope {
+    const GfxRenderer& renderer;
+    const bool previous;
+    BoldTextScope(const GfxRenderer& r, const bool bold) : renderer(r), previous(r.uiBoldText_) {
+      r.uiBoldText_ = bold;
+    }
+    ~BoldTextScope() { renderer.uiBoldText_ = previous; }
+  };
   mutable bool absoluteGrayPlanes = false;
   bool scaledGlyphGrayscaleBase_ = false;
   DropCapStrikeCache* dropCapStrikes_ = nullptr;
@@ -383,18 +392,20 @@ class GfxRenderer {
   void drawGlyphBitmap(const uint8_t* bitmap, int width, int height, const glyphBitmap::Frame& frame, bool twoBit,
                        RenderMode mode, bool state) const;
   // Calls blit(0, 0), then blit(dx, dy) for each Text Darkness smear offset when smearing B/W text. Each blit clips
-  // on its own, so smeared pixels past a clip or panel edge are dropped without a scratch buffer.
+  // on its own, so smeared pixels past a clip or panel edge are dropped without a scratch buffer. White UI text (a
+  // selected row) is not smeared: thickening it fills the letters in; white reader text (Dark Mode) still is.
   template <typename Blit>
-  void forEachTextInkOffset(const RenderMode mode, Blit&& blit) const {
+  void forEachTextInkOffset(const RenderMode mode, const bool state, Blit&& blit) const {
     blit(0, 0);
-    if (mode != BW || (textScoped_ && !textSmear_)) return;
-    for (uint8_t i = 0; i < textDarkness::smearOffsetCount(getTextDarkness()); ++i) {
+    if (mode != BW || (textScoped_ && !textSmear_) || (!textScoped_ && !state)) return;
+    const uint8_t level = !textScoped_ && uiBoldText_ && getTextDarkness() > 1 ? 1 : getTextDarkness();
+    for (uint8_t i = 0; i < textDarkness::smearOffsetCount(level); ++i) {
       blit(textDarkness::kSmearOffsets[i].dx, textDarkness::kSmearOffsets[i].dy);
     }
   }
   // drawPixel() for one glyph ink pixel, smeared like drawGlyphBitmap().
   void drawTextInkPixel(int x, int y, bool state) const {
-    forEachTextInkOffset(renderMode, [&](const int dx, const int dy) { drawPixel(x + dx, y + dy, state); });
+    forEachTextInkOffset(renderMode, state, [&](const int dx, const int dy) { drawPixel(x + dx, y + dy, state); });
   }
   void drawLine(int x1, int y1, int x2, int y2, bool state = true) const;
   void drawLine(int x1, int y1, int x2, int y2, int lineWidth, bool state) const;

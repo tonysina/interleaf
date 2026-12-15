@@ -34,12 +34,12 @@
 #include "AppVersion.h"
 #include "CrossPointSettings.h"
 #include "CrossPointState.h"
+#include "DashboardSleepScreen.h"
 #include "ImageFolderIndex.h"
 #include "RecentBooksStore.h"
 #include "SleepCoverAssets.h"
 #include "activities/reader/ReaderUtils.h"
 #include "components/UITheme.h"
-#include "components/themes/dashboard/DashboardTheme.h"
 #include "components/themes/minimal/MinimalTheme.h"
 #include "fontIds.h"
 #include "images/Logo120.h"
@@ -750,13 +750,16 @@ void SleepActivity::renderDefaultSleepScreen() const {
   const auto pageWidth = renderer.getScreenWidth();
   const auto pageHeight = renderer.getScreenHeight();
 
-  renderer.clearScreen();
-  renderer.drawImage(Logo120, (pageWidth - 120) / 2, (pageHeight - 120) / 2, 120, 120);
-  renderer.drawCenteredText(UI_10_FONT_ID, pageHeight / 2 + 70, tr(STR_CROSSINK), true, EpdFontFamily::BOLD);
-  renderer.drawCenteredText(SMALL_FONT_ID, pageHeight / 2 + 95, tr(STR_SLEEPING));
-
   // Make sleep screen dark unless light is selected in settings
   const bool lightSleepScreen = SETTINGS.sleepScreen == CrossPointSettings::SLEEP_SCREEN_MODE::LIGHT;
+  renderer.clearScreen();
+  renderer.drawImage(Logo120, (pageWidth - 120) / 2, (pageHeight - 120) / 2, 120, 120);
+  {
+    // Text inverted to white afterwards is not smeared: Text Darkness would fill the letters in.
+    const GfxRenderer::TextDarknessScope uiText(renderer, lightSleepScreen ? SETTINGS.uiTextDarkness : 0, true);
+    renderer.drawCenteredText(UI_10_FONT_ID, pageHeight / 2 + 70, tr(STR_CROSSINK), true, EpdFontFamily::BOLD);
+    renderer.drawCenteredText(SMALL_FONT_ID, pageHeight / 2 + 95, tr(STR_SLEEPING));
+  }
   if (!lightSleepScreen) {
     renderer.invertScreen();
   }
@@ -943,6 +946,9 @@ void SleepActivity::renderReadingStatsSleepScreen() const {
     progressPercent = RecentBookProgress::loadPercent(recentBookForPath(path));
   }
 
+  const bool invertsAfter = !sleepCoverFilterInvertsGeneratedScreen();
+  // Text inverted to white afterwards is not smeared: Text Darkness would fill the letters in.
+  const GfxRenderer::TextDarknessScope uiText(renderer, invertsAfter ? 0 : SETTINGS.uiTextDarkness, true);
   if (!halClock.isAvailable()) {
     const GlobalReadingStats deviceStats = GlobalReadingStats::load();
     const bool hasSyncedStats = GlobalReadingStats::hasSyncedStats();
@@ -953,7 +959,7 @@ void SleepActivity::renderReadingStatsSleepScreen() const {
   } else {
     renderPerBookStatsPage(renderer, nullptr, bookTitle, bookStats, progressPercent, false, 0, false, false);
   }
-  if (!sleepCoverFilterInvertsGeneratedScreen()) {
+  if (invertsAfter) {
     renderer.invertScreen();
   }
   renderer.displayBuffer(HalDisplay::HALF_REFRESH, TURN_OFF_SCREEN_AFTER_SLEEP_REFRESH);
@@ -1024,9 +1030,8 @@ void SleepActivity::renderDashboardSleepScreen() const {
   const GlobalReadingStats globalStats = GlobalReadingStats::load();
   const float progressPercent = RecentBookProgress::loadPercent(book);
   const std::string chapterTitle = loadChapterTitleForPath(path);
-  DashboardTheme theme;
-  theme.drawSleepScreen(renderer, book, &bookStats, &globalStats, progressPercent, chapterTitle.c_str(),
-                        sleepCoverFilterInvertsGeneratedScreen());
+  DashboardSleepScreen::draw(renderer, book, &bookStats, &globalStats, progressPercent, chapterTitle.c_str(),
+                             sleepCoverFilterInvertsGeneratedScreen());
   renderer.displayBuffer(HalDisplay::HALF_REFRESH, TURN_OFF_SCREEN_AFTER_SLEEP_REFRESH);
   monochromeFrame = true;
 }

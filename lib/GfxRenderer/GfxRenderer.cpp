@@ -1040,7 +1040,7 @@ __attribute__((always_inline)) static inline glyphBitmap::Target glyphTarget(
 void GfxRenderer::drawGlyphBitmap(const uint8_t* bitmap, const int width, const int height,
                                   const glyphBitmap::Frame& frame, const bool twoBit, const RenderMode mode,
                                   const bool state) const {
-  forEachTextInkOffset(mode, [&](const int dx, const int dy) {
+  forEachTextInkOffset(mode, state, [&](const int dx, const int dy) {
     const glyphBitmap::Frame shifted{frame.x + dx, frame.y + dy, frame.dxX, frame.dxY, frame.dyX, frame.dyY};
     // Apply the logical clip rectangle before rotating, in glyph-local pixels.
     glyphBitmap::Clip clip{0, 0, width, height};
@@ -1420,6 +1420,7 @@ void GfxRenderer::drawOrMeasureText(const int fontId, const int x, const int y, 
                                     const EpdFontFamily::Style style, const BidiUtils::BidiBaseDir baseDir,
                                     const int8_t characterSpacing, TextVerticalBounds* bounds, const char* display,
                                     LetterInk* letters) const {
+  const BoldTextScope boldText(*this, style & EpdFontFamily::BOLD);
   EpdGlyph decoded;
   // cannot draw a NULL / empty string
   if (text == nullptr || *text == '\0') {
@@ -3500,7 +3501,7 @@ int GfxRenderer::drawScaledCodepoint(int fontId, const uint32_t cp, const EpdFon
   }
   if (!bitmap) bitmap = getGlyphBitmap(resolved);
   if (!bitmap) return advance;
-  forEachTextInkOffset(renderMode, [&](const int dx, const int dy) {
+  forEachTextInkOffset(renderMode, pixelState, [&](const int dx, const int dy) {
     const glyphBitmap::Frame frame{paintX + dx, paintY + dy, 1, 0, 0, 1};
     glyphBitmap::Clip clip{0, 0, glyphBitmap::scaledExtent(srcW, paintScale),
                            glyphBitmap::scaledExtent(srcH, paintScale)};
@@ -3548,6 +3549,7 @@ int GfxRenderer::getTextHeight(const int fontId) const { return getFontAscenderS
 
 void GfxRenderer::drawTextRotated90CW(const int fontId, const int x, const int y, const char* text, const bool black,
                                       const EpdFontFamily::Style style) const {
+  const BoldTextScope boldText(*this, style & EpdFontFamily::BOLD);
   EpdGlyph decoded;
   // Cannot draw a NULL / empty string
   if (text == nullptr || *text == '\0') {

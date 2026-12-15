@@ -17,7 +17,7 @@
 #include "fontIds.h"
 
 namespace {
-constexpr int kCoverRadius = 18;
+constexpr int kCoverRadius = RoundedRaffMetrics::coverRadius;
 constexpr int kMenuRadius = 30;
 constexpr int kBottomRadius = 15;
 constexpr int kRowRadius = 20;
@@ -26,8 +26,8 @@ constexpr int kSelectableRowGap = 6;
 constexpr int kHomeMenuSidePadding = RoundedRaffMetrics::values.contentSidePadding;
 constexpr int kListSidePadding = 10;
 constexpr int kTabHorizontalInset = 2;
-constexpr int kTitleFontId = UI_12_FONT_ID;     // Requested main title size: 12px
-constexpr int kSubtitleFontId = SMALL_FONT_ID;  // Requested subtitle size: 8px
+constexpr int kTitleFontId = RoundedRaffMetrics::titleFontId;
+constexpr int kSubtitleFontId = RoundedRaffMetrics::subtitleFontId;
 
 void drawScrollBar(const GfxRenderer& renderer, Rect rect, int itemCount, int pageStartIndex, int pageItems) {
   if (itemCount <= 0 || pageItems <= 0 || itemCount <= pageItems) {
@@ -61,102 +61,13 @@ void RoundedRaffTheme::drawHeader(const GfxRenderer& renderer, Rect rect, const 
   BaseTheme::drawHeader(renderer, rect, title, subtitle, readerContext, showStatus, filenameTitle);
 }
 
-void RoundedRaffTheme::drawRecentBookCover(GfxRenderer& renderer, Rect rect, const std::vector<RecentBook>& recentBooks,
-                                           int selectorIndex, bool& coverRendered, bool& coverBufferStored,
-                                           bool& bufferRestored, const std::function<bool()>& storeCoverBuffer,
-                                           const BookReadingStats* stats, float progressPercent,
-                                           const GlobalReadingStats* globalStats,
-                                           const char* currentChapterTitle) const {
-  (void)stats;
-  (void)progressPercent;
-  (void)globalStats;
-  (void)currentChapterTitle;
-  (void)selectorIndex;
-  (void)bufferRestored;
-  const int tileWidth = rect.width - 2 * RoundedRaffMetrics::values.contentSidePadding;
-  const int tileHeight = rect.height;
-  const int tileY = rect.y;
-  const bool hasContinueReading = !recentBooks.empty();
-  if (coverWidth == 0) {
-    coverWidth = RoundedRaffMetrics::values.homeCoverHeight * 2 / 3;
-  }
-  const int imgY = tileY + (tileHeight - RoundedRaffMetrics::values.homeCoverHeight) / 2;
-  const int tileX = rect.x + RoundedRaffMetrics::values.contentSidePadding;
-  // Draw book card regardless, fill with message based on `hasContinueReading`
-  // Draw cover image as background if available (inside the box)
-  // Only load from SD on first render, then use stored buffer
-  if (hasContinueReading) {
-    RecentBook book = recentBooks[0];
-    if (!coverRendered) {
-      std::string coverPath = book.coverBmpPath;
-      bool hasCover = true;
-      if (coverPath.empty()) {
-        hasCover = false;
-      } else {
-        const std::string coverBmpPath =
-            UITheme::getCoverThumbPath(coverPath, RoundedRaffMetrics::values.homeCoverHeight);
-
-        // First time: load cover from SD and render
-        HalFile file;
-        if (Storage.openFileForRead("HOME", coverBmpPath, file)) {
-          Bitmap bitmap(file);
-          if (bitmap.parseHeaders() == BmpReaderError::Ok) {
-            coverWidth = bitmap.getWidth();
-            renderer.drawBitmap(bitmap, tileX + (tileWidth - coverWidth) / 2, imgY, coverWidth,
-                                RoundedRaffMetrics::values.homeCoverHeight);
-            renderer.maskRoundedRectOutsideCorners(tileX + (tileWidth - coverWidth) / 2, imgY, coverWidth,
-                                                   RoundedRaffMetrics::values.homeCoverHeight, kCoverRadius,
-                                                   Color::LightGray);
-          } else {
-            hasCover = false;
-          }
-          file.close();
-        }
-      }
-
-      // Draw either way
-      renderer.drawRoundedRect(tileX + (tileWidth - coverWidth) / 2, imgY, coverWidth,
-                               RoundedRaffMetrics::values.homeCoverHeight, 1, kCoverRadius, true);
-
-      if (!hasCover) {
-        // Render empty cover
-        renderer.fillRect(tileX + (tileWidth - coverWidth) / 2, imgY + (RoundedRaffMetrics::values.homeCoverHeight / 3),
-                          coverWidth, 2 * RoundedRaffMetrics::values.homeCoverHeight / 3, true);
-        drawLucideIcon(renderer, icon_book_open_32, tileX + (tileWidth - coverWidth) / 2 + 24, imgY + 24);
-        renderer.maskRoundedRectOutsideCorners(tileX + (tileWidth - coverWidth) / 2, imgY, coverWidth,
-                                               RoundedRaffMetrics::values.homeCoverHeight, kCoverRadius,
-                                               Color::LightGray);
-      }
-
-      coverBufferStored = storeCoverBuffer();
-      coverRendered = coverBufferStored;  // Only consider it rendered if we successfully stored the buffer
-    }
-
-    renderer.fillRoundedRect(tileX, tileY, tileWidth, imgY - tileY, kRowRadius, true, true, false, false,
-                             Color::LightGray);
-    renderer.fillRectDither(tileX, imgY, (tileWidth - coverWidth) / 2, RoundedRaffMetrics::values.homeCoverHeight,
-                            Color::LightGray);
-    renderer.fillRectDither(tileX + (tileWidth + coverWidth) / 2, imgY, (tileWidth - coverWidth) / 2,
-                            RoundedRaffMetrics::values.homeCoverHeight, Color::LightGray);
-    renderer.fillRoundedRect(tileX, imgY + RoundedRaffMetrics::values.homeCoverHeight, tileWidth,
-                             tileHeight - (imgY - tileY + RoundedRaffMetrics::values.homeCoverHeight), kRowRadius,
-                             false, false, true, true, Color::LightGray);
-  } else {
-    renderer.fillRoundedRect(tileX, tileY, tileWidth, tileHeight, kRowRadius, Color::LightGray);
-    const int titleFontId = uiScaleSpec().bodyFontId;
-    renderer.drawCenteredText(titleFontId, rect.y + rect.height / 2 - renderer.getLineHeight(titleFontId) / 2,
-                              tr(STR_NO_OPEN_BOOK));
-  }
-}
-
 int RoundedRaffTheme::getMenuRowHeight(const GfxRenderer& renderer) const {
   return renderer.getLineHeight(uiScaledFontId(kTitleFontId)) + 15;
 }
 
-void RoundedRaffTheme::drawButtonMenu(GfxRenderer& renderer, Rect rect, int buttonCount, int selectedIndex,
-                                      const std::function<const char*(int index)>& buttonLabel,
-                                      const std::function<UIIcon(int index)>& rowIcon) const {
-  (void)rowIcon;
+void RoundedRaffTheme::drawHomeMenuRows(const GfxRenderer& renderer, Rect rect, int buttonCount, int selectedIndex,
+                                        const std::function<const char*(int index)>& buttonLabel,
+                                        bool regularUnselected) const {
   const int sidePadding = kHomeMenuSidePadding;
   const int rowX = rect.x + sidePadding;
   const int menuFontId = uiScaledFontId(kTitleFontId);
@@ -175,21 +86,17 @@ void RoundedRaffTheme::drawButtonMenu(GfxRenderer& renderer, Rect rect, int butt
     const char* label = buttonLabel != nullptr ? buttonLabel(i) : "";
     if (!label) label = "";
     const int rowY = menuTop + (i - pageStartIndex) * rowStep;
-    constexpr int kRowPaddingX = 30;  // 20px L/R
+    constexpr int kRowPaddingX = 2 * kInteractiveInsetX;
     const int maxLabelWidth = std::max(0, menuMaxWidth - kRowPaddingX);
-    const std::string truncatedLabel = renderer.truncatedText(menuFontId, label, maxLabelWidth, EpdFontFamily::BOLD);
-    const int rowWidth = std::min(
-        menuMaxWidth, renderer.getTextWidth(menuFontId, truncatedLabel.c_str(), EpdFontFamily::BOLD) + kRowPaddingX);
     const bool isSelected = selectedIndex == i;
-    const Rect rowRect{rowX, rowY, menuMaxWidth, rowHeight};
+    const auto weight = isSelected || !regularUnselected ? EpdFontFamily::BOLD : EpdFontFamily::REGULAR;
+    const std::string truncatedLabel = renderer.truncatedText(menuFontId, label, maxLabelWidth, weight);
+    const int rowWidth =
+        std::min(menuMaxWidth, renderer.getTextWidth(menuFontId, truncatedLabel.c_str(), weight) + kRowPaddingX);
     renderer.fillRoundedRect(rowX, rowY, rowWidth, rowHeight, kMenuRadius, isSelected ? Color::Black : Color::White);
     const int textY = rowY + (rowHeight - textLineHeight) / 2;
     const int textX = rowX + kInteractiveInsetX;
-    if (selectedIndex == i) {
-      renderer.drawText(menuFontId, textX, textY, truncatedLabel.c_str(), false, EpdFontFamily::BOLD);
-    } else {
-      renderer.drawText(menuFontId, textX, textY, truncatedLabel.c_str(), true, EpdFontFamily::BOLD);
-    }
+    renderer.drawText(menuFontId, textX, textY, truncatedLabel.c_str(), !isSelected, weight);
   }
 
   drawScrollBar(renderer, rect, buttonCount, pageStartIndex, pageItems);
@@ -351,7 +258,13 @@ void RoundedRaffTheme::drawList(const GfxRenderer& renderer, Rect rect, int item
 }
 
 void RoundedRaffTheme::drawButtonHints(GfxRenderer& renderer, const char* btn1, const char* btn2, const char* btn3,
-                                       const char* btn4, const bool allowInvertedText) const {
+                                       const char* btn4, const bool allowInvertedText, const bool overPage) const {
+  drawHintBar(renderer, btn1, btn2, btn3, btn4, allowInvertedText, -1, overPage);
+}
+
+void RoundedRaffTheme::drawHintBar(GfxRenderer& renderer, const char* btn1, const char* btn2, const char* btn3,
+                                   const char* btn4, const bool allowInvertedText, const int selectedIndex,
+                                   const bool overPage) const {
   const GfxRenderer::Orientation origOrientation = renderer.getOrientation();
   const bool invertText = allowInvertedText && origOrientation == GfxRenderer::Orientation::PortraitInverted;
   renderer.setOrientation(GfxRenderer::Orientation::Portrait);
@@ -374,10 +287,7 @@ void RoundedRaffTheme::drawButtonHints(GfxRenderer& renderer, const char* btn1, 
   UITheme::HintBoxes boxes;
   UITheme::layoutHintBoxes(renderer, guideFontId, labels, slotX, slotWidth, 8, boxes);
 
-  // A lone hint can overlay a reader page. Menus and popups replace the whole hint strip.
-  if (std::count_if(std::begin(labels), std::end(labels), [](const char* label) { return label != nullptr; }) > 1) {
-    renderer.fillRect(0, outlineY, pageWidth, hintHeight, false);
-  }
+  if (!overPage) renderer.fillRect(0, outlineY, pageWidth, hintHeight, false);
 
   for (const int first : {0, 2}) {
     const int second = first + 1;
@@ -386,6 +296,11 @@ void RoundedRaffTheme::drawButtonHints(GfxRenderer& renderer, const char* btn1, 
     const int last = labels[second] == nullptr ? first : second;
     const int width = boxes.x[last] + boxes.width[last] - x;
     renderer.fillRect(x, outlineY, width, hintHeight, false);
+    for (const int i : {first, second}) {
+      if (i == selectedIndex && labels[i] != nullptr && labels[i][0] != '\0') {
+        renderer.fillRoundedRect(boxes.x[i], outlineY, boxes.width[i], hintHeight, kBottomRadius, Color::LightGray);
+      }
+    }
     renderer.drawRoundedRect(x, outlineY, width, hintHeight, 2, kBottomRadius, true);
   }
 

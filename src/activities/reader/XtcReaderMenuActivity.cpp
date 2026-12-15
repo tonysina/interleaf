@@ -144,7 +144,7 @@ void XtcReaderMenuActivity::buildListScreen(UiApp::ScreenType& screen) {
   visibleRows = std::max(1, static_cast<int>(configureUiList(props, screen.theme(), screen.body())));
   topIndex = scrollListBy(topIndex, 0, visibleRows, static_cast<int>(items.size()));
   props.topIndex = topIndex;
-  screen.list(props);
+  drawUiList(screen, props);
 }
 
 void XtcReaderMenuActivity::refreshListItems() {

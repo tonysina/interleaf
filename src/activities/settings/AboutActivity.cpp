@@ -333,7 +333,7 @@ void AboutActivity::aboutScreen(UiApp::ScreenType& screen, void* user) {
       std::max<int>(1, configureUiList(props, screen.theme(), screen.body(), UiListRowType::WithSubtitle));
   self.topIndex = scrollListBy(self.topIndex, 0, self.visibleRows, RowCount);
   props.topIndex = self.topIndex;
-  screen.list(props);
+  drawUiList(screen, props);
 }
 
 void AboutActivity::render(RenderLock&&) {

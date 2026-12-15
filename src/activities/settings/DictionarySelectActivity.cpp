@@ -333,7 +333,7 @@ void DictionarySelectActivity::buildListScreen(UiApp::ScreenType& screen) {
                                     : scrollListBy(topIndex, 0, visibleRows, totalItems);
   initialViewportPending = false;
   props.topIndex = static_cast<uint16_t>(topIndex);
-  screen.list(props);
+  drawUiList(screen, props);
 }
 
 void DictionarySelectActivity::render(RenderLock&&) {

@@ -1263,9 +1263,6 @@ namespace {
 std::string getFileName(std::string filename) {
   if (filename.back() == '/') {
     filename.pop_back();
-    if (!UITheme::getInstance().getTheme().showsFileIcons()) {
-      filename = "[" + filename + "]";
-    }
   } else {
     const auto pos = filename.rfind('.');
     if (pos != std::string::npos) filename.resize(pos);
@@ -1428,7 +1425,7 @@ void FileBrowserActivity::buildListScreen(UiApp::ScreenType& screen) {
   props.partialTrailingRow = false;
   {
     FilenameUiFontScope fonts(uiTarget, renderer);
-    screen.list(props);
+    drawUiList(screen, props);
   }
   if (usesVirtualList) topIndex = listNav.top;
   // The nav path knows how many rows the layout actually fits; the local

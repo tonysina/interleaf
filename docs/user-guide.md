@@ -113,7 +113,7 @@ Upon turning the device on for the first time, you will be placed on the **[Home
 
 ### 3.1 Home Screen
 
-The Home screen is the main menu. It shows the book you are reading and these entries: **[Browse Files](#33-browse-files-screen)**, **[Library](#34-library-screen)**, **OPDS Browser** (once you have added an OPDS server), **Reading Stats** and **Bookmarks**/**Clippings** (when there is something to show), **[File Transfer](#35-file-transfer-screen)**, and **[Settings](#36-settings)**. The layout depends on your **UI Theme**. To start reading, see **[Reading Mode](#4-reading-mode)**.
+The Home screen is the main menu. It shows the book you are reading and these entries: **[Browse Files](#33-browse-files-screen)**, **[Library](#34-library-screen)**, **OPDS Browser** (once you have added an OPDS server), **Reading Stats** and **Bookmarks**/**Clippings** (when there is something to show), **[File Transfer](#35-file-transfer-screen)**, and **[Settings](#36-settings)**. The layout depends on the **Home Screen** setting. To start reading, see **[Reading Mode](#4-reading-mode)**.
 
 ### 3.2 Reading Mode
 
@@ -221,18 +221,13 @@ device model and build.
 
 - **Dark Mode**: Show the screen with inverted colors (light text on a dark background).
 
-- **UI Theme**: Set the look of the Home screen and menus (the default is "Lyra"):
-  - "Classic" - The original CrossInk theme (button devices only)
-  - "Minimal" - A minimal theme with a large book cover
-  - "Dashboard" - A dashboard-style home layout
-  - "Lyra" - A theme with simple icons featuring your current book
-  - "Lyra Extended" - Lyra, but displays 3 books instead of 1 on the **[Home Screen](#31-home-screen)**
-  - "Lyra Carousel" - A carousel-based Lyra home layout
-  - "RoundedRaff" - A rounded theme with additional visual styling (button devices only)
+- **Home Screen**: Set the layout of the **[Home Screen](#31-home-screen)** (the default is "Carousel"). Every other screen looks the same with both:
+  - "Carousel" - Your recent books side by side; Left/Right switch books and Down goes to the icon row
+  - "Minimal" - One large book cover, with the menu on the front buttons
 
-  Themes that show reading stats hide those stats while **Track Reading Stats** is off.
+  The Home screen hides reading stats while **Track Reading Stats** is off. The older themes (Classic, Lyra, Lyra Extended, RoundedRaff, Dashboard and Cover Grid) are gone: a saved Dashboard comes up as Minimal, and the others as Carousel.
 
-- **Swap Library/File Browser** (Minimal and Dashboard themes): Swaps the places of **Library** and **Browse Files** in these themes.
+- **Swap Library/File Browser** (Minimal Home screen): Swaps the places of **Library** and **Browse Files** on the Minimal Home screen.
 
 - **UI Scale**: **Small** or **Large** menus and text.
 
@@ -358,7 +353,7 @@ The X3 has settings for the front, side, and power buttons, menu navigation, and
 
 - **Files & Cache**: **Show Hidden Files**, **Hide File Extension**, **File Browser Display** (1 or 2 lines per file), **Clear Finished Books from History**, **Move Finished Books to Read Folder**, and **Clear Reading Cache** (frees space and fixes books that look wrong; your progress and bookmarks are kept).
 
-- **Reading Stats**: Turn device-wide stats tracking on or off with **Track Reading Stats**. When tracking is on, you also get **Idle Time Threshold** and **All-time Stats** (**Automatic Backups** on devices with a clock, **Backup Now**, and **Reset All-time Stats**). Turning tracking off pauses new per-book and all-time stats but keeps the history and Time Left pace estimates already saved on the device. Stats entries and recorded-stat displays in menus and themes are hidden while tracking is off; the Dashboard can still show a saved Time Left estimate. Turn tracking back on to see the saved history and resume recording. Time and pages from the off period are not added later. See [Reader Features](./reader-features.md#turn-tracking-on-or-off) for per-book controls.
+- **Reading Stats**: Turn device-wide stats tracking on or off with **Track Reading Stats**. When tracking is on, you also get **Idle Time Threshold** and **All-time Stats** (**Automatic Backups** on devices with a clock, **Backup Now**, and **Reset All-time Stats**). Turning tracking off pauses new per-book and all-time stats but keeps the history and Time Left pace estimates already saved on the device. Stats entries and recorded-stat displays in menus and themes are hidden while tracking is off; the Dashboard sleep screen can still show a saved Time Left estimate. Turn tracking back on to see the saved history and resume recording. Time and pages from the off period are not added later. See [Reader Features](./reader-features.md#turn-tracking-on-or-off) for per-book controls.
 
 - **WiFi Networks**: Save the Wi-Fi networks the device uses for file transfers and sync.
 
@@ -507,7 +502,7 @@ The sleep screen is what the display shows while the device sleeps. To change it
 | **Reading Stats**  | Recent reading stats. Falls back to **Minimal** while tracking is off for the device or recent book. Hidden while **Track Reading Stats** is off.      |
 | **Minimal**        | A compact sleep screen based on the Minimal home layout.                                                                                               |
 | **Minimal Stats**  | A compact sleep screen with recent reading stats, on supported devices; falls back to **Minimal** while tracking is off for the device or recent book. |
-| **Dashboard**      | A dashboard-style sleep screen based on the Dashboard theme.                                                                                           |
+| **Dashboard**      | A dashboard-style sleep screen: the cover, book stats, title and reading footer.                                                                     |
 | **Quick Resume**   | Keeps whatever was on the screen (a page or a menu) visible while the device sleeps.                                                                   |
 
 The same screen also has **Quick Resume on Timeout**. When it is on, the device uses **Quick Resume** whenever it falls asleep from inactivity (see **Time to Sleep** in [Settings > System > Device](#364-system)), whatever mode you chose above. Pressing Power to sleep still uses your chosen mode.

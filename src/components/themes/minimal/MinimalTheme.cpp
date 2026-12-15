@@ -3,7 +3,6 @@
 #include <Arduino.h>
 #include <Bitmap.h>
 #include <Epub.h>
-#include <FreeInkUIGfxRenderer.h>
 #include <FsHelpers.h>
 #include <GfxRenderer.h>
 #include <HalGPIO.h>
@@ -25,7 +24,6 @@
 #include "activities/reader/ReadingStatsUtils.h"
 #include "components/UIScale.h"
 #include "components/UITheme.h"
-#include "components/UIThemeTokens.h"
 #include "components/UiAppHelpers.h"
 #include "components/icons/afternoon.h"
 #include "components/icons/book24.h"
@@ -56,18 +54,7 @@ constexpr MinimalQuote kQuotes[] = {
 
 constexpr int kCoverCornerRadius = 8;
 constexpr int kProgressBarHeight = 6;
-constexpr int kButtonCornerRadius = 6;
-constexpr int kFileBrowserIconSize = 24;
-constexpr int kFileBrowserRowVerticalPadding = 6;
-constexpr int kFileBrowserTextGap = 8;
-constexpr int kFileBrowserValueMaxWidth = 76;
 constexpr int kMenuPanelWidth = 384;
-constexpr int kMenuRowHeight = 64;
-constexpr int kMenuPanelTop = 210;
-constexpr int kMenuPanelRadius = 3;
-constexpr int kMenuSelectionTriangleWidth = 14;
-constexpr int kMenuSelectionTriangleHeight = 20;
-constexpr int kMenuSelectionTriangleInset = 30;
 constexpr int kProgressBlockGap = 8;
 constexpr int kProgressBarGap = 4;
 constexpr int kProgressLabelGap = 5;
@@ -255,22 +242,24 @@ int centeredRowY(const int rowY, const int rowHeight, const int contentHeight) {
 }
 
 void drawProgressBlock(const GfxRenderer& renderer, const Rect& coverRect, const BookReadingStats* stats,
-                       float progressPercent, const bool inverted) {
+                       float progressPercent, const bool inverted, const bool home = false) {
   if ((stats == nullptr || stats->totalReadingSeconds == 0) && progressPercent < 0.0f) {
     return;
   }
 
   const int barW = coverRect.width;
   const int barX = coverRect.x;
+  const int fontId = home ? uiScaledFontId(RoundedRaffMetrics::subtitleFontId) : UI_10_FONT_ID;
+  const int barHeight = home ? RoundedRaffMetrics::values.popupProgressBarHeight : kProgressBarHeight;
   const int durationY = coverRect.y + coverRect.height + kProgressBlockGap;
-  const int barY = durationY + renderer.getLineHeight(UI_10_FONT_ID) + kProgressBarGap;
+  const int barY = durationY + renderer.getLineHeight(fontId) + kProgressBarGap;
   const bool textBlack = !inverted;
 
   if (stats != nullptr && stats->totalReadingSeconds > 0) {
     char duration[32];
     BookReadingStats::formatDuration(stats->totalReadingSeconds, duration, sizeof(duration));
-    const auto visible = renderer.truncatedText(UI_10_FONT_ID, duration, barW);
-    renderer.drawText(UI_10_FONT_ID, barX, durationY, visible.c_str(), textBlack);
+    const auto visible = renderer.truncatedText(fontId, duration, barW);
+    renderer.drawText(fontId, barX, durationY, visible.c_str(), textBlack);
   }
 
   if (progressPercent < 0.0f) {
@@ -280,25 +269,25 @@ void drawProgressBlock(const GfxRenderer& renderer, const Rect& coverRect, const
   const int progress = std::clamp(static_cast<int>(progressPercent + 0.5f), 0, 100);
   const int fillW = (barW * progress) / 100;
   if (inverted) {
-    renderer.drawRect(barX, barY, barW, kProgressBarHeight, false);
+    renderer.drawRect(barX, barY, barW, barHeight, false);
     if (fillW > 0) {
-      renderer.fillRect(barX, barY, fillW, kProgressBarHeight, false);
+      renderer.fillRect(barX, barY, fillW, barHeight, false);
     }
   } else {
-    renderer.fillRectDither(barX, barY, barW, kProgressBarHeight, Color::LightGray);
+    renderer.fillRectDither(barX, barY, barW, barHeight, Color::LightGray);
     if (fillW > 0) {
-      renderer.fillRectDither(barX, barY, fillW, kProgressBarHeight, Color::DarkGray);
+      renderer.fillRectDither(barX, barY, fillW, barHeight, home ? Color::Black : Color::DarkGray);
     }
   }
 
   char progressLabel[12];
   snprintf(progressLabel, sizeof(progressLabel), "%d%%", progress);
-  const int labelW = renderer.getTextWidth(UI_10_FONT_ID, progressLabel);
-  renderer.drawText(UI_10_FONT_ID, barX + barW - labelW, barY + kProgressBarHeight + kProgressLabelGap, progressLabel,
-                    textBlack);
+  const int labelW = renderer.getTextWidth(fontId, progressLabel);
+  renderer.drawText(fontId, barX + barW - labelW, barY + barHeight + kProgressLabelGap, progressLabel, textBlack);
 }
 
-void drawMissingBookCover(const GfxRenderer& renderer, const Rect& coverRect, const RecentBook& book) {
+void drawMissingBookCover(const GfxRenderer& renderer, const Rect& coverRect, const RecentBook& book, const bool home,
+                          const int radius) {
   constexpr int commonBookCoverHeightRatio = 3;
   constexpr int commonBookCoverWidthRatio = 2;
   const int placeholderHeight =
@@ -306,10 +295,10 @@ void drawMissingBookCover(const GfxRenderer& renderer, const Rect& coverRect, co
   const Rect placeholderRect{coverRect.x, coverRect.y + (coverRect.height - placeholderHeight) / 2, coverRect.width,
                              placeholderHeight};
 
-  renderer.fillRoundedRect(placeholderRect.x, placeholderRect.y, placeholderRect.width, placeholderRect.height,
-                           kCoverCornerRadius, Color::White);
+  renderer.fillRoundedRect(placeholderRect.x, placeholderRect.y, placeholderRect.width, placeholderRect.height, radius,
+                           Color::White);
   renderer.drawRoundedRect(placeholderRect.x, placeholderRect.y, placeholderRect.width, placeholderRect.height, 1,
-                           kCoverCornerRadius, true);
+                           radius, true);
 
   const int dividerY = placeholderRect.y + placeholderRect.height / 3;
   renderer.drawLine(placeholderRect.x, dividerY, placeholderRect.x + placeholderRect.width - 1, dividerY, true);
@@ -323,8 +312,11 @@ void drawMissingBookCover(const GfxRenderer& renderer, const Rect& coverRect, co
   constexpr int titleAuthorGap = 28;
   const int textW = placeholderRect.width - textPadding * 2;
   const std::string& titleText = book.title.empty() ? book.path : book.title;
-  const int titleFontId = renderer.filenameFontId(uiScaleSpec().bodyFontId);
-  const int authorFontId = renderer.filenameFontId(uiScaleSpec().hintFontId);
+  const int titleFontId =
+      renderer.filenameFontId(home ? uiScaledFontId(RoundedRaffMetrics::titleFontId) : uiScaleSpec().bodyFontId);
+  const int authorFontId =
+      renderer.filenameFontId(home ? uiScaledFontId(RoundedRaffMetrics::subtitleFontId) : uiScaleSpec().hintFontId);
+  const auto titleWeight = home ? EpdFontFamily::BOLD : EpdFontFamily::REGULAR;
   const int titleLineHeight = renderer.getLineHeight(titleFontId);
   const int authorLineHeight = renderer.getLineHeight(authorFontId);
   const bool hasAuthor = !book.author.empty();
@@ -335,7 +327,7 @@ void drawMissingBookCover(const GfxRenderer& renderer, const Rect& coverRect, co
   const int authorGap = authorLines.empty() ? 0 : titleAuthorGap;
   const int availableTitleHeight = lowerAreaHeight - textVerticalPadding * 2 - authorBlockHeight - authorGap;
   const int maxTitleLines = std::clamp(availableTitleHeight / titleLineHeight, 1, 4);
-  auto titleLines = renderer.wrappedText(titleFontId, titleText.c_str(), textW, maxTitleLines);
+  auto titleLines = renderer.wrappedText(titleFontId, titleText.c_str(), textW, maxTitleLines, titleWeight);
 
   const int titleBlockHeight = titleLineHeight * static_cast<int>(titleLines.size());
   const int totalTextHeight = titleBlockHeight + authorBlockHeight + authorGap;
@@ -343,8 +335,9 @@ void drawMissingBookCover(const GfxRenderer& renderer, const Rect& coverRect, co
 
   for (const auto& line : titleLines) {
     if (textY + titleLineHeight > placeholderRect.y + placeholderRect.height) break;
-    const int lineW = renderer.getTextWidth(titleFontId, line.c_str());
-    renderer.drawText(titleFontId, placeholderRect.x + (placeholderRect.width - lineW) / 2, textY, line.c_str());
+    const int lineW = renderer.getTextWidth(titleFontId, line.c_str(), titleWeight);
+    renderer.drawText(titleFontId, placeholderRect.x + (placeholderRect.width - lineW) / 2, textY, line.c_str(), true,
+                      titleWeight);
     textY += titleLineHeight;
   }
 
@@ -360,7 +353,8 @@ void drawMissingBookCover(const GfxRenderer& renderer, const Rect& coverRect, co
 }
 
 void drawBookCover(const GfxRenderer& renderer, const Rect& coverRect, const RecentBook& book,
-                   const Color backgroundColor) {
+                   const Color backgroundColor, const bool home = false) {
+  const int radius = home ? RoundedRaffMetrics::coverRadius : kCoverCornerRadius;
   bool hasCover = false;
   if (!book.coverBmpPath.empty()) {
     const Rect imageRect = coverImageRectForFrame(coverRect);
@@ -371,15 +365,14 @@ void drawBookCover(const GfxRenderer& renderer, const Rect& coverRect, const Rec
         Bitmap bitmap(file);
         if (bitmap.parseHeaders() == BmpReaderError::Ok) {
           const Rect bitmapRect = fittedBitmapRect(bitmap, imageRect);
-          renderer.fillRoundedRect(coverRect.x, coverRect.y, coverRect.width, coverRect.height, kCoverCornerRadius,
+          renderer.fillRoundedRect(coverRect.x, coverRect.y, coverRect.width, coverRect.height, radius,
                                    backgroundColor);
-          renderer.fillRoundedRect(bitmapRect.x, bitmapRect.y, bitmapRect.width, bitmapRect.height, kCoverCornerRadius,
+          renderer.fillRoundedRect(bitmapRect.x, bitmapRect.y, bitmapRect.width, bitmapRect.height, radius,
                                    Color::White);
           renderer.drawBitmap(bitmap, bitmapRect.x, bitmapRect.y, bitmapRect.width, bitmapRect.height);
           renderer.maskRoundedRectOutsideCorners(bitmapRect.x, bitmapRect.y, bitmapRect.width, bitmapRect.height,
-                                                 kCoverCornerRadius, backgroundColor);
-          renderer.drawRoundedRect(bitmapRect.x, bitmapRect.y, bitmapRect.width, bitmapRect.height, 1,
-                                   kCoverCornerRadius, true);
+                                                 radius, backgroundColor);
+          renderer.drawRoundedRect(bitmapRect.x, bitmapRect.y, bitmapRect.width, bitmapRect.height, 1, radius, true);
           hasCover = true;
         }
         file.close();
@@ -388,260 +381,19 @@ void drawBookCover(const GfxRenderer& renderer, const Rect& coverRect, const Rec
   }
 
   if (!hasCover) {
-    drawMissingBookCover(renderer, coverRect, book);
+    drawMissingBookCover(renderer, coverRect, book, home, radius);
   }
 }
 }  // namespace
 
-void MinimalTheme::drawHeader(const GfxRenderer& renderer, Rect rect, const char* title, const char* subtitle,
-                              const bool readerContext, const bool showStatus, const bool filenameTitle) const {
-  (void)subtitle;
-  (void)readerContext;
-
-  renderer.fillRect(0, rect.y, renderer.getScreenWidth(), rect.height, false);
-
-  if (title) {
-    const int scaledFontId = uiScaleSpec().bodyFontId;
-    const int titleFontId = filenameTitle ? renderer.filenameFontId(scaledFontId) : scaledFontId;
-    constexpr int titleInsetX = 12;
-    const int titleRight = rect.x + rect.width - 12;
-    const int maxTitleWidth = titleRight - rect.x - titleInsetX - MinimalMetrics::values.contentSidePadding;
-    auto truncatedTitle = renderer.truncatedText(titleFontId, title, maxTitleWidth, EpdFontFamily::BOLD);
-    const int titleY = rect.y + rect.height - renderer.getLineHeight(titleFontId) - 5;
-    renderer.drawText(titleFontId, rect.x + titleInsetX, titleY, truncatedTitle.c_str(), true, EpdFontFamily::BOLD);
-    renderer.drawLine(0, rect.y + rect.height - 3, renderer.getScreenWidth() - 1, rect.y + rect.height - 3, 3, true);
-  }
-
-  if (showStatus) {
-    drawDisplayStatusBar(renderer, rect.y);
-  }
-}
-
-int MinimalTheme::compactFileBrowserRowHeightFor(const GfxRenderer& renderer) {
-  const int textHeight = renderer.getLineHeight(UI_10_FONT_ID) * 2 + kFileBrowserRowVerticalPadding;
-  return std::max(kFileBrowserIconSize + kFileBrowserRowVerticalPadding, textHeight);
-}
-
-int MinimalTheme::compactFileBrowserRowHeight(const GfxRenderer& renderer) const {
-  return compactFileBrowserRowHeightFor(renderer);
-}
-
-void MinimalTheme::drawList(const GfxRenderer& renderer, Rect rect, int itemCount, int selectedIndex,
-                            const std::function<std::string(int index)>& rowTitle,
-                            const std::function<std::string(int index)>& rowSubtitle,
-                            const std::function<UIIcon(int index)>& rowIcon,
-                            const std::function<std::string(int index)>& rowValue, bool highlightValue,
-                            const std::function<bool(int index)>& rowDimmed,
-                            const std::function<bool(int index)>& isHeader, const int rowHeightScale,
-                            const bool showSelection) const {
-  const bool compactFileRows = rowSubtitle != nullptr && rowIcon != nullptr && rowValue != nullptr;
-  if (!compactFileRows) {
-    LyraTheme::drawList(renderer, rect, itemCount, selectedIndex, rowTitle, rowSubtitle, rowIcon, rowValue,
-                        highlightValue, rowDimmed, isHeader, rowHeightScale, showSelection);
-    return;
-  }
-
-  drawCompactFileBrowserList(renderer, rect, itemCount, selectedIndex, rowTitle, rowSubtitle, rowIcon, rowValue,
-                             rowDimmed, showSelection);
-}
-
-void MinimalTheme::drawCompactFileBrowserList(const GfxRenderer& renderer, Rect rect, int itemCount, int selectedIndex,
-                                              const std::function<std::string(int index)>& rowTitle,
-                                              const std::function<std::string(int index)>& rowSubtitle,
-                                              const std::function<UIIcon(int index)>& rowIcon,
-                                              const std::function<std::string(int index)>& rowValue,
-                                              const std::function<bool(int index)>& rowDimmed, const bool showSelection,
-                                              const bool uniformRowHeight, const bool allowTwoLineTitles) {
-  if (itemCount <= 0) return;
-
-  const int fileRowHeight = compactFileBrowserRowHeightFor(renderer);
-  const int lineHeight = renderer.getLineHeight(UI_10_FONT_ID);
-  const int folderRowHeight = MinimalMetrics::values.listRowHeight;
-  const auto isFolderRow = [&](int index) { return rowSubtitle(index) == "folder"; };
-  const auto rowHeightFor = [&](int index) {
-    return !uniformRowHeight && isFolderRow(index) ? folderRowHeight : fileRowHeight;
-  };
-  const auto pageEndFor = [&](int startIndex) {
-    int usedHeight = 0;
-    int endIndex = startIndex;
-    while (endIndex < itemCount) {
-      const int nextRowHeight = rowHeightFor(endIndex);
-      if (endIndex > startIndex && usedHeight + nextRowHeight > rect.height) break;
-      usedHeight += nextRowHeight;
-      endIndex++;
-    }
-    return std::max(startIndex + 1, endIndex);
-  };
-
-  int pageStartIndex = 0;
-  int pageEndIndex = pageEndFor(pageStartIndex);
-  while (selectedIndex >= pageEndIndex && pageEndIndex < itemCount) {
-    pageStartIndex = pageEndIndex;
-    pageEndIndex = pageEndFor(pageStartIndex);
-  }
-
-  int totalPages = 0;
-  int currentPage = 0;
-  for (int pageStart = 0; pageStart < itemCount;) {
-    if (pageStart == pageStartIndex) currentPage = totalPages;
-    totalPages++;
-    const int nextPageStart = pageEndFor(pageStart);
-    if (nextPageStart <= pageStart) break;
-    pageStart = nextPageStart;
-  }
-
-  const int contentWidth =
-      rect.width -
-      (totalPages > 1 ? (MinimalMetrics::values.scrollBarWidth + MinimalMetrics::values.scrollBarRightOffset) : 1);
-
-  if (totalPages > 1) {
-    const int scrollAreaHeight = rect.height;
-    const int scrollBarHeight = std::max(MinimalMetrics::values.scrollBarWidth, scrollAreaHeight / totalPages);
-    const int scrollBarY = rect.y + ((scrollAreaHeight - scrollBarHeight) * currentPage) / (totalPages - 1);
-    const int scrollBarX = rect.x + rect.width - MinimalMetrics::values.scrollBarRightOffset;
-    renderer.drawLine(scrollBarX, rect.y, scrollBarX, rect.y + scrollAreaHeight, true);
-    renderer.fillRect(scrollBarX - MinimalMetrics::values.scrollBarWidth, scrollBarY,
-                      MinimalMetrics::values.scrollBarWidth, scrollBarHeight, true);
-  }
-
-  if (showSelection && selectedIndex >= 0) {
-    int selectedY = rect.y;
-    for (int i = pageStartIndex; i < selectedIndex; i++) {
-      selectedY += rowHeightFor(i);
-    }
-    const int selectedRowHeight = rowHeightFor(selectedIndex);
-    renderer.fillRoundedRect(rect.x + MinimalMetrics::values.contentSidePadding, selectedY,
-                             contentWidth - MinimalMetrics::values.contentSidePadding * 2, selectedRowHeight, 6,
-                             Color::LightGray);
-  }
-
-  const int iconX = rect.x + MinimalMetrics::values.contentSidePadding + kFileBrowserTextGap;
-  const int textX = iconX + kFileBrowserIconSize + kFileBrowserTextGap;
-
-  int itemY = rect.y;
-  for (int i = pageStartIndex; i < itemCount && i < pageEndIndex; i++) {
-    const int rowHeight = rowHeightFor(i);
-    const bool folderRow = isFolderRow(i);
-    const bool selectedRow = showSelection && i == selectedIndex;
-
-    std::string valueText = rowValue(i);
-    if (!valueText.empty()) {
-      valueText = renderer.truncatedText(UI_10_FONT_ID, valueText.c_str(), kFileBrowserValueMaxWidth);
-    }
-    const int valueWidth = valueText.empty() ? 0 : renderer.getTextWidth(UI_10_FONT_ID, valueText.c_str());
-    const int valueGap = valueText.empty() ? 0 : kFileBrowserTextGap;
-    const int textWidth =
-        std::max(1, contentWidth - textX - MinimalMetrics::values.contentSidePadding - valueWidth - valueGap);
-
-    const freeink::Icon* iconBitmap = iconForName(rowIcon(i), kFileBrowserIconSize);
-    if (iconBitmap != nullptr) {
-      const int iconY = centeredRowY(itemY, rowHeight, kFileBrowserIconSize);
-      drawLucideIcon(renderer, *iconBitmap, iconX, iconY);
-    }
-
-    const int maxTitleLines = folderRow || !allowTwoLineTitles ? 1 : 2;
-    auto lines = renderer.wrappedText(UI_10_FONT_ID, rowTitle(i).c_str(), textWidth, maxTitleLines);
-    const int textBlockHeight = static_cast<int>(lines.size()) * lineHeight;
-    int textY = centeredRowY(itemY, rowHeight, textBlockHeight);
-    for (const auto& line : lines) {
-      renderer.drawText(UI_10_FONT_ID, textX, textY, line.c_str(), true);
-      textY += lineHeight;
-    }
-
-    if (!valueText.empty()) {
-      const int valueY = centeredRowY(itemY, rowHeight, lineHeight);
-      renderer.drawText(UI_10_FONT_ID, rect.x + contentWidth - MinimalMetrics::values.contentSidePadding - valueWidth,
-                        valueY, valueText.c_str(), true);
-    }
-
-    if (rowDimmed && rowDimmed(i) && !selectedRow) {
-      const int dimHeight = std::max(lineHeight, textBlockHeight);
-      for (int py = itemY; py < itemY + dimHeight; py++) {
-        for (int px = textX; px < textX + textWidth; px++) {
-          if ((px + py) % 2 == 0) renderer.drawPixel(px, py, false);
-        }
-      }
-    }
-    itemY += rowHeight;
-  }
-}
-
 void MinimalTheme::setHomeButtonHintSelection(const int selectedIndex) { homeButtonHintSelection = selectedIndex; }
 
-Rect MinimalTheme::buttonMenuPanelRect(const GfxRenderer& renderer, const int buttonCount) {
-  if (buttonCount <= 0) {
-    return Rect{0, 0, 0, 0};
-  }
-
-  const auto safe = UITheme::getInstance().getScreenSafeArea(renderer, true, false);
-  const int panelW = std::min(kMenuPanelWidth, safe.width - 80);
-  const int pageItems = std::max(1, std::min(buttonCount, (safe.height - 2) / kMenuRowHeight));
-  const int panelH = pageItems * kMenuRowHeight + 2;
-  const int panelX = safe.x + (safe.width - panelW) / 2;
-  const int panelY = std::clamp(kMenuPanelTop, safe.y, std::max(safe.y, safe.y + safe.height - panelH));
-  return Rect{panelX, panelY, panelW, panelH};
-}
-
 void MinimalTheme::drawButtonHints(GfxRenderer& renderer, const char* btn1, const char* btn2, const char* btn3,
-                                   const char* btn4, const bool allowInvertedText) const {
-  const GfxRenderer::Orientation origOrientation = renderer.getOrientation();
-  const bool invertText = allowInvertedText && origOrientation == GfxRenderer::Orientation::PortraitInverted;
-  renderer.setOrientation(GfxRenderer::Orientation::Portrait);
-
-  const int pageHeight = renderer.getScreenHeight();
-  const int screenWidth = renderer.getScreenWidth();
-  constexpr int buttonWidth = 80;
-  constexpr int smallButtonHeight = 15;
-  const int hintFontId = uiScaleSpec().hintFontId;
-  const int buttonHeight = UITheme::getInstance().getMetrics().buttonHintsHeight;
-  const int buttonY = buttonHeight + UITheme::getButtonHintsBottomInset(renderer);
-  // 7 px for Inter 8 in the 40 px bar; the bar grows by the hint line-height growth, so keep it centred the same.
-  const int textYOffset = 7 + uiScaleSpec().hintBarGrowth / 2;
-  constexpr int x4ButtonPositions[] = {58, 146, 254, 342};
-  constexpr int x3ButtonPositions[] = {65, 157, 291, 383};
-  const int* buttonPositions = screenWidth > 500 ? x3ButtonPositions : x4ButtonPositions;
-  const char* labels[] = {btn1, btn2, btn3, btn4};
-  // Boxes grow with their labels and move aside only as far as needed (UITheme::layoutHintBoxes).
-  UITheme::HintBoxes boxes;
-  UITheme::layoutHintBoxes(renderer, hintFontId, labels, buttonPositions, buttonWidth, 10, boxes);
-  // Clear the whole band first: a blank (nullptr) button draws nothing, so an overlay such as a popup must not
-  // leave the labels of the screen beneath showing.
-  renderer.fillRect(0, pageHeight - buttonY, renderer.getScreenWidth(), buttonY, false);
+                                   const char* btn4, const bool allowInvertedText, const bool overPage) const {
+  // RoundedRaff hint bar; Home's rocker navigation shades the selected key (set just before this call).
   const int selectedIndex = homeButtonHintSelection;
   homeButtonHintSelection = -1;
-
-  for (int i = 0; i < 4; i++) {
-    if (labels[i] == nullptr) continue;
-    const int x = boxes.x[i];
-    const int width = boxes.width[i];
-    if (labels[i][0] != '\0') {
-      const Color background = i == selectedIndex ? Color::LightGray : Color::White;
-      renderer.fillRoundedRect(x, pageHeight - buttonY, width, buttonHeight, kButtonCornerRadius, background);
-      renderer.drawRoundedRect(x, pageHeight - buttonY, width, buttonHeight, 1, kButtonCornerRadius, true, true, false,
-                               false, true);
-    } else {
-      // The caller restores the background when hints change; only cover the small marker.
-      const int smallButtonY = pageHeight - smallButtonHeight - UITheme::getButtonHintsBottomInset(renderer);
-      renderer.fillRoundedRect(x, smallButtonY, width, smallButtonHeight, kButtonCornerRadius, Color::White);
-      renderer.drawRoundedRect(x, smallButtonY, width, smallButtonHeight, 1, kButtonCornerRadius, true, true, false,
-                               false, true);
-    }
-  }
-
-  renderer.setOrientation(invertText ? GfxRenderer::Orientation::PortraitInverted : GfxRenderer::Orientation::Portrait);
-  const int textY =
-      invertText ? UITheme::getButtonHintsBottomInset(renderer) + textYOffset : pageHeight - buttonY + textYOffset;
-
-  for (int i = 0; i < 4; i++) {
-    if (labels[i] == nullptr || labels[i][0] == '\0') continue;
-    const char* text = boxes.text[i].c_str();
-    const int textWidth = renderer.getTextWidth(hintFontId, text);
-    // Inverted text is drawn in the flipped frame, where the same box starts at the mirrored x.
-    const int boxX = invertText ? screenWidth - boxes.x[i] - boxes.width[i] : boxes.x[i];
-    renderer.drawText(hintFontId, boxX + (boxes.width[i] - textWidth) / 2, textY, text);
-  }
-
-  renderer.setOrientation(origOrientation);
+  drawHintBar(renderer, btn1, btn2, btn3, btn4, allowInvertedText, selectedIndex, overPage);
 }
 
 Rect MinimalTheme::getHomeCoverRect(const GfxRenderer& renderer) {
@@ -672,25 +424,28 @@ void MinimalTheme::drawRecentBookCover(GfxRenderer& renderer, Rect rect, const s
   const Rect coverRect = coverRectForScreen(renderer, content);
   if (coverRect.width <= 0 || coverRect.height <= 0) return;
   if (recentBooks.empty()) {
-    renderer.drawRoundedRect(coverRect.x, coverRect.y, coverRect.width, coverRect.height, 1, kCoverCornerRadius, true);
+    renderer.drawRoundedRect(coverRect.x, coverRect.y, coverRect.width, coverRect.height, 1,
+                             RoundedRaffMetrics::coverRadius, true);
 
     const MinimalQuote& quote = kQuotes[selectedQuoteIndex()];
     constexpr int quotePadding = 18;
     const int textW = coverRect.width - quotePadding * 2;
     const int authorY = coverRect.y + coverRect.height - std::min(110, coverRect.height / 5);
     int lineY = coverRect.y + std::min(88, coverRect.height / 6);
-    const int lineH = renderer.getLineHeight(UI_12_FONT_ID);
+    const int quoteFontId = uiScaledFontId(RoundedRaffMetrics::titleFontId);
+    const int authorFontId = uiScaledFontId(RoundedRaffMetrics::subtitleFontId);
+    const int lineH = renderer.getLineHeight(quoteFontId);
     const int maxLines = std::max(0, std::min(6, (authorY - lineY - lineH) / lineH));
     auto lines =
-        maxLines > 0 ? renderer.wrappedText(UI_12_FONT_ID, quote.text, textW, maxLines) : std::vector<std::string>{};
+        maxLines > 0 ? renderer.wrappedText(quoteFontId, quote.text, textW, maxLines) : std::vector<std::string>{};
     for (const auto& line : lines) {
-      renderer.drawText(UI_12_FONT_ID, coverRect.x + quotePadding, lineY, line.c_str());
+      renderer.drawText(quoteFontId, coverRect.x + quotePadding, lineY, line.c_str());
       lineY += lineH;
     }
 
-    const auto author = renderer.truncatedText(UI_10_FONT_ID, quote.author, textW, EpdFontFamily::ITALIC);
-    const int authorW = renderer.getTextWidth(UI_10_FONT_ID, author.c_str(), EpdFontFamily::ITALIC);
-    renderer.drawText(UI_10_FONT_ID, coverRect.x + coverRect.width - quotePadding - authorW, authorY, author.c_str(),
+    const auto author = renderer.truncatedText(authorFontId, quote.author, textW, EpdFontFamily::ITALIC);
+    const int authorW = renderer.getTextWidth(authorFontId, author.c_str(), EpdFontFamily::ITALIC);
+    renderer.drawText(authorFontId, coverRect.x + coverRect.width - quotePadding - authorW, authorY, author.c_str(),
                       true, EpdFontFamily::ITALIC);
     coverRendered = false;
     coverBufferStored = false;
@@ -698,12 +453,12 @@ void MinimalTheme::drawRecentBookCover(GfxRenderer& renderer, Rect rect, const s
   }
 
   if (!coverRendered) {
-    drawBookCover(renderer, coverRect, recentBooks[0], Color::White);
+    drawBookCover(renderer, coverRect, recentBooks[0], Color::White, true);
     coverBufferStored = storeCoverBuffer();
     coverRendered = coverBufferStored;
   }
 
-  drawProgressBlock(renderer, coverRect, stats, progressPercent, false);
+  drawProgressBlock(renderer, coverRect, stats, progressPercent, false, true);
 }
 
 void MinimalTheme::drawSleepScreen(const GfxRenderer& renderer, const RecentBook& book, const BookReadingStats* stats,
@@ -730,46 +485,18 @@ void MinimalTheme::drawStatsSleepScreen(const GfxRenderer& renderer, const Recen
   if (showStats) drawStatsOverlay(renderer, *globalStats, coverRect, inverted);
 }
 
-void MinimalTheme::drawButtonMenu(GfxRenderer& renderer, Rect rect, int buttonCount, int selectedIndex,
+void MinimalTheme::drawButtonMenu(GfxRenderer& renderer, Rect, int buttonCount, int selectedIndex,
                                   const std::function<const char*(int index)>& buttonLabel,
-                                  const std::function<UIIcon(int index)>& rowIcon) const {
-  (void)rect;
-  (void)rowIcon;
-
-  if (buttonCount <= 0) {
-    return;
-  }
-
-  const Rect panel = buttonMenuPanelRect(renderer, buttonCount);
-  const int panelX = panel.x;
-  const int panelY = panel.y;
-  const int panelW = panel.width;
-  const int panelH = panel.height;
-  const auto scale = uiScaleSpec();
-  freeink::ui::GfxRendererFrame<1> ui(renderer, scale.smallFontId, scale.bodyFontId, scale.titleFontId);
-  freeink::ui::TextStyle labelText = uiThemeTokens(ui.target).bodyText;
-  labelText.align = freeink::ui::TextAlign::Center;
-  labelText.maxLines = 1;
-  renderer.drawRoundedRect(panelX, panelY, panelW, panelH, 1, kMenuPanelRadius, true);
-
-  const int pageItems = std::max(1, (panelH - 2) / kMenuRowHeight);
-  const int first = std::max(0, selectedIndex) / pageItems * pageItems;
-  for (int i = first; i < std::min(buttonCount, first + pageItems); ++i) {
-    const int rowY = panelY + 1 + (i - first) * kMenuRowHeight;
-    if (i == selectedIndex) {
-      const int triangleX = panelX + kMenuSelectionTriangleInset;
-      const int triangleCenterY = rowY + kMenuRowHeight / 2;
-      const int triangleHalfH = kMenuSelectionTriangleHeight / 2;
-      const int triangleXPoints[3] = {triangleX, triangleX, triangleX + kMenuSelectionTriangleWidth};
-      const int triangleYPoints[3] = {triangleCenterY - triangleHalfH, triangleCenterY + triangleHalfH,
-                                      triangleCenterY};
-      renderer.fillPolygon(triangleXPoints, triangleYPoints, 3, true);
-    }
-
-    const char* label = buttonLabel != nullptr ? buttonLabel(i) : "";
-    if (!label) label = "";
-    ui.target.text(freeink::ui::Rect{static_cast<int16_t>(panelX), static_cast<int16_t>(rowY),
-                                     static_cast<int16_t>(panelW), static_cast<int16_t>(kMenuRowHeight)},
-                   label, labelText);
-  }
+                                  const std::function<UIIcon(int index)>&) const {
+  if (buttonCount <= 0) return;
+  const auto safe = UITheme::getInstance().getScreenSafeArea(renderer, true, false);
+  const auto& style = RoundedRaffMetrics::values;
+  const int panelW = std::min(kMenuPanelWidth, safe.width - 2 * style.popupMarginX);
+  const int panelH =
+      std::min(safe.height, buttonCount * (getMenuRowHeight(renderer) + style.menuSpacing) + 2 * style.popupMarginY);
+  const int panelX = safe.x + (safe.width - panelW) / 2;
+  const int panelY = safe.y + (safe.height - panelH) / 2;
+  renderer.drawRoundedRect(panelX, panelY, panelW, panelH, style.popupFrameThickness, style.popupCornerRadius, true);
+  drawHomeMenuRows(renderer, Rect{panelX, panelY + style.popupMarginY, panelW, panelH - 2 * style.popupMarginY},
+                   buttonCount, selectedIndex, buttonLabel, true);
 }

@@ -573,7 +573,7 @@ void NotesActivity::fourthAction(const int index) {
 }
 
 // No tabs (PLAN phase 9): the side buttons move through the rows (on release); front buttons 3/4 act on the row
-// (handleButtons), so the Menu Navigation setting has nothing to change here.
+// (handleButtons).
 void NotesActivity::navigateButtons() {
   if (!radioReady || startFailed || pairingBusy()) return;
   const int rows = selectableCount();
@@ -812,7 +812,7 @@ void NotesActivity::buildScreen(UiScreen& screen) {
   const auto rows = configureUiList(props, screen.theme(), screen.body());
   nav.visibleRows = rows > 0 ? rows : 1;
   syncListViewport(screen, props);
-  screen.list(props);
+  drawUiList(screen, props);
 }
 
 void NotesActivity::drawChrome() {

@@ -10,6 +10,7 @@
 #include <iosfwd>
 #include <mutex>
 
+#include "HomeScreenSetting.h"
 #include "ReaderFontSizeStep.h"
 #include "TiltSensitivity.h"
 #include "UiScaleSetting.h"
@@ -125,7 +126,6 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
   // Front button layout options (legacy)
   // Default: Back, Confirm, Left, Right
   // Swapped: Left, Right, Back, Confirm
-  enum MENU_NAVIGATION : uint8_t { MENU_NAV_DIRECTIONAL = 0, MENU_NAV_CLASSIC = 1 };
 
   enum FRONT_BUTTON_LAYOUT {
     BACK_CONFIRM_LEFT_RIGHT = 0,
@@ -342,18 +342,8 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
     LONG_PRESS_BUTTON_BEHAVIOR_COUNT
   };
 
-  // UI Theme. Raw values are persisted in settings; keep existing values stable.
-  enum UI_THEME {
-    CLASSIC = 0,
-    LYRA = 1,
-    LYRA_3_COVERS = 2,
-    ROUNDEDRAFF = 3,
-    LYRA_CAROUSEL = 4,
-    MINIMAL = 5,
-    DASHBOARD = 6,
-    COVER_GRID = 7,
-    UI_THEME_COUNT = 8
-  };
+  // Home screen, stored as "uiTheme" with the old Theme raw values; HomeScreenSetting.h migrates the deleted ones.
+  enum UI_THEME { LYRA_CAROUSEL = HOME_SCREEN_CAROUSEL, MINIMAL = HOME_SCREEN_MINIMAL };
   enum RECENT_BOOKS_VIEW { RECENT_BOOKS_LIST = 0, RECENT_BOOKS_GRID = 1, RECENT_BOOKS_VIEW_COUNT };
 
   // Image rendering in EPUB reader
@@ -524,7 +514,6 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
   uint8_t frontButtonLayout = BACK_CONFIRM_LEFT_RIGHT;
   uint8_t sideButtonLayout = PREV_NEXT;
   uint8_t frontButtonOrientationAware = FRONT_ORIENTATION_AWARE_OFF;
-  uint8_t menuNavigation = MENU_NAV_DIRECTIONAL;
   uint8_t sideButtonOrientationAware = 0;
   // Legacy shared side-button long action, retained for migration only.
   uint8_t sideButtonLongPress = SIDE_LONG_CHAPTER_SKIP;
@@ -588,10 +577,10 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
   uint8_t longPressButtonBehavior = OFF;  // Legacy binary migration only.
   uint8_t frontButtonLeftLong = IGNORE;
   uint8_t frontButtonRightLong = IGNORE;
-  // UI Theme
-  uint8_t uiTheme = LYRA;
+  // Home screen (UI_THEME)
+  uint8_t uiTheme = LYRA_CAROUSEL;
   uint8_t swapLibraryFileBrowser = 0;
-  bool supportsLibraryFileBrowserSwap() const { return uiTheme == MINIMAL || uiTheme == DASHBOARD; }
+  bool supportsLibraryFileBrowserSwap() const { return uiTheme == MINIMAL; }
   bool isLibraryFileBrowserSwapped() const { return supportsLibraryFileBrowserSwap() && swapLibraryFileBrowser; }
   // Recently Opened layout in Library; keep the original raw values for older settings.
   uint8_t recentBooksView = RECENT_BOOKS_LIST;

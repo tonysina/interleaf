@@ -696,7 +696,7 @@ void NearbyBookTransferActivity::buildMenuScreen(UiApp::ScreenType& screen) {
   props.labelText = screen.theme().bodyText;
   props.labelText.maxLines = 2;
   configureUiList(props, screen.theme(), screen.body());
-  screen.list(props);
+  drawUiList(screen, props);
 }
 
 void NearbyBookTransferActivity::updateNavigation() {

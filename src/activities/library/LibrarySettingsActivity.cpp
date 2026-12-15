@@ -175,7 +175,7 @@ void LibrarySettingsActivity::buildScreen(UiApp::ScreenType& screen) {
   listNav.top = topIndex;
   listNav.syncToProps(screen.body(), props.rowHeight, props.rowGap, ROW_COUNT, props);
   topIndex = listNav.top;
-  screen.list(props);
+  drawUiList(screen, props);
 }
 
 void LibrarySettingsActivity::render(RenderLock&&) {

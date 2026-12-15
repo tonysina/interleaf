@@ -311,10 +311,10 @@ void SettingsActivity::rebuildSettingsLists() {
   }
   controlsSideButtonSettings = buildControlsSideButtonSettingsList(allSettings);
 
-  // Front Buttons and Menu Navigation appear only on devices with front buttons.
+  // Front Buttons appears only on devices with front buttons.
   const size_t expectedControlsCount = controlsParentBaseCount + SLIDE_SWITCH_SETTINGS_COUNT +
                                        // cppcheck-suppress knownConditionTrueFalse
-                                       (hasFrontButtons ? 2u : 0u) +
+                                       (hasFrontButtons ? 1u : 0u) +
                                        (hasSettingByName(allSettings, StrId::STR_TILT_PAGE_TURN) ? 1u : 0u) +
                                        (hasSettingByName(allSettings, StrId::STR_TILT_PAGE_TURN_DIRECTION) ? 1u : 0u) +
                                        (hasSettingByName(allSettings, StrId::STR_TILT_NEXT_PAGE_ONLY) ? 1u : 0u) +
@@ -502,7 +502,7 @@ void SettingsActivity::closeSubmenu() {
 
 bool SettingsActivity::currentSettingUsesOptionMenu(const SettingInfo& setting) const {
   return setting.nameId != StrId::STR_FONT_FAMILY && setting.type == SettingType::ENUM &&
-         (settingEnumOptionCount(setting) > 2 || setting.valuePtr == &CrossPointSettings::menuNavigation) &&
+         settingEnumOptionCount(setting) > 2 &&
          (setting.valuePtr != nullptr || (setting.valueGetter && setting.valueSetter));
 }
 
@@ -535,22 +535,16 @@ void SettingsActivity::openEnumOptionPicker(const SettingInfo& setting) {
         if (selectedSetting.valuePtr != nullptr) {
           SETTINGS.*(selectedSetting.valuePtr) =
               enumRawValueForDisplayIndex(selectedSetting, static_cast<uint8_t>(selectedIndex));
-          QuickActions::settingChanged(SETTINGS, selectedSetting.valuePtr);
+          // Same path as a 3/4 step, so UI Scale and Home Screen restyle Settings at once.
+          settingValueChanged(selectedSetting);
         } else if (selectedSetting.valueSetter) {
           selectedSetting.valueSetter(static_cast<uint8_t>(selectedIndex));
+          SETTINGS.saveToFile();
+          rebuildSettingsLists();
         }
-
-        const bool sleepScreenChanged = selectedSetting.valuePtr == &CrossPointSettings::sleepScreen;
-        const bool quickResumeTimeoutChanged = selectedSetting.valuePtr == &CrossPointSettings::quickResumeSleepScreen;
-        syncQuickResumeTimeoutForSleepScreen(sleepScreenChanged, quickResumeTimeoutChanged);
-        SETTINGS.saveToFile();
-        rebuildSettingsLists();
         requestUpdate();
       },
       note);
-  if (setting.valuePtr == &CrossPointSettings::menuNavigation) {
-    menuNavigationNote.apply(optionPopup);
-  }
   requestUpdate();
 }
 
@@ -1091,7 +1085,7 @@ void SettingsActivity::toggleCurrentSetting() {
 // What every in-place value change does next (button 2 on a toggle/choice/number, or 3/4 stepping it).
 // A 3/4 step passes save = false: one SD write when the row loses focus or Settings exits, not one per press.
 void SettingsActivity::settingValueChanged(const SettingInfo& setting, const bool save) {
-  const auto valuePtr = setting.valuePtr;  // `setting` dies in rebuildSettingsLists() below
+  const auto valuePtr = setting.valuePtr;  // `setting` dies in rebuildSettingsLists() or syncLibrarySwapRow() below
   syncQuickResumeTimeoutForSleepScreen(valuePtr == &CrossPointSettings::sleepScreen,
                                        valuePtr == &CrossPointSettings::quickResumeSleepScreen);
   QuickActions::settingChanged(SETTINGS, valuePtr);
@@ -1102,8 +1096,32 @@ void SettingsActivity::settingValueChanged(const SettingInfo& setting, const boo
     steppedSettingsUnsaved = true;
   }
   applyUiSettingChange(valuePtr);
+  if (valuePtr == &CrossPointSettings::uiTheme || valuePtr == &CrossPointSettings::uiScale) {
+    // No list depends on these but the Swap row. A full rebuild per step (101 descriptors while 17 lists stay
+    // reserved) fragmented the heap until `new` aborted after ~10 theme steps (checkpoints/w18-theme-oom-spec.md).
+    syncLibrarySwapRow();
+    return;
+  }
   rebuildSettingsLists();
   selectedSettingIndex = std::min(selectedSettingIndex, settingsCount);
+}
+
+void SettingsActivity::syncLibrarySwapRow() {
+  auto& rows = displaySettings;
+  const auto home =
+      std::find_if(rows.begin(), rows.end(), [](const SettingInfo& s) { return s.nameId == StrId::STR_HOME_SCREEN; });
+  if (home == rows.end()) return;
+  const auto next = home + 1;
+  const bool shown = next != rows.end() && next->nameId == StrId::STR_SWAP_LIBRARY_FILE_BROWSER;
+  if (SETTINGS.supportsLibraryFileBrowserSwap() && !shown) {
+    // Same descriptor as SettingsList.cpp; buildGroupedDisplaySettingsList reserves room for it.
+    rows.insert(next,
+                SettingInfo::Toggle(StrId::STR_SWAP_LIBRARY_FILE_BROWSER, &CrossPointSettings::swapLibraryFileBrowser,
+                                    "swapLibraryFileBrowser", StrId::STR_CAT_DISPLAY));
+  } else if (!SETTINGS.supportsLibraryFileBrowserSwap() && shown) {
+    rows.erase(next);
+  }
+  if (currentSettings == &rows) settingsCount = static_cast<int>(rows.size());
 }
 
 // 2 on Prepare Books While Charging: the folder picker, at the chosen folder or the SD root.
@@ -1361,7 +1379,7 @@ void SettingsActivity::buildSettingsScreen(UiApp::ScreenType& screen) {
     props.labelText = screen.theme().bodyText;
     props.valueInset = 8;  // as the setting rows
     configureUiList(props, screen.theme(), screen.body());
-    screen.list(props);
+    drawUiList(screen, props);
     return;
   }
 
@@ -1448,7 +1466,7 @@ void SettingsActivity::buildSettingsScreen(UiApp::ScreenType& screen) {
   visibleRows = rows > 0 ? rows : 1;
   topIndex = scrollListBy(topIndex, 0, visibleRows, settingsCount);  // clamp to range
   props.topIndex = static_cast<uint16_t>(topIndex);
-  screen.list(props);
+  drawUiList(screen, props);
 }
 
 void SettingsActivity::render(RenderLock&&) {

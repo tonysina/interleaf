@@ -1042,7 +1042,7 @@ void FontDownloadActivity::buildListScreen(UiApp::ScreenType& screen) {
   visibleRows_ = rows > 0 ? rows : 1;
   topIndex_ = scrollListBy(topIndex_, 0, visibleRows_, listSize);  // clamp to range
   props.topIndex = static_cast<uint16_t>(topIndex_);
-  screen.list(props);
+  drawUiList(screen, props);
 }
 
 // --- Input handling ---

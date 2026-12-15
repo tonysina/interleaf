@@ -858,6 +858,8 @@ void EpubReaderDrawerActivity::buildRows(UiApp::ScreenType& screen) {
     props.state = isReaderDrawerRowFocused(buttonFocusActive, state.selectedIndex, static_cast<int16_t>(top + i))
                       ? fui::StateSelected
                       : fui::StateNormal;
+    // RoundedRaff look: only the selected row is bold (lists do this in drawUiList).
+    if (props.state == fui::StateSelected) props.labelText.bold = true;
     if (state.pane == ReaderDrawerPane::Root && rowIsToggle(row)) {
       fui::ToggleRowProps toggle;
       toggle.row = props;
@@ -1148,7 +1150,7 @@ void EpubReaderDrawerActivity::buildDictionaryPane(UiApp::ScreenType& screen) {
   props.action = ACTION_ROW;
   props.selectedIndex = readerDrawerFocusedWindowIndex(buttonFocusActive, state.selectedIndex, top);
   props.inputMask = fui::InputTouch;
-  screen.list(props);
+  drawUiList(screen, props);
   fui::drawListScrollIndicator(screen.target(), drawerScrollbarBounds(screen.body()), total, visibleRows, top,
                                screen.theme().listScrollWidth, screen.theme().listScrollSide,
                                screen.theme().listScrollInset);
@@ -1201,7 +1203,7 @@ void EpubReaderDrawerActivity::buildFontFamilyPane(UiApp::ScreenType& screen) {
   props.action = ACTION_ROW;
   props.selectedIndex = readerDrawerFocusedWindowIndex(buttonFocusActive, state.selectedIndex, top);
   props.inputMask = fui::InputTouch;
-  screen.list(props);
+  drawUiList(screen, props);
   fui::drawListScrollIndicator(screen.target(), drawerScrollbarBounds(screen.body()), total, visibleRows, top,
                                screen.theme().listScrollWidth, screen.theme().listScrollSide,
                                screen.theme().listScrollInset);
@@ -1228,7 +1230,7 @@ void EpubReaderDrawerActivity::buildEnumOptionsPane(UiApp::ScreenType& screen) {
   props.action = ACTION_ROW;
   props.selectedIndex = readerDrawerFocusedWindowIndex(buttonFocusActive, state.selectedIndex, top);
   props.inputMask = fui::InputTouch;
-  screen.list(props);
+  drawUiList(screen, props);
   fui::drawListScrollIndicator(screen.target(), drawerScrollbarBounds(screen.body()), total, visibleRows, top,
                                screen.theme().listScrollWidth, screen.theme().listScrollSide,
                                screen.theme().listScrollInset);

@@ -52,9 +52,45 @@ inline uint16_t configureUiList(freeink::ui::ListProps& props, const freeink::ui
   return freeink::ui::listVisibleRows(rect, props.rowHeight, props.rowGap);
 }
 
-inline void configureUiListSectionHeaders(freeink::ui::ListProps& props, const freeink::ui::ThemeTokens& tokens) {
-  if (SETTINGS.uiTheme != CrossPointSettings::UI_THEME::ROUNDEDRAFF) return;
+// Use in place of screen.list(props). RoundedRaff look: only the selected row is bold, for this draw only (the SDK
+// draws during list()). Provider lists get a wrapping provider; array lists flag their own (mutable) row in place.
+template <typename Screen>
+inline void drawUiList(Screen& screen, freeink::ui::ListProps& props) {
+  namespace fui = freeink::ui;
+  const int selected = props.selectedIndex;
+  if (selected < 0 || selected >= props.count) {
+    screen.list(props);
+    return;
+  }
+  if (props.rowProvider) {
+    struct Wrap {
+      decltype(props.rowProvider) provider;
+      void* ctx;
+      int selected;
+    } wrap{props.rowProvider, props.rowProviderCtx, selected};
+    // cppcheck-suppress constParameterPointer ; the SDK's rowProvider signature takes void*
+    props.rowProvider = [](void* ctx, const uint16_t index, fui::ListItem& item) {
+      const auto& w = *static_cast<const Wrap*>(ctx);
+      w.provider(w.ctx, index, item);
+      if (index == w.selected) item.bold = true;
+    };
+    props.rowProviderCtx = &wrap;
+    screen.list(props);
+    props.rowProvider = wrap.provider;
+    props.rowProviderCtx = wrap.ctx;
+    return;
+  }
+  // items may be a window that starts at itemsWindowFirst.
+  const int local = selected - props.itemsWindowFirst;
+  const int supplied = props.itemsWindowCount ? props.itemsWindowCount : props.count - props.itemsWindowFirst;
+  auto* row = props.items && local >= 0 && local < supplied ? const_cast<fui::ListItem*>(&props.items[local]) : nullptr;
+  const bool wasBold = row && row->bold;
+  if (row) row->bold = true;
+  screen.list(props);
+  if (row) row->bold = wasBold;
+}
 
+inline void configureUiListSectionHeaders(freeink::ui::ListProps& props, const freeink::ui::ThemeTokens& tokens) {
   props.headerText = tokens.titleText;
   props.headerText.bold = true;
   props.sectionGap = halTiltSensor.isAvailable() ? 10 : 20;
@@ -69,8 +105,6 @@ inline void configureUiListSectionHeaders(freeink::ui::ListProps& props, Screen&
 }
 
 inline const char* uiListSectionHeaderLabel(std::string& storage, const char* label) {
-  if (SETTINGS.uiTheme != CrossPointSettings::UI_THEME::ROUNDEDRAFF) return label;
-
   storage = label != nullptr ? label : "";
   std::transform(storage.begin(), storage.end(), storage.begin(),
                  [](const unsigned char c) { return static_cast<char>(std::toupper(c)); });

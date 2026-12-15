@@ -182,6 +182,9 @@ struct OpdsCatalogSmokeTest {
               mappedInputManager.simulatorInjectPress(MappedInputManager::Button::Down);
               editor->loop();
               mappedInputManager.simulatorClearInputFrame();
+              mappedInputManager.simulatorInjectRelease(MappedInputManager::Button::Down);  // list moves on release
+              editor->loop();
+              mappedInputManager.simulatorClearInputFrame();
               render();
             }
             require(editor->selectedIndex == 6 && editor->topIndex <= 6 && editor->topIndex + editor->visibleRows > 6,

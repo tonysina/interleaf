@@ -2,30 +2,26 @@
 
 #pragma once
 
-#include "components/themes/lyra/LyraTheme.h"
+#include "components/themes/roundedraff/RoundedRaffTheme.h"
 
 class GfxRenderer;
 
-// Lyra Carousel theme metrics (zero runtime cost)
+// Lyra Carousel theme metrics (zero runtime cost): RoundedRaff chrome, Carousel Home layout.
 namespace LyraCarouselMetrics {
 constexpr ThemeMetrics makeValues() {
-  ThemeMetrics v = LyraMetrics::values;
-  v.listRowHeight = 35;
-  v.menuRowHeight = 64;
-  v.menuSpacing = 8;
+  ThemeMetrics v = RoundedRaffMetrics::values;
   v.homeTopPadding = 28;
   v.homeCoverHeight = 600;
   v.homeCoverTileHeight = 660;
   v.homeRecentBooksCount = 3;
-  v.keyboardKeyHeight = 56;
-  v.keyboardCenteredText = true;
+  v.homeMenuTopOffset = 16;
   return v;
 }
 
 constexpr ThemeMetrics values = makeValues();
 }  // namespace LyraCarouselMetrics
 
-class LyraCarouselTheme : public LyraTheme {
+class LyraCarouselTheme : public RoundedRaffTheme {
  public:
   // Max cache geometry for the carousel artwork area.
   static constexpr int kCenterCoverW = 340;
@@ -58,12 +54,4 @@ class LyraCarouselTheme : public LyraTheme {
                       const std::function<UIIcon(int index)>& rowIcon) const override;
   void drawCarouselBorder(GfxRenderer& renderer, Rect coverRect, const std::vector<RecentBook>& recentBooks,
                           int centerIdx, bool inCarouselRow) const override;
-  void drawList(const GfxRenderer& renderer, Rect rect, int itemCount, int selectedIndex,
-                const std::function<std::string(int index)>& rowTitle,
-                const std::function<std::string(int index)>& rowSubtitle = {},
-                const std::function<UIIcon(int index)>& rowIcon = {},
-                const std::function<std::string(int index)>& rowValue = {}, bool highlightValue = false,
-                const std::function<bool(int index)>& rowDimmed = {},
-                const std::function<bool(int index)>& isHeader = {}, int rowHeightScale = 1,
-                bool showSelection = true) const override;
 };

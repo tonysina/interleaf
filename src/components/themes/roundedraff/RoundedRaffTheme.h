@@ -1,10 +1,14 @@
 #pragma once
 
 #include "components/themes/BaseTheme.h"
+#include "fontIds.h"
 
 class GfxRenderer;
 
 namespace RoundedRaffMetrics {
+constexpr int coverRadius = 18;
+constexpr int titleFontId = UI_12_FONT_ID;
+constexpr int subtitleFontId = SMALL_FONT_ID;
 constexpr ThemeMetrics values = {.batteryWidth = 15,
                                  .batteryHeight = 12,
                                  .topPadding = 0,
@@ -23,7 +27,7 @@ constexpr ThemeMetrics values = {.batteryWidth = 15,
                                  .listSelectionStyle = 0,
                                  .listScrollWidth = 4,
                                  .listScrollSide = 0,
-                                 .listTitleBold = true,
+                                 .listTitleBold = false,
                                  .headerSidePadding = 18,
                                  .headerUnderlineSize = 0,
                                  .headerTitleAlign = 0,
@@ -39,7 +43,6 @@ constexpr ThemeMetrics values = {.batteryWidth = 15,
                                  .homeCoverHeight = 230,
                                  .homeCoverTileHeight = 260,
                                  .homeRecentBooksCount = 1,
-                                 .homeContinueReadingInMenu = true,
                                  .homeMenuTopOffset = 20,
                                  .buttonHintsHeight = 40,
                                  .sideButtonHintsWidth = 30,
@@ -82,21 +85,13 @@ constexpr ThemeMetrics values = {.batteryWidth = 15,
                                  .textFieldNormalThickness = 2,
                                  .textFieldCursorThickness = 3,
                                  .textFieldLineEndOffset = -1};
-}
+}  // namespace RoundedRaffMetrics
 
 class RoundedRaffTheme : public BaseTheme {
  public:
   void drawHeader(const GfxRenderer& renderer, Rect rect, const char* title, const char* subtitle = nullptr,
                   bool readerContext = false, bool showStatus = true, bool filenameTitle = false) const override;
-  void drawRecentBookCover(GfxRenderer& renderer, Rect rect, const std::vector<RecentBook>& recentBooks,
-                           int selectorIndex, bool& coverRendered, bool& coverBufferStored, bool& bufferRestored,
-                           const std::function<bool()>& storeCoverBuffer, const BookReadingStats* stats = nullptr,
-                           float progressPercent = -1.0f, const GlobalReadingStats* globalStats = nullptr,
-                           const char* currentChapterTitle = nullptr) const override;
   int getMenuRowHeight(const GfxRenderer& renderer) const override;
-  void drawButtonMenu(GfxRenderer& renderer, Rect rect, int buttonCount, int selectedIndex,
-                      const std::function<const char*(int index)>& buttonLabel,
-                      const std::function<UIIcon(int index)>& rowIcon) const override;
   void drawTextField(const GfxRenderer& renderer, Rect rect, int textWidth, bool cursorMode = false,
                      int contentStartX = 0, int contentWidth = 0) const override;
   int getListRowStep(bool hasSubtitle, int rowHeightScale = 1) const override;
@@ -110,6 +105,12 @@ class RoundedRaffTheme : public BaseTheme {
                 const std::function<bool(int index)>& isHeader = nullptr, int rowHeightScale = 1,
                 bool showSelection = true) const override;
   void drawButtonHints(GfxRenderer& renderer, const char* btn1, const char* btn2, const char* btn3, const char* btn4,
-                       bool allowInvertedText = false) const override;
-  bool homeMenuShowsContinueReading() const { return true; }
+                       bool allowInvertedText = false, bool overPage = false) const override;
+
+ protected:
+  void drawHomeMenuRows(const GfxRenderer& renderer, Rect rect, int buttonCount, int selectedIndex,
+                        const std::function<const char*(int index)>& buttonLabel, bool regularUnselected) const;
+  // The hint bar, with one hint shaded (selectedIndex 0-3) or none (-1); Minimal's Home marks its selected key.
+  void drawHintBar(GfxRenderer& renderer, const char* btn1, const char* btn2, const char* btn3, const char* btn4,
+                   bool allowInvertedText, int selectedIndex, bool overPage = false) const;
 };
