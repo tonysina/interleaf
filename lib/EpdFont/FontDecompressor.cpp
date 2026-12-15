@@ -198,7 +198,7 @@ const uint8_t* FontDecompressor::getBitmap(const EpdFontData* fontData, const Ep
       else
         right = mid - 1;
     }
-    break;
+    // Keep looking: a style fallback can prewarm a second slot for the same font data.
   }
 
   // Fallback: hot group slot

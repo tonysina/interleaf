@@ -3661,3 +3661,28 @@ TEST_F(OrphanWidowTest, MovedLineStartsThePageAtItsOwnVisibleOffset) {
   ASSERT_GT(oneWordLine, 0u);
   EXPECT_EQ(laidOut[3].visibleOffset, 11 * oneWordLine + 6 * twoWordLine);  // first character of the moved line
 }
+
+// A nested table is skipped whole: its block tags must not open text blocks inside the outer
+// cell (on the C3 compact path that left the cell unfinished and aborted the section).
+TEST_F(ChapterHtmlSlimParserTest, NestedTableBlockTagsDoNotTouchOuterCell) {
+  ChapterHtmlSlimParser::startElement(&parser, "table", nullptr);
+  ChapterHtmlSlimParser::startElement(&parser, "tr", nullptr);
+  ChapterHtmlSlimParser::startElement(&parser, "td", nullptr);
+  ChapterHtmlSlimParser::characterData(&parser, "b", 1);
+  const auto* cellBlock = parser.currentTextBlock.get();
+  const int cellDepth = parser.depth;
+  ChapterHtmlSlimParser::startElement(&parser, "table", nullptr);
+  for (const char* tag : {"tr", "td", "p", "li"}) ChapterHtmlSlimParser::startElement(&parser, tag, nullptr);
+  ChapterHtmlSlimParser::characterData(&parser, "x", 1);
+  ChapterHtmlSlimParser::startElement(&parser, "br", nullptr);
+  ChapterHtmlSlimParser::endElement(&parser, "br");
+  EXPECT_EQ(parser.currentTextBlock.get(), cellBlock);
+  EXPECT_EQ(parser.tableDepth, 1);
+  for (const char* tag : {"li", "p", "td", "tr", "table"}) ChapterHtmlSlimParser::endElement(&parser, tag);
+  EXPECT_EQ(parser.depth, cellDepth);
+  EXPECT_EQ(parser.skipUntilDepth, INT_MAX);
+  EXPECT_EQ(parser.tableDepth, 1);
+  for (const char* tag : {"td", "tr", "table"}) ChapterHtmlSlimParser::endElement(&parser, tag);
+  EXPECT_EQ(parser.tableDepth, 0);
+  EXPECT_FALSE(parser.lowMemoryAbort);
+}

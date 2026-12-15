@@ -42,6 +42,8 @@ bool removePath(const std::string& path);
 // Entries whose path `keep` accepts (all when null); 0 when the list is
 // missing or unreadable. Read-only, for sizing a progress bar.
 uint32_t count(bool (*keep)(const std::string& path, void* context) = nullptr, void* context = nullptr);
+// The book's pending bits; 0 when it has none or the list is missing or unreadable. Read-only.
+uint8_t bitsFor(const std::string& path);
 
 // Walks a snapshot of the list taken by begin(), so the live list can change
 // (bits cleared as uploads succeed) while the walk continues. No file handle is

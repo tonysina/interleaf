@@ -12,11 +12,12 @@ Only the X3 is supported. Other boards were removed from this fork.
 
 **Reading**
 
-- EPUB, TXT and XTC books, with a Library that searches, sorts and shows covers.
+- EPUB, TXT and XTC books, with a Library that searches, sorts and shows covers. Pin to Top keeps chosen books first
+  in the Library and on Home.
 - Built-in reader fonts (Lexend Deca and Bitter, 10 to 20 pt), and SD-card fonts for more families and sizes ([guide](docs/sd-card-fonts.md)).
 - Text Darkness (Normal, Dark, Darker), orphan and widow line control, and hyphenation packs.
 - Book Page Count on the status bar, showing your page in the whole book.
-- Dictionary lookups ([guide](docs/dictionary.md)), clippings and bookmarks.
+- Dictionary lookups ([guide](docs/dictionary.md)), clippings and bookmarks (Bookmarks & Clippings sits at the top of the Library).
 - A button-driven reader menu, and custom button actions ([controls](docs/controls.md)).
 
 **Notes and keyboard**
@@ -38,11 +39,16 @@ Only the X3 is supported. Other boards were removed from this fork.
 
 **Transfer**
 
-- Web portal, WebDAV and USB drive for moving files to and from the card ([web server](docs/webserver.md)).
+- Web portal and WebDAV for moving files to and from the card ([web server](docs/webserver.md)), Calibre wireless
+  transfers, and OPDS catalogs ([user guide](docs/user-guide.md)).
+- Nearby File Transfer and Nearby Position Sync between two InterLeaf readers, with no Wi-Fi network
+  ([transfer](docs/nearby-file-transfer.md), [position](docs/nearby-position-sync.md)).
 
 **Look**
 
 - Two Home screens (Carousel and Minimal) in one RoundedRaff style, and UI Scale (12, 14 and 16 pt, default 14).
+- UI Text Darkness thickens menu and Home text, separately from the book's Text Darkness.
+- English-only menus. Books in any language read as before; hyphenation packs for other languages install from the SD card.
 - Sleep screens: cover, custom images, and reading stats.
 
 Full details: [User Guide](docs/user-guide.md) and [Reader Features](docs/reader-features.md).

@@ -25,6 +25,11 @@ void Activity::onGoHome(HomeMenuItem item) { activityManager.goHome(item); }
 void Activity::onSelectBook(const std::string& path) { activityManager.goToReader(path); }
 
 void Activity::startActivityForResult(std::unique_ptr<Activity>&& activity, ActivityResultHandler resultHandler) {
+  if (!activity) {
+    // makeUniqueNoThrow failed: stay on this screen instead of pushing nothing.
+    LOG_ERR("ACT", "Out of memory opening a screen (free=%u maxAlloc=%u)", ESP.getFreeHeap(), ESP.getMaxAllocHeap());
+    return;
+  }
   this->resultHandler = std::move(resultHandler);
   activityManager.pushActivity(std::move(activity));
 }

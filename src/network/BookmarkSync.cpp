@@ -92,7 +92,7 @@ void printId(uint64_t id, char (&out)[17]) {
   snprintf(out, sizeof(out), "%016llx", static_cast<unsigned long long>(id));
 }
 
-bool loadState(const char* path, uint64_t account, uint64_t document, State& state) {
+bool loadState(const char* path, uint64_t account, uint64_t document, State& state, bool& accountChanged) {
   SyncFiles::Reader file(path);
   bool missing = false;
   if (file.open(&missing) == SyncFiles::Reader::Source::None) return missing;
@@ -102,10 +102,8 @@ bool loadState(const char* path, uint64_t account, uint64_t document, State& sta
   if (!file.pod(version) || version != 2 || !file.pod(savedAccount) || !file.pod(savedDocument) ||
       !file.pod(state.cursor) || !file.pod(state.tombstoneScanCursor) || !file.pod(count) || count > MAX_TRACKED)
     return false;
-  if (account != savedAccount) {
-    LOG_ERR("BookmarkSync", "Bookmark account changed; retaining local bookmarks without exporting them");
-    return false;
-  }
+  // A changed account still loads the ledger: the caller decides whether the old account is owed anything.
+  accountChanged = account != savedAccount;
   if (document != savedDocument) {
     state.cursor = state.tombstoneScanCursor = 0;
     return true;  // Same account, but rename/match change must not send old-document tombstones.
@@ -258,8 +256,25 @@ StatsUploadClient::Result BookmarkSync::run(const std::string& path, const std::
   if (!store.loadForBook(path, epub->getTitle(), epub->getAuthor(), "epub")) return Result::InvalidResponse;
   // Loading can migrate an orphaned bookmark file into /Read along with
   // its ledger. Check the resulting scope, never a pre-migration snapshot.
-  if (BookmarkStore::syncBlockedByMove(path) || !loadState(statePath.c_str(), account, documentKey, state))
+  bool accountChanged = false;
+  if (BookmarkStore::syncBlockedByMove(path) ||
+      !loadState(statePath.c_str(), account, documentKey, state, accountChanged))
     return Result::InvalidResponse;
+  if (accountChanged) {
+    // The old account is owed a change while an entry is mid-exchange or its bookmark was deleted here:
+    // keep the ledger so switching back still sends it. Otherwise this account starts as a first sync
+    // (IDs are position hashes, so re-pushing creates no duplicates).
+    for (size_t i = 0; i < state.count; ++i) {
+      const auto& e = state.items[i];
+      if (e.status != EntryStatus::Settled || findLocal(store.getBookmarks(), e.local) == store.getBookmarks().size()) {
+        LOG_ERR("BookmarkSync", "Bookmark account changed with unsent changes for the old one; not exporting");
+        return Result::InvalidResponse;
+      }
+    }
+    LOG_INF("BookmarkSync", "Bookmark account changed; starting this book's bookmark sync afresh");
+    state.count = 0;
+    state.cursor = state.tombstoneScanCursor = 0;
+  }
   if (!store.hasDurableSyncSnapshot()) {
     for (size_t i = 0; i < state.count; ++i) {
       if (state.items[i].status == EntryStatus::PendingImport) continue;

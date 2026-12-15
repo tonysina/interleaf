@@ -11,6 +11,7 @@
 #include "ReadingSyncUpload.h"
 #include "SleepProgressPolicy.h"
 #include "sync/BookSyncFile.h"
+#include "sync/SyncPending.h"
 
 namespace {
 constexpr uint32_t SYNC_BUDGET_MS = 15000;
@@ -77,11 +78,16 @@ void SleepBookSync::run(const std::string& path, const bool progressSafe, bool (
     LOG_INF("SleepSync", "Book stats result=%d HTTP=%d", static_cast<int>(result), Client::lastHttpCode);
   }
   bool pullClippings = false;
-  if (clippings && !budgetExpired(&started)) {
+  // Upload replays every clipping made here, one request each: only do it when one was added or deleted
+  // since the last upload, or it eats the sleep budget and starves bookmarks and the clipping download.
+  if (clippings && !(SyncPending::bitsFor(path) & SyncPending::CLIPPINGS_BIT)) {
+    pullClippings = true;
+  } else if (clippings && !budgetExpired(&started)) {
     const auto result =
         ClippingsUpload::upload(path, document, budgetExpired, &started, nullptr, Client::SLEEP_TIMEOUT_MS);
     LOG_INF("SleepSync", "Clippings upload result=%d HTTP=%d", static_cast<int>(result), Client::lastHttpCode);
     pullClippings = Client::settled(result);
+    if (pullClippings) SyncPending::clearExisting(path, SyncPending::CLIPPINGS_BIT);
   }
   if (bookmarks && !budgetExpired(&started)) {
     const auto result = BookmarkSync::run(path, document, budgetExpired, &started);

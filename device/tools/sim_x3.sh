@@ -32,6 +32,12 @@
 # Home free inside the margin reads 77,812 or more. So TLSF rounding is not the cause: something puts a 1-8 KB block in A's span
 # on the device and not in the simulator (r2-heapgap.md candidates 2-5). Not USB: HWCDC allocates everything
 # before Boot. Pools unchanged; treat Home largest as 4 KB optimistic. Parked 2026-12-11: GitHub issue #15.
+# 2026-12-15 (InterLeaf 2026.12.13, device-data/logs/interleaf_2026.12.13_calib_20261215.log): total heap 243,352
+# (+2,384: static RAM fell in 2026.12.12); wake boot 197,332/114,676. The 2,384 B go to B (62,000 -> 64,384, inside
+# 60.5-68.7 KB): put in A they read every largest block 8-12 KB optimistic. Walk on fs_device_20261128 with the open
+# book's chapter fully cached (a half-built chapter holds ~48 KB the device does not): all states pass
+# sim_compare.py except the device's first reading sample, taken mid-render 0.7 s after open (102,564); steady
+# reading is device 115,800 vs simulator 109,608 (pessimistic).
 # The allocator takes the smallest pool first and, inside a pool, a block from the first TLSF class that fits the
 # request rounded up (TLSF good fit).
 # The allocator now tries A, then B, then C, and takes the smallest fitting block (as ESP-IDF does:
@@ -56,5 +62,5 @@ if [ ! "$prog" -ef "$link" ]; then
   ln -f "$prog" "$link.$$" && mv -f "$link.$$" "$link" || exit 1
 fi
 CROSSINK_SIMULATOR_RESOURCE_MODE=on CROSSINK_SIMULATOR_RESOURCE_CALIBRATED=boot_20261128 \
-CROSSINK_SIMULATOR_INTERNAL_POOLS=130828,62000,2044 \
+CROSSINK_SIMULATOR_INTERNAL_POOLS=130828,64384,2044 \
 .pio/build-sim/simulator-X3/"InterLeaf X3" "$@"

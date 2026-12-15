@@ -45,6 +45,7 @@ class StatusBarSettingsActivity final : public Activity {
   int visibleItemCount = 0;
   bool readerContext = false;
   bool displayContext = false;
+  bool settingsUnsaved = false;
   View view = View::Root;
 
   using UiApp = freeink::ui::FreeInkApp<20, 4>;

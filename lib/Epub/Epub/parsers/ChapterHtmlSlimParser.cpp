@@ -2602,7 +2602,9 @@ void XMLCALL ChapterHtmlSlimParser::startElement(void* userData, const XML_Char*
   if (self->flattensTables()) {
     if (strcmp(name, "table") == 0) {
       if (self->tableDepth > 0) {
-        self->tableDepth += 1;
+        // Nested table: its content is dropped, so skip the whole subtree (block tags in it
+        // must not open text blocks inside the outer cell).
+        self->skipCurrentElement();
         return;
       }
 
@@ -2687,7 +2689,9 @@ void XMLCALL ChapterHtmlSlimParser::startElement(void* userData, const XML_Char*
         self->compactTableUnsupported = true;
         self->currentCompactTable->markUnsupported();
       }
-      self->tableDepth += 1;
+      // Its content is dropped: skip the subtree so its block tags cannot open text blocks in
+      // the open cell (that left the compact cell unfinished and aborted the section).
+      self->skipCurrentElement();
       return;
     }
 
@@ -3760,7 +3764,9 @@ void XMLCALL ChapterHtmlSlimParser::startElement(void* userData, const XML_Char*
 
       if (strcmp(name, "li") == 0) {
         bool markerAdded = false;
-        if (self->listContextCount_ > 0 && self->listContexts_[self->listContextCount_ - 1].styleNone) {
+        if (!self->currentTextBlock) {
+          // startNewTextBlock bailed (low memory or a layout abort): the section is already aborting.
+        } else if (self->listContextCount_ > 0 && self->listContexts_[self->listContextCount_ - 1].styleNone) {
           // Marker-free list item.
         } else if (self->listContextCount_ > 0 && self->listContexts_[self->listContextCount_ - 1].ordered) {
           auto& list = self->listContexts_[self->listContextCount_ - 1];
