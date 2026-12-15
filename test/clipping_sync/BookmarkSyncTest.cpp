@@ -328,3 +328,16 @@ TEST_F(BookmarkSyncExchange, OldPathCannotExportIfSourceCleanupFailsAfterLedgerM
   EXPECT_EQ(local.getBookmarks().size(), 1U);
 }
 }  // namespace
+
+// A new account starts afresh when the old one is owed nothing (it used to stop bookmark sync for good).
+TEST_F(BookmarkSyncExchange, NewAccountStartsAfreshWhenNothingIsOwed) {
+  testCredentials.bookmarks = true;
+  EXPECT_EQ(BookmarkSync::run(BOOK, DOC), Result::Ok);
+  EXPECT_EQ(pushes, 1U);
+  testCredentials.user = "another";
+  EXPECT_EQ(BookmarkSync::run(BOOK, DOC), Result::Ok);
+  EXPECT_EQ(pushes, 2U);  // the bookmark goes to the new account too
+  EXPECT_EQ(deletes, 0U);
+  EXPECT_EQ(BookmarkSync::run(BOOK, DOC), Result::Ok);
+  EXPECT_EQ(pushes, 2U);
+}

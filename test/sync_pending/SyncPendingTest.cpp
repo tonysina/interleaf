@@ -379,3 +379,14 @@ TEST_F(SyncPendingTest, VersionOneStateIsReadAndUpgraded) {
   EXPECT_TRUE(SyncState::findScope("/Read", found));
   EXPECT_TRUE(SyncState::load().statsCaughtUp);
 }
+
+TEST_F(SyncPendingTest, BitsForReadsOneBooksMask) {
+  EXPECT_EQ(SyncPending::bitsFor("/a.epub"), 0);  // no list yet
+  ASSERT_TRUE(SyncPending::mark("/a.epub", SyncPending::PROGRESS_BIT));
+  ASSERT_TRUE(SyncPending::mark("/b.epub", SyncPending::CLIPPINGS_BIT | SyncPending::STATS_BIT));
+  EXPECT_EQ(SyncPending::bitsFor("/a.epub"), SyncPending::PROGRESS_BIT);
+  EXPECT_EQ(SyncPending::bitsFor("/b.epub"), SyncPending::CLIPPINGS_BIT | SyncPending::STATS_BIT);
+  EXPECT_EQ(SyncPending::bitsFor("/c.epub"), 0);
+  ASSERT_TRUE(SyncPending::clearExisting("/b.epub", SyncPending::CLIPPINGS_BIT));
+  EXPECT_EQ(SyncPending::bitsFor("/b.epub"), SyncPending::STATS_BIT);
+}
