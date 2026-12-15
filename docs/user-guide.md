@@ -603,8 +603,9 @@ If the Power button's short-press action is set to "Next Page", you can also tur
 
 ### Chapter Navigation
 
-- **Next Chapter:** Press and **hold** the **Right** (or **Down**) side button briefly, then release.
-- **Previous Chapter:** Press and **hold** the **Left** (or **Up**) side button briefly, then release.
+- **Next Chapter:** Press and **hold** the **Right** (or **Down**) side button for about three quarters of a second.
+- **Previous Chapter:** Press and **hold** the **Left** (or **Up**) side button for about three quarters of a second.
+- **Undo a chapter jump:** right after a hold, before you turn a page, hold the opposite side button or press **Back** to return to the page you left. (EPUB books.)
 
 These are the default side-button holds. Front buttons do nothing on a long press until you set **Long-press** to **Chapter Skip** in **Settings > Controls > Front Buttons**. You can also assign each side-button hold separately in **Settings > Controls > Side Buttons**.
 

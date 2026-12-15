@@ -338,6 +338,19 @@ class EpubReaderActivity final : public Activity {
   // Main-loop input only; the saved depth prevents a second pop after render recovery.
   int deferredFootnoteBackDepth = 0;
 
+  // Undo for a chapter hold (often accidental): the opposite hold or Back returns to the page it left.
+  // Valid only while the reader is still on the page the jump landed on; any page turn disarms it.
+  struct ChapterHoldUndo {
+    bool armed = false;
+    bool next = false;
+    int fromSpine = 0;
+    int fromPage = 0;
+    int landedSpine = 0;
+  };
+  ChapterHoldUndo chapterHoldUndo;
+  // Back arrived while a render/build held the lock: undo once it is free.
+  bool deferredChapterHoldUndo = false;
+
   // Viewport of the last render(), captured so loop()'s lazy partial-extension start
   // builds with identical layout parameters to the pages already rendered.
   uint16_t buildViewportWidth = 0;
@@ -586,6 +599,8 @@ class EpubReaderActivity final : public Activity {
   // Footnote navigation
   void navigateToHref(const std::string& href, bool savePosition = false, bool preferFootnotePreview = false);
   bool restoreSavedPosition(int deferredDepth = 0);
+  bool chapterHoldUndoReady() const;
+  bool undoChapterHold(bool deferred = false);
 
   BookLoadingFeedback openingFeedback;
 

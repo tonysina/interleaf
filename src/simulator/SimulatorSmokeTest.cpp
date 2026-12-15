@@ -2927,7 +2927,7 @@ class SimulatorSmokeTest {
     if (!nonPage.triggered || nonPage.longPress || nonPage.action != C::LIBRARY)
       fail("Non-page shortcut did not fire on release");
     mappedInputManager.simulatorClearInputFrame();
-    static_assert(ReaderUtils::SKIP_HOLD_MS == 600);
+    static_assert(ReaderUtils::READER_HOLD_MS == 750);
     SETTINGS.frontButtonLeftLong = C::LIBRARY;
     SETTINGS.frontButtonRightLong = C::FORCE_REFRESH;
     mappedInputManager.setReaderMode(true);
@@ -2937,8 +2937,9 @@ class SimulatorSmokeTest {
       auto result = tracker.update(mappedInputManager, 100);
       if (result.triggered || !result.consumed) fail("Front shortcut fired on press");
       mappedInputManager.simulatorClearInputFrame();
-      if (tracker.update(mappedInputManager, 699).triggered) fail("Front hold fired before 600 ms");
-      result = tracker.update(mappedInputManager, 700);
+      if (tracker.update(mappedInputManager, 100 + ReaderUtils::READER_HOLD_MS - 1).triggered)
+        fail("Front hold fired before the hold time");
+      result = tracker.update(mappedInputManager, 100 + ReaderUtils::READER_HOLD_MS);
       if (!result.triggered || !result.longPress || !result.front ||
           result.action != (button == MappedInputManager::Button::Left ? C::LIBRARY : C::FORCE_REFRESH))
         fail("Independent front long action failed");
@@ -4860,7 +4861,7 @@ class SimulatorSmokeTest {
     mappedInputManager.simulatorInjectPress(MappedInputManager::Button::Down);
     shortcuts.update(mappedInputManager, 2000);
     mappedInputManager.simulatorClearInputFrame();
-    const auto longResult = shortcuts.update(mappedInputManager, 2800);
+    const auto longResult = shortcuts.update(mappedInputManager, 2000 + ReaderUtils::READER_HOLD_MS);
     if (!longResult.triggered || !longResult.longPress || longResult.action != SETTINGS.sideButtonDownLong)
       fail("Side-button long action did not dispatch");
     mappedInputManager.suppressNextSideRelease(MappedInputManager::Button::Down);

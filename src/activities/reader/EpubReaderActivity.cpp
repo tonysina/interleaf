@@ -3731,7 +3731,25 @@ void EpubReaderActivity::loop() {
     }
   }
 
+  if (deferredChapterHoldUndo) {
+    if (mappedInput.isPressed(MappedInputManager::Button::Back) &&
+        mappedInput.getHeldTime() >= ReaderUtils::GO_HOME_MS) {
+      deferredChapterHoldUndo = false;
+    } else {
+      if (undoChapterHold(/*deferred=*/true)) deferredChapterHoldUndo = false;
+      return;
+    }
+  }
+  // Any move off the page a chapter hold landed on ends its undo.
+  if (chapterHoldUndo.armed && !chapterHoldUndoReady()) chapterHoldUndo.armed = false;
+
   if (RenderLock::peek() && wasBackReleased() && mappedInput.getHeldTime() < ReaderUtils::GO_HOME_MS) {
+    if (chapterHoldUndoReady() && !longPressBackHandled) {
+      // Usually the jumped-to chapter is still building: return instead of cancelling to Home.
+      deferredChapterHoldUndo = true;
+      automaticPageTurnActive = false;
+      return;
+    }
     const int depth = footnoteDepth.load(std::memory_order_relaxed);
     if (depth > 0 && !longPressBackHandled) {
       // The lock can be held by a redraw (e.g. after closing the drawer), not
@@ -3975,6 +3993,10 @@ void EpubReaderActivity::loop() {
 
   // Short press BACK goes directly to home (or restores position if viewing footnote)
   if (wasBackReleased() && mappedInput.getHeldTime() < ReaderUtils::GO_HOME_MS) {
+    if (chapterHoldUndoReady()) {
+      if (!undoChapterHold()) deferredChapterHoldUndo = true;
+      return;
+    }
     const int depth = footnoteDepth.load(std::memory_order_relaxed);
     if (depth > 0) {
       if (!restoreSavedPosition(depth)) deferredFootnoteBackDepth = depth;
@@ -3999,11 +4021,18 @@ void EpubReaderActivity::loop() {
         case CrossPointSettings::SIDE_PREVIOUS_CHAPTER:
         case CrossPointSettings::SIDE_NEXT_CHAPTER: {
           const bool next = side.action == CrossPointSettings::SIDE_NEXT_CHAPTER;
+          // The opposite hold right after a chapter hold undoes it (one step).
+          if (chapterHoldUndoReady() && next != chapterHoldUndo.next) {
+            undoChapterHold();
+            break;
+          }
           if (handleEndOfBookPageTurn(next)) break;
           clearPendingManualPageTurns();
           if (!next && isAtBookStart()) break;
+          chapterHoldUndo = {true, next, currentSpineIndex, section ? section->currentPage : nextPageNumber, 0};
           if (!side.front && !next && section && section->currentPage > 0) {
             section->currentPage = 0;
+            chapterHoldUndo.landedSpine = currentSpineIndex;
           } else {
             RenderLock lock(*this);
             nextPageNumber = 0;
@@ -4012,6 +4041,7 @@ void EpubReaderActivity::loop() {
             else if (currentSpineIndex > 0)
               currentSpineIndex--;
             section.reset();
+            chapterHoldUndo.landedSpine = currentSpineIndex;
           }
           requestUpdate();
           break;
@@ -8954,6 +8984,29 @@ bool EpubReaderActivity::restoreSavedPosition(const int deferredDepth) {
     section.reset();
   }
   armReadingPaceWarmup("saved_position_restore");
+  requestUpdate();
+  return true;
+}
+
+bool EpubReaderActivity::chapterHoldUndoReady() const {
+  if (!chapterHoldUndo.armed || currentSpineIndex != chapterHoldUndo.landedSpine) return false;
+  // While the landed chapter builds there is no section yet; it opens on nextPageNumber.
+  return (section ? section->currentPage : nextPageNumber) == 0;
+}
+
+bool EpubReaderActivity::undoChapterHold(const bool deferred) {
+  {
+    RenderLock lock(*this, deferred ? RenderLock::Mode::Try : RenderLock::Mode::Blocking);
+    if (!lock.ownsLock()) return false;
+    chapterHoldUndo.armed = false;
+    pageLoadRetryCount = 0;
+    clearPendingManualPageTurns();
+    pendingAnchor.clear();
+    currentSpineIndex = chapterHoldUndo.fromSpine;
+    nextPageNumber = chapterHoldUndo.fromPage;
+    section.reset();
+  }
+  LOG_INF("ERS", "Chapter hold undone: back to spine=%d page=%d", chapterHoldUndo.fromSpine, chapterHoldUndo.fromPage);
   requestUpdate();
   return true;
 }
