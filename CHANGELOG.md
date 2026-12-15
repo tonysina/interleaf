@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [2026.12.13] - 2026-12-15
+
 ### Changed
 
 - Lyra Carousel and Minimal keep their own Home screen, but every other screen (headers, lists, button hints, popups, keyboard, reader menu) now uses the RoundedRaff look.
