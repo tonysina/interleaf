@@ -18,7 +18,10 @@
 
 namespace ReaderUtils {
 
-constexpr unsigned long SKIP_HOLD_MS = 600;
+constexpr unsigned long SKIP_HOLD_MS = 600;  // Quick Lock side/front unlock
+// Reader side/front hold actions (chapter skip, font size...). Longer than the old 600 ms so a page turn that
+// lingers on the button does not skip a chapter. Short presses fire on release, so no page turn waits.
+constexpr unsigned long READER_HOLD_MS = 750;
 constexpr unsigned long GO_HOME_MS = 1000;
 // Hold duration to delete a row in the bookmark and clipping lists. Shared so the
 // same gesture cannot drift apart between the two lists.

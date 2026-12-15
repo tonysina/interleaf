@@ -1,5 +1,13 @@
 ## [Unreleased]
 
+### Added
+
+- Undo an accidental chapter jump in EPUB books: right after holding a button to skip a chapter, and before you turn a page, hold the opposite button or press Back to return to the page you left. At any other time Back works as before.
+
+### Changed
+
+- Holding a reader button for an action (chapter skip, font size, rotation) now takes 0.75 seconds instead of 0.6, so a page turn that lingers on the button no longer skips a chapter. Short presses turn pages as quickly as before.
+
 ### Fixed
 
 - A chapter with a table inside a table cell opens again; before, it always failed to open on the X3.
