@@ -1,12 +1,14 @@
 # InterLeaf
 
-InterLeaf is the e-reader firmware for the **Xteink X3** and nothing else. It runs on the X3's ESP32-C3 chip
-and reads EPUB, TXT and XTC books from the SD card. It is a hard fork of [CrossInk](https://github.com/uxjulia/CrossInk),
-which itself comes from [CrossPoint Reader](https://github.com/crosspoint-reader/crosspoint-reader). The fork
-takes CrossInk's reader and adds KOReader progress sync, a Bluetooth-keyboard Notes mode and other changes.
-It has no upstream merges: wanted upstream work is ported by hand. The plan and decisions are in [`PLAN.md`](PLAN.md).
+InterLeaf turns an Xteink X3 into a pocket writing device. Pair a Bluetooth keyboard, write plain text or Markdown to the SD card, then return to your book. The reader can sync your place with KOReader when it sleeps and wakes.
 
-Only the X3 is supported. Other boards were removed from this fork.
+## What changed from CrossInk
+
+I started with [CrossInk](https://github.com/uxjulia/CrossInk), a fork of [CrossPoint Reader](https://github.com/crosspoint-reader/crosspoint-reader). I kept the EPUB, TXT and XTC reader, narrowed hardware support to the X3, and added Notes and KOReader sync. The FreeInk SDK supplies the keyboard driver.
+
+The ESP32-C3 has no external RAM. A single 792 × 528 monochrome frame takes 52,272 bytes, so the size of the largest free block matters when opening a book or starting Wi-Fi. The [memory budget](docs/development/memory-budget.md) records both total free heap and the largest available block for each operation.
+
+[Architecture](docs/development/architecture.md) · [Desktop simulator](docs/simulator.md) · [Sync behavior](docs/reading-stats-sync.md) · [Upstream credits](#credits)
 
 ## Features
 
@@ -85,8 +87,7 @@ Do not use `pio run --target upload`: it also rewrites the bootloader.
 
 See [Installation](docs/installation.md) for details, including recovery from the backup.
 
-Every flashed version is tagged (`2026.12.11`, ...). From 2026.12.11 on, its GitHub Release holds the exact
-`firmware.bin` that was flashed and its sha256, so any earlier version can be written back without rebuilding.
+This edition excludes release binaries, private planning notes and raw device logs.
 
 ## Build
 
