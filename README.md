@@ -1,10 +1,10 @@
 # InterLeaf
 
-InterLeaf turns an Xteink X3 into a pocket writing device. Pair a Bluetooth keyboard, write plain text or Markdown to the SD card, then return to your book. The reader can sync your place with KOReader when it sleeps and wakes.
+InterLeaf is reading firmware for one device, the Xteink X3 pocket e-reader. Each button does the same job on every screen, favorite books stay pinned to the top of the Library, and your place syncs through a KOReader server when the X3 sleeps and wakes. Pair a Bluetooth keyboard and you can also write notes, saved as plain text or Markdown on the SD card.
 
 ## What changed from CrossInk
 
-I started with [CrossInk](https://github.com/uxjulia/CrossInk), a fork of [CrossPoint Reader](https://github.com/crosspoint-reader/crosspoint-reader). I kept the EPUB, TXT and XTC reader, narrowed hardware support to the X3, and added Notes and KOReader sync. The FreeInk SDK supplies the keyboard driver.
+I started with [CrossInk](https://github.com/uxjulia/CrossInk), a fork of [CrossPoint Reader](https://github.com/crosspoint-reader/crosspoint-reader). I kept its EPUB, TXT and XTC reader and its KOReader sync, and removed support for other devices, the plugin system, over-the-air updates and extra themes. I added Notes, one button rule for every screen, pinned books, a page count for the whole book, and sync on wake. The FreeInk SDK supplies the keyboard driver.
 
 The ESP32-C3 has no external RAM. A single 792 × 528 monochrome frame takes 52,272 bytes, so the size of the largest free block matters when opening a book or starting Wi-Fi. The [memory budget](docs/development/memory-budget.md) records both total free heap and the largest available block for each operation.
 
