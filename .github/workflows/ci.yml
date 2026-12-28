@@ -1,0 +1,67 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md", "docs/**", "LICENSE"]
+  pull_request:
+    paths-ignore: ["**.md", "docs/**", "LICENSE"]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  PIOARDUINO: pioarduino==6.1.19
+
+jobs:
+  host-tests:
+    name: Host tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: recursive
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+      - uses: astral-sh/setup-uv@v7
+      - name: Install PlatformIO Core
+        run: |
+          uv venv --python "$pythonLocation/bin/python" "$HOME/.platformio/penv"
+          uv pip install --python "$HOME/.platformio/penv/bin/python" "$PIOARDUINO"
+          echo "$HOME/.platformio/penv/bin" >> "$GITHUB_PATH"
+      - name: Build and run
+        run: |
+          cmake -S test -B build-test -DCMAKE_BUILD_TYPE=Debug -DPython3_EXECUTABLE="$(command -v python3)"
+          cmake --build build-test -j"$(nproc)"
+          ctest --test-dir build-test -j"$(nproc)" --output-on-failure
+
+  firmware:
+    name: Firmware build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: recursive
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+      - uses: astral-sh/setup-uv@v7
+      - name: Install PlatformIO Core
+        run: |
+          uv venv --python "$pythonLocation/bin/python" "$HOME/.platformio/penv"
+          uv pip install --python "$HOME/.platformio/penv/bin/python" "$PIOARDUINO"
+          echo "$HOME/.platformio/penv/bin" >> "$GITHUB_PATH"
+      - name: Build
+        run: pio run -j1 -e default
+      - uses: actions/upload-artifact@v5
+        with:
+          name: firmware
+          path: |
+            .pio/build/default/firmware.bin
+            .pio/build/default/partitions.bin
