@@ -1,14 +1,25 @@
 # InterLeaf
 
-InterLeaf is reading firmware for one device, the Xteink X3 pocket e-reader. Each button does the same job on every screen, favorite books stay pinned to the top of the Library, and your place syncs through a KOReader server when the X3 sleeps and wakes. Pair a Bluetooth keyboard and you can also write notes, saved as plain text or Markdown on the SD card.
+InterLeaf is firmware for the Xteink X3, a pocket e-reader with an e-ink screen. It reads EPUB, TXT and XTC books, and with a Bluetooth keyboard it takes notes.
+
+I used to keep two firmwares on my X3, CrossInk for reading and MicroSlate for writing, and switch between them. InterLeaf does both. It's a fork of [CrossInk](https://github.com/uxjulia/CrossInk), itself a fork of [CrossPoint Reader](https://github.com/crosspoint-reader/crosspoint-reader), with a note editor ported from [MicroSlate](https://github.com/Josh-writes/microslate-firmware).
 
 ## What changed from CrossInk
 
-I started with [CrossInk](https://github.com/uxjulia/CrossInk), a fork of [CrossPoint Reader](https://github.com/crosspoint-reader/crosspoint-reader). I kept its EPUB, TXT and XTC reader and its KOReader sync, and removed support for other devices, the plugin system, over-the-air updates and extra themes. I added Notes, one button rule for every screen, pinned books, a page count for the whole book, and sync on wake. The FreeInk SDK supplies the keyboard driver.
+- **Notes.** Pair a Bluetooth keyboard and write in plain text or Markdown, saved to the SD card.
+- **Buttons.** The X3 has no touch screen, so each button keeps the same job on every list and menu.
+- **Your place in a book.** CrossInk could send it to a KOReader sync server when the X3 went to sleep. InterLeaf also fetches it on waking, so a book picks up where you stopped on another device.
+- **Long chapters.** While it lays out a chapter, InterLeaf moves finished parts of the page index from memory to the SD card. Chapters of 425 KB and 682 KB open on the device without being split first.
+- **Page numbers.** The status bar can show your page in the whole book, not only in the chapter.
+- **Only the X3.** I removed support for other devices, along with plugins, over-the-air updates, interface translations and most of the themes.
+
+## Working within the X3's memory
 
 The ESP32-C3 has no external RAM. A single 792 × 528 monochrome frame takes 52,272 bytes, so the size of the largest free block matters when opening a book or starting Wi-Fi. The [memory budget](docs/development/memory-budget.md) records both total free heap and the largest available block for each operation.
 
-[Architecture](docs/development/architecture.md) · [Desktop simulator](docs/simulator.md) · [Sync behavior](docs/reading-stats-sync.md) · [Upstream credits](#credits)
+The [desktop simulator](docs/simulator.md) models that memory, and I set its limits from logs recorded on the X3. Most memory problems show up on the Mac, before I flash the device. I used it to lay out the largest chapter of 33 books, and fixed the two that wouldn't open.
+
+[Architecture](docs/development/architecture.md) · [Sync behavior](docs/reading-stats-sync.md) · [Upstream credits](#credits)
 
 ## Features
 
@@ -131,6 +142,7 @@ Nix/NixOS users can use `nix develop -f nix` or `nix-shell nix`.
 - [CrossPoint Reader](https://github.com/crosspoint-reader/crosspoint-reader), the upstream that CrossInk
   is based on. The CrossPoint Reader Calibre plugin and CrossPoint Sync are its names.
 - Lector ([diogo7dias/lector](https://github.com/diogo7dias/lector), MIT): paragraph-line rules and Paperback Look.
+- [MicroSlate](https://github.com/Josh-writes/microslate-firmware) (Joshua Hinton, MIT): the core of the Notes editor and the keyboard layout format.
 - FreeInk SDK: the hardware and Bluetooth keyboard drivers.
 - Fonts: [Lexend Deca](https://fonts.google.com/specimen/Lexend+Deca), [Bitter](https://fonts.google.com/specimen/Bitter), [Inter](https://fonts.google.com/specimen/Inter).
 
