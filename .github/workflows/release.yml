@@ -1,0 +1,46 @@
+name: Release
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: recursive
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+      - uses: astral-sh/setup-uv@v7
+      - name: Install PlatformIO Core
+        run: |
+          uv venv --python "$pythonLocation/bin/python" "$HOME/.platformio/penv"
+          uv pip install --python "$HOME/.platformio/penv/bin/python" "pioarduino==6.1.19"
+          echo "$HOME/.platformio/penv/bin" >> "$GITHUB_PATH"
+      - name: Read the version
+        run: sed -n 's/^version = /VERSION=/p' platformio.ini >> "$GITHUB_ENV"
+      - name: Build
+        run: CROSSINK_RELEASE_VERSION="$VERSION" pio run -j1 -e default
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v="$VERSION"
+          mkdir dist
+          cp .pio/build/default/firmware.bin "dist/interleaf-$v.bin"
+          cp .pio/build/default/partitions.bin "dist/interleaf-$v-partitions.bin"
+          (cd dist && sha256sum ./*.bin | sed 's# \./# #' > "interleaf-$v.sha256")
+          awk -v v="## [$v]" 'index($0, v) == 1 {on = 1; next} on && /^## / {exit} on {print}' CHANGELOG.md > notes.md
+          grep -q '[^[:space:]]' notes.md
+          {
+            echo
+            echo "## Install"
+            echo
+            echo "Back up your X3 first, then write \`interleaf-$v.bin\` at \`0x10000\`. A first install has two more steps before that. [Installation](https://github.com/$GITHUB_REPOSITORY/blob/$v/docs/installation.md)"
+          } >> notes.md
+          gh release create "$v" --target "$GITHUB_SHA" --title "InterLeaf $v" --notes-file notes.md dist/*

@@ -26,20 +26,22 @@ for CrossInk and CrossPoint firmware and partition layouts, not InterLeaf's.
    esptool --chip esp32c3 read_flash 0 0x1000000 interleaf-backup.bin
    ```
 
-3. Build the firmware with `pio run -e default`. The app image is `.pio/build/default/firmware.bin`.
+3. Download `interleaf-<version>.bin` from the [latest release](https://github.com/tonysina/interleaf/releases/latest),
+   or build it with `pio run -e default`. The build writes `.pio/build/default/firmware.bin`.
 4. Write it at `0x10000`:
 
    ```sh
-   esptool --chip esp32c3 write_flash 0x10000 .pio/build/default/firmware.bin
+   esptool --chip esp32c3 write_flash 0x10000 interleaf-<version>.bin
    ```
 
 5. Reboot the reader and check that it starts.
 
 First install only (the X3 does not run InterLeaf yet): before step 4, write InterLeaf's partition table and clear
-`otadata`:
+`otadata`. The release has the table as `interleaf-<version>-partitions.bin`, and a build writes
+`.pio/build/default/partitions.bin`:
 
 ```sh
-esptool --chip esp32c3 write_flash 0x8000 .pio/build/default/partitions.bin
+esptool --chip esp32c3 write_flash 0x8000 interleaf-<version>-partitions.bin
 esptool --chip esp32c3 erase_region 0xe000 0x2000
 ```
 

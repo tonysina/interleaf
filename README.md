@@ -1,5 +1,7 @@
 # InterLeaf
 
+[![Tests](https://github.com/tonysina/interleaf/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/tonysina/interleaf/actions/workflows/ci.yml)
+
 InterLeaf is firmware for the Xteink X3, a pocket e-reader with an e-ink screen. It reads EPUB, TXT and XTC books, and with a Bluetooth keyboard it takes notes.
 
 I used to keep two firmwares on my X3, CrossInk for reading and MicroSlate for writing, and switch between them. InterLeaf does both. It's a fork of [CrossInk](https://github.com/uxjulia/CrossInk), itself a fork of [CrossPoint Reader](https://github.com/crosspoint-reader/crosspoint-reader), with a note editor ported from [MicroSlate](https://github.com/Josh-writes/microslate-firmware).
@@ -84,16 +86,17 @@ InterLeaf updates over USB only. There is no over-the-air update and no SD-card 
    esptool --chip esp32c3 read_flash 0 0x1000000 interleaf-backup.bin
    ```
 
-2. Build the firmware (see Build below). The app image is `.pio/build/default/firmware.bin`.
+2. Download `interleaf-<version>.bin` from the [latest release](https://github.com/tonysina/interleaf/releases/latest), or
+   build it (see Build below).
 3. Write it at `0x10000`:
 
    ```sh
-   esptool --chip esp32c3 write_flash 0x10000 .pio/build/default/firmware.bin
+   esptool --chip esp32c3 write_flash 0x10000 interleaf-<version>.bin
    ```
 
 The first install on an X3 that does not run InterLeaf yet also needs InterLeaf's partition table
 (`partitions.csv`: one 8 MB app slot at `0x10000`, fonts at `0x810000`): write
-`.pio/build/default/partitions.bin` at `0x8000` and erase `otadata` (`erase_region 0xe000 0x2000`) before step 3.
+`interleaf-<version>-partitions.bin` at `0x8000` and erase `otadata` (`erase_region 0xe000 0x2000`) before step 3.
 Do not use `pio run --target upload`: it also rewrites the bootloader.
 
 See [Installation](docs/installation.md) for details, including recovery from the backup.
