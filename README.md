@@ -87,8 +87,6 @@ Do not use `pio run --target upload`: it also rewrites the bootloader.
 
 See [Installation](docs/installation.md) for details, including recovery from the backup.
 
-This edition excludes release binaries, private planning notes and raw device logs.
-
 ## Build
 
 InterLeaf uses PlatformIO. Initialize the submodules (including `freeink-sdk`) first:
