@@ -11,7 +11,7 @@ style file must never stop the device from booting or reading.
 
 ## Where it fits: Home layout + Style
 
-The theme work (see the 2026-12-13 direction in PLAN.md) replaces the one "Theme" setting with two:
+The theme work replaces the one "Theme" setting with two:
 
 | Setting | What it decides | Lives in |
 |---|---|---|
@@ -68,7 +68,7 @@ settings file is JSON (`/.crosspoint/crossink-settings.json`). No new dependency
 
 ## Where files live
 
-- `/.crosspoint/styles/<name>.json` on the SD card (keep the `.crosspoint` SD path, per PLAN.md branding rules).
+- `/.crosspoint/styles/<name>.json` on the SD card (keep the `.crosspoint` SD path).
 - The **Style** setting lists the built-in styles first, then every valid file in that folder, by `name`.
 - The setting stores the file name, not an index, so adding or removing files does not shift the choice.
 - Optional, later: upload and delete styles from the web portal (`web/pages/`), like fonts and books today.
