@@ -314,36 +314,19 @@ StatsUploadClient::Result BookmarkSync::run(const std::string& path, const std::
     }
     return store.flushSyncChanges();
   };
-  if (state.tombstoneScanCursor > state.cursor && state.count == MAX_TRACKED) {
-    // Preserve the earliest blocked revision. Separately walk strictly later
-    // pages to find known tombstones that free space, even across sleeps.
-    for (; requests < REQUEST_LIMIT && state.count == MAX_TRACKED; ++requests) {
-      if (stop()) return Result::Cancelled;
-      JsonDocument page;
-      const auto fetched = downloadPage(client, endpoint, document, state.tombstoneScanCursor, page);
-      if (fetched != Result::Ok) return fetched;
-      for (const auto item : page["items"].as<JsonArrayConst>()) {
-        if ((item["deleted"] | 0u) != 0 || (item["deleted"] | false))
-          if (!applyTombstone(item["id"], item["revision"])) return Result::InvalidResponse;
-      }
-      state.tombstoneScanCursor = state.count == MAX_TRACKED ? page["cursor"].as<uint64_t>() : 0;
-      if (!commit()) return Result::InvalidResponse;
-      if (!page["more"].as<bool>()) {
-        ++requests;
-        break;
-      }
-    }
-    if (state.count == MAX_TRACKED) return Result::LowMemory;
-  }
-  state.tombstoneScanCursor = 0;
+  bool deferred = false;
   // Pull through the current revision before any PUT. A recorded pending ID
   // lets a tombstone win even when our previous live PUT lost its reply.
   for (; requests < REQUEST_LIMIT; ++requests) {
     if (stop()) return Result::Cancelled;
     JsonDocument page;
-    const auto fetched = downloadPage(client, endpoint, document, state.cursor, page);
+    // Keep the main cursor before the first blocked import. While full, scan
+    // later revisions for deletions and re-adds before sending local changes.
+    const bool scanning = state.count == MAX_TRACKED && state.tombstoneScanCursor > state.cursor;
+    const auto fetched =
+        downloadPage(client, endpoint, document, scanning ? state.tombstoneScanCursor : state.cursor, page);
     if (fetched != Result::Ok) return fetched;
-    bool full = false;
+    bool full = scanning;
     for (const auto item : page["items"].as<JsonArrayConst>()) {
       const char* id = item["id"];
       const uint64_t revision = item["revision"];
@@ -356,13 +339,19 @@ StatsUploadClient::Result BookmarkSync::run(const std::string& path, const std::
           while (auto* stale = state.index(id)) state.erase(stale);
           existing = nullptr;
         }
+        // The bookmark write can succeed just before the ledger commit fails.
+        // In that case keep the saved position, as for any other known ID.
+        if (existing && existing->status == EntryStatus::PendingImport &&
+            findLocal(local, existing->local) < local.size()) {
+          existing->status = EntryStatus::Settled;
+        }
         if (existing && existing->status != EntryStatus::PendingImport) {
           for (size_t i = 0; i < state.count; ++i)
             if (strcmp(state.items[i].id, id) == 0) state.items[i].status = EntryStatus::Settled;
           if (!commit()) return Result::InvalidResponse;
           continue;
         }
-        if (!existing && state.count == MAX_TRACKED) {
+        if (!existing && (scanning || state.count == MAX_TRACKED)) {
           full = true;
           continue;  // Still apply any tracked tombstones in this page.
         }
@@ -393,8 +382,11 @@ StatsUploadClient::Result BookmarkSync::run(const std::string& path, const std::
         if (!existing) {
           if (!state.append(id, localKey, EntryStatus::PendingImport) || !commit()) return Result::InvalidResponse;
           existing = state.index(id);
-        } else if (!(existing->local == localKey)) {
-          return Result::InvalidResponse;
+        } else {
+          // No row was saved. The server may have moved the anchor since the
+          // failed write. Journal the new match before retrying the import.
+          existing->local = localKey;
+          if (!commit()) return Result::InvalidResponse;
         }
         if (findLocal(local, localKey) == local.size() && !store.applySyncedBookmark(bookmark))
           return Result::LowMemory;
@@ -410,10 +402,13 @@ StatsUploadClient::Result BookmarkSync::run(const std::string& path, const std::
     if (full) {
       state.tombstoneScanCursor = state.count == MAX_TRACKED ? next : 0;
       if (!commit()) return Result::InvalidResponse;
-      return Result::LowMemory;  // The first unimported live revision stays replayable.
-    }
-    if (next != state.cursor) {
+      if (state.count < MAX_TRACKED || page["more"].as<bool>()) continue;
+      // No server deletion made room. Let the normal alias-aware local
+      // delete pass free a slot, then replay from the unchanged main cursor.
+      deferred = true;
+    } else if (next != state.cursor || state.tombstoneScanCursor) {
       state.cursor = next;
+      state.tombstoneScanCursor = 0;
       if (!commit()) return Result::InvalidResponse;
     }
     if (!page["more"].as<bool>()) {
@@ -464,10 +459,20 @@ StatsUploadClient::Result BookmarkSync::run(const std::string& path, const std::
     auto* duplicate = state.index(outgoingId);
     const bool alreadyConfirmed = duplicate && duplicate->status == EntryStatus::Settled;
     if (!pending) {
-      if (!state.append(id, localKey, alreadyConfirmed ? EntryStatus::Settled : EntryStatus::PendingPush))
-        return Result::LowMemory;
+      const auto status = alreadyConfirmed ? EntryStatus::Settled : EntryStatus::PendingPush;
+      if (state.append(id, localKey, status)) {
+        pending = &state.items[state.count - 1];
+      } else if (duplicate && findLocal(local, duplicate->local) == local.size()) {
+        // Transfer the existing reference before the delete pass sees the old local key.
+        pending = duplicate;
+        pending->local = localKey;
+        pending->status = status;
+        pending->deleteAfter = 0;
+      } else {
+        deferred = true;
+        continue;
+      }
       if (!commit()) return Result::InvalidResponse;
-      pending = &state.items[state.count - 1];
     }
     if (alreadyConfirmed) continue;
     auto result = push(client, endpoint, outgoingId, &mapped, &bookmark);
@@ -498,7 +503,7 @@ StatsUploadClient::Result BookmarkSync::run(const std::string& path, const std::
     if (!remainingAlias) {
       if (e.status != EntryStatus::PendingDelete) {
         e.status = EntryStatus::PendingDelete;
-        e.deleteAfter = state.cursor;
+        e.deleteAfter = std::max(state.cursor, state.tombstoneScanCursor);
         if (!commit()) return Result::InvalidResponse;
       }
       auto result = push(client, endpoint, e.id, nullptr, nullptr);
@@ -508,5 +513,6 @@ StatsUploadClient::Result BookmarkSync::run(const std::string& path, const std::
     state.erase(&e);
     if (!commit()) return Result::InvalidResponse;
   }
+  if (deferred) return state.count < MAX_TRACKED ? Result::Cancelled : Result::LowMemory;
   return Result::Ok;
 }

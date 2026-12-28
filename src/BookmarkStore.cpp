@@ -371,7 +371,9 @@ bool BookmarkStore::loadForBook(const std::string& filePath, const std::string& 
         const std::string fullPath = bookmarkScanPath(name.c_str());
         if (fullPath.empty()) continue;
         if (!readBookmarkFileHeader(fullPath, name.c_str(), header)) continue;
-        if (header.bookType != bookType || header.count == 0 || Storage.exists(header.path.c_str())) continue;
+        if (header.bookType != bookType || header.path.empty() || Storage.exists(header.path.c_str())) continue;
+        // An empty synced snapshot can still have a last deletion to send.
+        if (header.count == 0 && !hasBookmarkFile(syncStatePath(header.path))) continue;
         if (!title.empty() && !header.title.empty() && header.title != title) continue;
         if (!author.empty() && !header.author.empty() && header.author != author) continue;
 

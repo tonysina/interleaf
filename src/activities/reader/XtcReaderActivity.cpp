@@ -1484,6 +1484,7 @@ bool XtcReaderActivity::saveProgress(const uint32_t page) {
   if (!xtc) {
     return false;
   }
+  if (progressSaveDebouncer.preservesFallback(page)) return true;
 
   uint8_t data[4];
   data[0] = page & 0xFF;
@@ -1509,11 +1510,14 @@ bool XtcReaderActivity::flushQueuedProgress() {
 }
 
 void XtcReaderActivity::loadProgress() {
+  const std::string path = xtc->getCachePath() + "/progress.bin";
+  const bool existing = Storage.exists(path.c_str()) || Storage.exists((path + ".bak").c_str());
+  bool loaded = false;
   HalFile f;
-  if (OwnedFileSwap::recover(xtc->getCachePath() + "/progress.bin") &&
-      Storage.openFileForRead("XTR", xtc->getCachePath() + "/progress.bin", f)) {
+  if (OwnedFileSwap::recover(path) && Storage.openFileForRead("XTR", path, f)) {
     uint8_t data[4];
     if (f.read(data, 4) == 4) {
+      loaded = true;
       currentPage = data[0] | (data[1] << 8) | (data[2] << 16) | (data[3] << 24);
 
       // Validate page number
@@ -1522,6 +1526,10 @@ void XtcReaderActivity::loadProgress() {
       }
     }
     f.close();
+  }
+  if (existing && !loaded) {
+    progressSaveDebouncer.protectFallback(0);
+    LOG_ERR("XTR", "Existing saved page unreadable; preserving until the reader moves");
   }
 }
 

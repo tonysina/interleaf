@@ -91,6 +91,9 @@ void HalGPIO::begin() {
   // Probe the controller before SPI claims the shared display pins.
   BoardConfig::selectDevice(detectX3DisplayIsUc8279() ? BoardConfig::Board::XteinkX3Uc8279
                                                       : BoardConfig::Board::XteinkX3);
+  // The profile leaves the SD clock at the SDK's 40 MHz default; SD over SPI allows 25 MHz at most and X3 cards
+  // were corrupted at 40 (Free-Ink/freeink-sdk#306).
+  BoardConfig::ACTIVE.sd.spiHz = 20000000;
   SPI.begin(EPD_SCLK, SPI_MISO, EPD_MOSI, EPD_CS);
   inputMgr.begin();
   InputWake::begin();

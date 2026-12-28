@@ -16,6 +16,12 @@ inline bool mayUpload(const float local, const Remote remote, const float server
          local - server > MIN_ADVANCE;
 }
 
+// The sync before sleep stops at its budget or as soon as a power press asks to wake.
+constexpr uint32_t SLEEP_SYNC_BUDGET_MS = 15000;
+inline bool sleepSyncStop(const uint32_t elapsedMs, const bool wakeRequested) {
+  return wakeRequested || elapsedMs >= SLEEP_SYNC_BUDGET_MS;
+}
+
 // Pull on wake (Auto Sync): a fresh boot fetches the open book's position before the reader opens.
 constexpr uint32_t WAKE_PULL_BUDGET_MS = 5000;     // Wi-Fi join + request; the book opens after at most this
 constexpr int64_t WAKE_PULL_INTERVAL_S = 10 * 60;  // after a successful pull, skip wakes for this long

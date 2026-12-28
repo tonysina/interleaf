@@ -64,3 +64,10 @@ TEST(WakePullPolicy, ButtonPressOrBudgetStopsTheFetch) {
   EXPECT_TRUE(SleepProgressPolicy::wakePullStop(5000, false));
   EXPECT_TRUE(SleepProgressPolicy::wakePullStop(10, true));  // cancel: the book opens at once
 }
+
+TEST(SleepSyncPolicy, StopsAtTheBudgetOrOnAWakePress) {
+  EXPECT_FALSE(SleepProgressPolicy::sleepSyncStop(0, false));
+  EXPECT_FALSE(SleepProgressPolicy::sleepSyncStop(SleepProgressPolicy::SLEEP_SYNC_BUDGET_MS - 1, false));
+  EXPECT_TRUE(SleepProgressPolicy::sleepSyncStop(SleepProgressPolicy::SLEEP_SYNC_BUDGET_MS, false));
+  EXPECT_TRUE(SleepProgressPolicy::sleepSyncStop(0, true));
+}

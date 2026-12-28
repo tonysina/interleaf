@@ -1,5 +1,20 @@
 ## [Unreleased]
 
+## [2026.12.15] - 2026-12-28
+
+### Fixed
+
+- The SD card runs at 20 MHz instead of 40, inside the 25 MHz limit for this kind of connection. Another X3 owner's card was corrupted at 40 MHz.
+- KOReader sync finds the exact place again when the position comes from a newer KOReader, instead of only the approximate percentage.
+- Bookmark sync no longer gets stuck when a book reaches 128 synced bookmarks: deleting one makes room for the next. It also recovers when a sync was cut off halfway, and still sends the deletion of a book's last bookmark after the book moves to Read.
+- When a book's saved position cannot be read, opening the book no longer overwrites it with the start of the book. It is replaced only once you turn a page.
+- Enlarged JPEG images no longer read past the edge of the decoded image.
+- Pairing a second Bluetooth keyboard no longer erases the first one's pairing. A keyboard that already lost its pairing must be paired again once.
+- Wi-Fi: the first automatic connection gets 15 seconds instead of 7, and a network scan the radio refuses is retried instead of showing an empty list.
+- A power press while the reader syncs before sleep wakes it. Before, the reader ignored the button until the sync ended, up to 15 seconds. What was not sent yet goes with the next sleep.
+- Paragraphs, headings and quotes that a publisher marked as the start of a print page show their text instead of disappearing. Every book is indexed again once after this update.
+- Indexing that starts after a quiet moment on a page runs at full speed from its first step.
+
 ## [2026.12.14] - 2026-12-15
 
 ### Added

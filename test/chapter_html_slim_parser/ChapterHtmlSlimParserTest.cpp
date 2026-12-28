@@ -3077,6 +3077,30 @@ TEST_F(ChapterHtmlSlimParserTest, InlinePageBreakAnchorsResolveWithPublisherLabe
   EXPECT_TRUE(parser.currentPage->publisherPageMarkers.empty());
 }
 
+TEST_F(ChapterHtmlSlimParserTest, PageBreakOnATextBlockKeepsItsText) {
+  const XML_Char* marker[] = {"epub:type", "pagebreak", "title", "5", nullptr};
+  for (const char* tag : {"p", "h2", "blockquote"}) {
+    SCOPED_TRACE(tag);
+    ChapterHtmlSlimParser::startElement(&parser, tag, marker);
+    ChapterHtmlSlimParser::characterData(&parser, "Real text", 9);
+    parser.flushPartWordBuffer();
+    ASSERT_TRUE(parser.currentTextBlock);
+    EXPECT_EQ(parser.currentTextBlock->words, (std::deque<std::string>{"Real", "text"}));
+    ChapterHtmlSlimParser::endElement(&parser, tag);
+  }
+  for (const char* tag : {"span", "div", "li"}) {
+    SCOPED_TRACE(tag);
+    ChapterHtmlSlimParser::startElement(&parser, "p", nullptr);
+    ChapterHtmlSlimParser::startElement(&parser, tag, marker);
+    ChapterHtmlSlimParser::characterData(&parser, "5", 1);
+    ChapterHtmlSlimParser::endElement(&parser, tag);
+    ChapterHtmlSlimParser::characterData(&parser, "Body", 4);
+    parser.flushPartWordBuffer();
+    EXPECT_EQ(parser.currentTextBlock->words, (std::deque<std::string>{"Body"}));
+    ChapterHtmlSlimParser::endElement(&parser, "p");
+  }
+}
+
 TEST_F(ChapterHtmlSlimParserTest, StandalonePageBreakAnchorFollowsTheNextParagraph) {
   parser.renderMode = EpubRenderMode::Light;
   parser.viewportHeight = renderer.getLineHeight(0);

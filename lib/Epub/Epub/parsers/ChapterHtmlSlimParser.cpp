@@ -2593,8 +2593,13 @@ void XMLCALL ChapterHtmlSlimParser::startElement(void* userData, const XML_Char*
     const char* markerAnchor =
         isNonNavigableInlineElement(name) && !isTocAnchor && !self->isPreviewBuild() ? rawId : nullptr;
     self->addPendingPublisherPageMarker(markerLabel, markerAnchor);
-    self->skipCurrentElement();
-    return;
+    // Some publishers mark the paragraph or heading that starts the print page: its text is the book's own.
+    const bool textBlock = strcmp(name, "p") == 0 || strcmp(name, "blockquote") == 0 ||
+                           (name[0] == 'h' && name[1] >= '1' && name[1] <= '6' && name[2] == '\0');
+    if (!textBlock) {
+      self->skipCurrentElement();
+      return;
+    }
   }
 
   // Special handling for tables/cells: stream simple table rows into page fragments,

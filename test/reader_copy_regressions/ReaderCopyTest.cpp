@@ -130,6 +130,7 @@ struct Epub {
   Metadata* bookMetadataCache = &metadata;
   std::vector<Spine> spine;
   int guide = 2, guideReads = 0;
+  std::string getCachePath() const { return "/cache"; }
   int getSpineItemsCount() const { return spine.size(); }
   const Spine& getSpineItem(int i) const { return spine.at(i); }
   int resolveHrefToSpineIndex(const std::string&) const;
@@ -157,7 +158,12 @@ struct AppState {
   uint16_t pendingClippingIndex = UINT16_MAX;
   void saveToFile() {}
 } APP_STATE;
+struct Debouncer {
+  int64_t fallback = -1;
+  void protectFallback(uint32_t key) { fallback = key; }
+};
 struct Reader {
+  Debouncer progressSaveDebouncer;
   std::unique_ptr<Epub> epub = std::make_unique<Epub>();
   int currentSpineIndex = 0, nextPageNumber = 0, cachedSpineIndex = -1;
   float pendingSpineProgress = -1;
@@ -245,6 +251,15 @@ int main() {
   Reader fresh;
   fresh.restore();
   assert(fresh.currentSpineIndex == 2 && fresh.epub->guideReads == 1);
+  assert(fresh.progressSaveDebouncer.fallback == -1);  // first open: nothing to protect
+  for (const char* slot : {"/cache/progress.bin", "/cache/progress.bin.bak"}) {
+    io = {};
+    io.files[slot] = "torn";
+    Reader unreadable;
+    unreadable.restore();
+    assert(unreadable.progressSaveDebouncer.fallback == 2 << 16);
+  }
+  io = {};
   Reader noGuide;
   noGuide.epub->guide = 0;
   noGuide.restore();

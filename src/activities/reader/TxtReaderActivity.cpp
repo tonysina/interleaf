@@ -854,6 +854,7 @@ bool TxtReaderActivity::saveProgress(const int page) {
   if (!txt) {
     return false;
   }
+  if (progressSaveDebouncer.preservesFallback(static_cast<uint32_t>(page))) return true;
 
   // 6-byte format: page(2 bytes LE) + file offset(4 bytes LE)
   // The offset lets drawCurrentPageToBuffer render without requiring index.bin.
@@ -886,12 +887,15 @@ bool TxtReaderActivity::flushQueuedProgress() {
 }
 
 void TxtReaderActivity::loadProgress() {
+  const std::string path = txt->getCachePath() + "/progress.bin";
+  const bool existing = Storage.exists(path.c_str()) || Storage.exists((path + ".bak").c_str());
+  bool loaded = false;
   HalFile f;
-  if (OwnedFileSwap::recover(txt->getCachePath() + "/progress.bin") &&
-      Storage.openFileForRead("TRS", txt->getCachePath() + "/progress.bin", f)) {
+  if (OwnedFileSwap::recover(path) && Storage.openFileForRead("TRS", path, f)) {
     uint8_t data[6]{};
     const int bytes = f.read(data, sizeof(data));
     if (bytes >= 2) {
+      loaded = true;
       currentPage = data[0] + (data[1] << 8);
       // Page numbers change when status bars change while the book is closed.
       // Prefer the existing saved byte offset; retain legacy short records.
@@ -911,6 +915,10 @@ void TxtReaderActivity::loadProgress() {
       }
     }
     f.close();
+  }
+  if (existing && !loaded) {
+    progressSaveDebouncer.protectFallback(0);
+    LOG_ERR("TRS", "Existing saved page unreadable; preserving until the reader moves");
   }
 }
 

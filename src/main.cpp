@@ -995,16 +995,21 @@ bool joinSavedWifi(const uint32_t timeoutMs, bool (*stop)(void*), void* context)
   return true;
 }
 
-bool connectForSleepSync() {
+// Same rules as waking from sleep: the Short Press Wakes setting, and never the press that started this sleep.
+bool sleepSyncWakeRequested(void* const context) { return static_cast<ChargingBookPreparation*>(context)->pollWake(); }
+
+bool connectForSleepSync(void* const context) {
   if (hasActiveStationWifiConnection()) return true;
-  return canJoinForSleepSync() && joinSavedWifi(10000, nullptr, nullptr);
+  return canJoinForSleepSync() && joinSavedWifi(10000, sleepSyncWakeRequested, context);
 }
 
-void runSleepSync(const SleepSyncBook& book) {
+void runSleepSync(const SleepSyncBook& book, ChargingBookPreparation& wake) {
   if (book.path.empty()) return;
   const bool wasConnected = hasActiveStationWifiConnection();
   if (!wasConnected && !canJoinForSleepSync()) return;
-  SleepBookSync::run(book.path, book.progressSafe, wasConnected ? hasActiveStationWifiConnection : connectForSleepSync);
+  SleepBookSync::run(book.path, book.progressSafe,
+                     wasConnected ? +[](void*) { return hasActiveStationWifiConnection(); } : connectForSleepSync,
+                     sleepSyncWakeRequested, &wake);
   if (!wasConnected && WiFi.getMode() == WIFI_STA) {
     // Do not hold a connection we brought up through SD shutdown, including
     // when storage shutdown fails and the application has to remain awake.
@@ -1144,13 +1149,16 @@ static void sleepWithChargingPreparation(SleepRequest request) {
   SleepSyncBook* sleepSync = nullptr;
 #ifndef SIMULATOR
   if (prepare && cableBoot) gpio.startButtonCapture();
+#endif
+  // Built while capture still runs: it notes whether the press that started this sleep is still held.
+  ChargingBookPreparation preparation;
+#ifndef SIMULATOR
   if (!prepare) gpio.stopButtonCapture();
 #endif
   SleepSyncBook syncBook;
   if (!cableBoot && APP_STATE.lastSleepFromReader && KOREADER_STORE.getAutoSync() && KOREADER_STORE.hasCredentials()) {
     sleepSync = &syncBook;
   }
-  ChargingBookPreparation preparation;
   [[maybe_unused]] const bool monochromeSleepFrame =
       activityManager.goToSleep(request, prepare ? &preparation : nullptr, sleepSync);
   trustedtime::note();
@@ -1176,10 +1184,20 @@ static void sleepWithChargingPreparation(SleepRequest request) {
     }
   }
 
-  bool usbWakeRequested = prepare && preparation.pollWake();
+  bool wakeRequested = prepare && preparation.pollWake();
   // Reader teardown and all sleep rendering are done. Sync does not touch the
   // framebuffer or hold RenderLock, and still has access to mounted storage.
-  if (sleepSync && !usbWakeRequested) runSleepSync(*sleepSync);
+  if (sleepSync && !wakeRequested) {
+#ifndef SIMULATOR
+    gpio.startButtonCapture();  // a tap during a blocking request stays queued
+#endif
+    runSleepSync(*sleepSync, preparation);
+    wakeRequested = preparation.finishWake();
+    if (wakeRequested) LOG_INF("SLP", "Power press during sleep sync: waking");
+#ifndef SIMULATOR
+    if (!prepare) gpio.stopButtonCapture();
+#endif
+  }
 
   // Last chance to sample: startDeepSleep() cuts the SD rail on X3, so nothing
   // can be written again until the next wake.
@@ -1215,14 +1233,14 @@ static void sleepWithChargingPreparation(SleepRequest request) {
     // Power can arrive after an unplug cancels indexing, while the final
     // screen or storage is still shutting down. Consume those queued edges
     // before the normal deep-sleep path waits for the button to be released.
-    if (!usbWakeRequested) usbWakeRequested = preparation.finishWake();
+    if (!wakeRequested) wakeRequested = preparation.finishWake();
 #ifndef SIMULATOR
     gpio.stopButtonCapture();
 #endif
   }
   LOG_DBG("MAIN", "Entering deep sleep");
 
-  if (usbWakeRequested) {
+  if (wakeRequested) {
     // A short press may already be released after display shutdown. Preserve
     // the accepted wake through reset instead of depending on its GPIO level.
     usbSleepWakeToken.arm();

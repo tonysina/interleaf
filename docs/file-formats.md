@@ -1277,7 +1277,15 @@ reader that finds only the `.tmp` copy uses it if it is valid.
 
 ## `section.bin`
 
-### Version 127 (current development)
+### Version 129 (current development)
+
+Paragraphs, headings and block quotes that carry a print-page marker
+(`epub:type="pagebreak"` or `role="doc-pagebreak"`) keep their text (CrossPoint
+#3349); before, the whole element was skipped. The binary layout is unchanged
+(127 -> 129, partial `0x82` -> `0x83`), so every book re-indexes once. 128 is
+skipped: it equals `0x80`, an old CrossInk partial marker.
+
+### Version 127
 
 One InterLeaf bump (126 -> 127, partial `0xEF` -> `0x82`) for three layout
 changes ported together, so every book re-indexes once:
